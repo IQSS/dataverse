@@ -7,6 +7,11 @@ This API changelog is experimental and we would love feedback on its usefulness.
     :local:
     :depth: 1
 
+V6.14
+-----
+
+- Changes to the Json response for /api/guestbooks/{id}/responses were made to limit the data returned to only those fields needed to populate the list in the UI.
+
 v6.13
 -----
 
@@ -78,7 +83,7 @@ v6.13
 
   - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint for determining publicationYear, use logic that DataCite/Datacite export uses
 
-  - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint uses dateType "Updated" for date of latest published version only after user has published more than one version 
+  - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint uses dateType "Updated" for date of latest published version only after user has published more than one version
 
   - The /api/datasets/export?exporter=Datacite&persistentId={id} endpoint doesn't use dateType "Available"
 

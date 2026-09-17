@@ -4194,11 +4194,16 @@ public class FilesIT {
         assertNotNull(jsonPath.getString("data.responses[0].name"));
 
         // Test Get All Responses Sorted
-        testSortByField(guestbook.getId(), "file", "asc", ownerApiToken);
-        testSortByField(guestbook.getId(), "user", "asc", ownerApiToken);
-        testSortByField(guestbook.getId(), "user", "desc", ownerApiToken);
-        testSortByField(guestbook.getId(), "date", "asc", ownerApiToken);
-        testSortByField(guestbook.getId(), "date", "desc", ownerApiToken);
+        testSortByField(guestbook.getId(), "file", "asc", 0, Integer.MAX_VALUE, null, ownerApiToken);
+        testSortByField(guestbook.getId(), "user", "asc", null, null, null, ownerApiToken);
+        testSortByField(guestbook.getId(), "user", "desc",null, null, null, ownerApiToken);
+        testSortByField(guestbook.getId(), "date", "asc", null, null, null, ownerApiToken);
+        testSortByField(guestbook.getId(), "date", "desc",null, null, null, ownerApiToken);
+        // Test Get All Responses Sorted with errors
+        testSortByField(guestbook.getId(), "bad", null, null, null, BundleUtil.getStringFromBundle("guestbookResponses.invalidSortField"), ownerApiToken);
+        testSortByField(guestbook.getId(), null, "bad", null, null, BundleUtil.getStringFromBundle("guestbookResponses.invalidSortOrder"), ownerApiToken);
+        testSortByField(guestbook.getId(), null, null, -1, null, BundleUtil.getStringFromBundle("guestbookResponses.invalidOffset"), ownerApiToken);
+        testSortByField(guestbook.getId(), null, null, null, 0, BundleUtil.getStringFromBundle("guestbookResponses.invalidLimit"), ownerApiToken);
 
         // Test Get Responses with pagination
         int pages = 4; // total should be 17. set to 4 pages
