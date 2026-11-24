@@ -221,6 +221,7 @@ public class SolrSearchServiceBean implements SearchService {
         Map<String, String> solrFieldsToHightlightOnMap = new HashMap<>();
         if (addHighlights) {
             solrQuery.setHighlight(true).setHighlightSnippets(1).setHighlightRequireFieldMatch(true);
+            solrQuery.setParam("hl.encoder", "html");
             Integer fragSize = systemConfig.getSearchHighlightFragmentSize();
             if (fragSize != null) {
                 solrQuery.setHighlightFragsize(fragSize);

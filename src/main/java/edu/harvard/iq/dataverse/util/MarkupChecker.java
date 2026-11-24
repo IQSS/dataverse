@@ -84,6 +84,8 @@ public class MarkupChecker {
         return sanitizeHTML(unsafe, true, true);
     }
 
+    private static final int MAX_ENTITY_DEPTH = 10;
+
     /**
      * Removes all HTML tags from the provided content, leaving only plain text.
      *
@@ -95,7 +97,27 @@ public class MarkupChecker {
             return null;
         }
 
-        return Parser.unescapeEntities(Jsoup.clean(unsafe, Safelist.none()), true);
+        String decoded = unsafe;
+        boolean stable = false;
+
+        for (int i = 0; i < MAX_ENTITY_DEPTH; i++) {
+            String next = Parser.unescapeEntities(decoded, false);
+
+            if (next.equals(decoded)) {
+                stable = true;
+                break;
+            }
+
+            decoded = next;
+        }
+
+        if (!stable) {
+            throw new IllegalArgumentException("Excessively nested HTML entities");
+        }
+
+        Document parsed = Jsoup.parseBodyFragment(decoded);
+        Document cleaned = new Cleaner(Safelist.none()).clean(parsed);
+        return cleaned.body().text();
     }
 
     /**
