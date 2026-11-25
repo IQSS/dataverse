@@ -1890,6 +1890,40 @@ public class FileUtil implements java.io.Serializable  {
         return fileNameIn == null ? null : fileNameIn.replace(' ', '_').replaceAll("[\\\\/:*?\"<>|,;]", "");
     }
 
+    public static boolean isSafeFileName(String fileName) {
+        if (StringUtils.isBlank(fileName) || ".".equals(fileName) || "..".equals(fileName)
+                || fileName.contains("/") || fileName.contains("\\") || fileName.contains(":")
+                || fileName.chars().anyMatch(Character::isISOControl)) {
+            return false;
+        }
+        try {
+            Path fileNamePath = Path.of(fileName);
+            return !fileNamePath.isAbsolute() && fileNamePath.getNameCount() == 1;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    public static Path resolveSafeChildPath(Path parentDirectory, String fileName) {
+        if (parentDirectory == null || !isSafeFileName(fileName)) {
+            throw new IllegalArgumentException("Invalid file name");
+        }
+        Path normalizedParent = parentDirectory.toAbsolutePath().normalize();
+        Path resolvedPath = normalizedParent.resolve(fileName).normalize();
+        if (!resolvedPath.startsWith(normalizedParent) || resolvedPath.equals(normalizedParent)) {
+            throw new IllegalArgumentException("Invalid file name");
+        }
+        return resolvedPath;
+    }
+
+    public static boolean hasAllowedImageFileExtension(String fileName) {
+        if (!isSafeFileName(fileName)) {
+            return false;
+        }
+        String extension = FilenameUtils.getExtension(fileName).toLowerCase(Locale.ROOT);
+        return Set.of("jpg", "jpeg", "png").contains(extension);
+    }
+
     public static Path createDirStructure(String rootDirectory, String... subdirectories) throws IOException {
         Path path = Path.of(rootDirectory, subdirectories);
         Files.createDirectories(path);

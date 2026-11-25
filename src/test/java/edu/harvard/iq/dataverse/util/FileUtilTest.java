@@ -7,10 +7,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -417,5 +419,25 @@ public class FileUtilTest {
         assertEquals("with_space", FileUtil.sanitizeFileName("with space"));
         assertEquals("withcomma", FileUtil.sanitizeFileName("with,comma"));
         assertEquals("with.txt", FileUtil.sanitizeFileName("with,\\?:;,.txt"));
+    }
+
+    @Test
+    public void testResolveSafeChildPath() {
+        assertEquals(Path.of("images", "photo.png").toAbsolutePath().normalize(),
+                FileUtil.resolveSafeChildPath(Path.of("images"), "photo.png"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"../outside.png", "..\\outside.png", "../../logos/poc.jsp", "C:\\outside.png", "/outside.png", "..", "."})
+    public void testResolveSafeChildPathRejectsUnsafeNames(String fileName) {
+        assertThrows(IllegalArgumentException.class, () -> FileUtil.resolveSafeChildPath(Path.of("images"), fileName));
+    }
+
+    @Test
+    public void testAllowedImageFileExtensions() {
+        assertTrue(FileUtil.hasAllowedImageFileExtension("photo.png"));
+        assertTrue(FileUtil.hasAllowedImageFileExtension("photo.JPG"));
+        assertFalse(FileUtil.hasAllowedImageFileExtension("photo.jsp"));
+        assertFalse(FileUtil.hasAllowedImageFileExtension("../photo.png"));
     }
 }

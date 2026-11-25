@@ -93,23 +93,36 @@ public class DataverseFeaturedItemServiceBean implements Serializable {
     }
 
     public InputStream getImageFileAsInputStream(DataverseFeaturedItem dataverseFeaturedItem) throws IOException {
-        Path imagePath = Path.of(JvmSettings.DOCROOT_DIRECTORY.lookup(),
+        Path imageDirectory = Path.of(JvmSettings.DOCROOT_DIRECTORY.lookup(),
                 JvmSettings.FEATURED_ITEMS_IMAGE_UPLOADS_DIRECTORY.lookup(),
-                dataverseFeaturedItem.getDataverse().getId().toString(),
-                dataverseFeaturedItem.getImageFileName());
-        return Files.newInputStream(imagePath);
+                dataverseFeaturedItem.getDataverse().getId().toString());
+        try {
+            return Files.newInputStream(FileUtil.resolveSafeChildPath(imageDirectory, dataverseFeaturedItem.getImageFileName()));
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Invalid featured item image file name", e);
+        }
     }
 
     public void saveDataverseFeaturedItemImageFile(InputStream inputStream, String imageFileName, Long dataverseId) throws IOException, InvalidImageFileException {
-        File tempFile = FileUtil.inputStreamToFile(inputStream);
-        validateImageFile(tempFile);
+        if (!FileUtil.isSafeFileName(imageFileName) || !FileUtil.hasAllowedImageFileExtension(imageFileName)) {
+            throw new InvalidImageFileException("Invalid image file name");
+        }
 
-        Path imageDir = FileUtil.createDirStructure(
+        Path imageDir = Path.of(
                 JvmSettings.DOCROOT_DIRECTORY.lookup(),
                 JvmSettings.FEATURED_ITEMS_IMAGE_UPLOADS_DIRECTORY.lookup(),
                 dataverseId.toString()
         );
-        File uploadedFile = new File(imageDir.toFile(), imageFileName);
+        Path uploadedFilePath = FileUtil.resolveSafeChildPath(imageDir, imageFileName);
+        File tempFile = FileUtil.inputStreamToFile(inputStream);
+        validateImageFile(tempFile);
+
+        FileUtil.createDirStructure(
+                JvmSettings.DOCROOT_DIRECTORY.lookup(),
+                JvmSettings.FEATURED_ITEMS_IMAGE_UPLOADS_DIRECTORY.lookup(),
+                dataverseId.toString()
+        );
+        File uploadedFile = uploadedFilePath.toFile();
 
         if (!uploadedFile.exists()) {
             uploadedFile.createNewFile();
