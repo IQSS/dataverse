@@ -84,11 +84,10 @@ public class DataverseFeaturedItemServiceBean implements Serializable {
     }
 
     public List<DataverseFeaturedItem> findAllByDataverseOrdered(Dataverse dataverse) {
-        List<DataverseFeaturedItem> items = em
+        return em
                 .createNamedQuery("DataverseFeaturedItem.findByDataverseOrderedByDisplayOrder", DataverseFeaturedItem.class)
                 .setParameter("dataverse", dataverse)
                 .getResultList();
-        return items;
     }
 
     public InputStream getImageFileAsInputStream(DataverseFeaturedItem dataverseFeaturedItem) throws IOException {
@@ -110,6 +109,9 @@ public class DataverseFeaturedItemServiceBean implements Serializable {
                 dataverseId.toString()
         );
         File tempFile = FileUtil.inputStreamToFile(inputStream);
+        if (tempFile == null) {
+            throw new IOException("Unable to stage featured item image");
+        }
         try {
             validateImageFile(tempFile);
             Files.createDirectories(imageDir);

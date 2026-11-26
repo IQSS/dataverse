@@ -70,7 +70,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
@@ -1822,7 +1821,6 @@ public class FileUtil implements java.io.Serializable  {
      * @param component The UIComponent being validated
      * @param value The value to validate (embargo reason)
      * @param removeEmbargo Whether the embargo is being removed (skips validation if true)
-     * @param saveButtonId The ID pattern of the save button that should trigger validation
      * @throws ValidatorException if validation fails
      */
     public static void validateEmbargoReason(FacesContext context, UIComponent component, Object value,
