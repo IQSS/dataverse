@@ -18,7 +18,6 @@ import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
-import org.glassfish.jersey.media.multipart.FormDataContentDisposition;
 import org.glassfish.jersey.media.multipart.FormDataParam;
 
 import java.io.InputStream;
@@ -72,19 +71,17 @@ public class DataverseFeaturedItems extends AbstractApiBean {
                                        @FormDataParam("dvObjectIdentifier") String dvObjectIdtf,
                                        @Parameter(description = "Display order for the featured item.")
                                        @FormDataParam("displayOrder") int displayOrder,
-                                       @Parameter(description = "Whether to keep the existing featured item image.")
-                                       @FormDataParam("keepFile") boolean keepFile,
-                                       @Parameter(description = "Replacement featured item image file.")
-                                       @FormDataParam("file") InputStream imageFileInputStream,
-                                       @Parameter(description = "Uploaded image file metadata.")
-                                       @FormDataParam("file") FormDataContentDisposition contentDispositionHeader) {
+                                        @Parameter(description = "Whether to keep the existing featured item image.")
+                                        @FormDataParam("keepFile") boolean keepFile,
+                                        @Parameter(description = "Replacement featured item image file.")
+                                        @FormDataParam("file") InputStream imageFileInputStream) {
         try {
             DataverseFeaturedItem dataverseFeaturedItem = dataverseFeaturedItemServiceBean.findById(id);
             if (dataverseFeaturedItem == null) {
                 throw new WrappedResponse(error(Response.Status.NOT_FOUND, MessageFormat.format(BundleUtil.getStringFromBundle("dataverseFeaturedItems.errors.notFound"), id)));
             }
             DvObject dvObject = (dvObjectIdtf != null) ? findDvoByIdAndTypeOrDie(dvObjectIdtf, type, true) : null;
-            UpdatedDataverseFeaturedItemDTO updatedDataverseFeaturedItemDTO = UpdatedDataverseFeaturedItemDTO.fromFormData(content, displayOrder, keepFile, imageFileInputStream, contentDispositionHeader, type, dvObject);
+            UpdatedDataverseFeaturedItemDTO updatedDataverseFeaturedItemDTO = UpdatedDataverseFeaturedItemDTO.fromFormData(content, displayOrder, keepFile, imageFileInputStream, type, dvObject);
             return ok(json(execCommand(new UpdateDataverseFeaturedItemCommand(createDataverseRequest(getRequestUser(crc)), dataverseFeaturedItem, updatedDataverseFeaturedItemDTO))));
         } catch (WrappedResponse e) {
             return e.getResponse();

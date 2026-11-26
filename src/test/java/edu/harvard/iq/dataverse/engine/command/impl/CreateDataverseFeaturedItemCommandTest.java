@@ -52,7 +52,6 @@ class CreateDataverseFeaturedItemCommandTest {
         testDataverse.setPublicationDate(Timestamp.from(Instant.now()));
 
         testNewDataverseFeaturedItemDTO = new NewDataverseFeaturedItemDTO();
-        testNewDataverseFeaturedItemDTO.setImageFileName("test.png");
         testNewDataverseFeaturedItemDTO.setContent("test content");
         testNewDataverseFeaturedItemDTO.setDisplayOrder(0);
         testNewDataverseFeaturedItemDTO.setType("custom");
@@ -108,7 +107,6 @@ class CreateDataverseFeaturedItemCommandTest {
 
     @Test
     void execute_noImageFileProvided_featuredItemSavedWithoutImage() throws Exception {
-        testNewDataverseFeaturedItemDTO.setImageFileName(null);
         testNewDataverseFeaturedItemDTO.setImageFileInputStream(null);
 
         DataverseFeaturedItem expectedFeaturedItem = new DataverseFeaturedItem();
@@ -123,7 +121,6 @@ class CreateDataverseFeaturedItemCommandTest {
 
     @Test
     void execute_imageFileProcessingFails_throwsCommandException() throws IOException, DataverseFeaturedItemServiceBean.InvalidImageFileException {
-        testNewDataverseFeaturedItemDTO.setImageFileName("invalid.png");
         InputStream inputStreamMock = mock(InputStream.class);
         testNewDataverseFeaturedItemDTO.setImageFileInputStream(inputStreamMock);
 
@@ -137,7 +134,6 @@ class CreateDataverseFeaturedItemCommandTest {
 
     @Test
     void execute_invalidFileTypeProvided_throwsInvalidCommandArgumentsException() throws IOException, DataverseFeaturedItemServiceBean.InvalidImageFileException {
-        testNewDataverseFeaturedItemDTO.setImageFileName("invalid.type");
         InputStream inputStreamMock = mock(InputStream.class);
         testNewDataverseFeaturedItemDTO.setImageFileInputStream(inputStreamMock);
 
@@ -204,7 +200,7 @@ class CreateDataverseFeaturedItemCommandTest {
         expectedFeaturedItem.setDataverse(testDataverse);
         expectedFeaturedItem.setType(testNewDataverseFeaturedItemDTO.getType());
         expectedFeaturedItem.setDvObject(testNewDataverseFeaturedItemDTO.getDvObject());
-        expectedFeaturedItem.setImageFileName(testNewDataverseFeaturedItemDTO.getImageFileName());
+        expectedFeaturedItem.setImageFileName(null);
         expectedFeaturedItem.setDisplayOrder(testNewDataverseFeaturedItemDTO.getDisplayOrder());
         expectedFeaturedItem.setContent(testNewDataverseFeaturedItemDTO.getContent());
 

@@ -75,7 +75,6 @@ import static jakarta.ws.rs.core.Response.Status.BAD_REQUEST;
 import jakarta.ws.rs.core.StreamingOutput;
 import org.apache.commons.lang3.StringUtils;
 import org.glassfish.jersey.media.multipart.FormDataBodyPart;
-import org.glassfish.jersey.media.multipart.FormDataContentDisposition;
 import org.glassfish.jersey.media.multipart.FormDataParam;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
@@ -2118,12 +2117,10 @@ public class Dataverses extends AbstractApiBean {
                                        @FormDataParam("dvObjectIdentifier") String dvObjectIdtf,
                                        @Parameter(description = "Featured item text or link content.")
                                        @FormDataParam("content") String content,
-                                       @Parameter(description = "Display order for the featured item.")
-                                       @FormDataParam("displayOrder") int displayOrder,
-                                       @Parameter(description = "Featured item image file.")
-                                       @FormDataParam("file") InputStream imageFileInputStream,
-                                       @Parameter(description = "Uploaded image file metadata.")
-                                       @FormDataParam("file") FormDataContentDisposition contentDispositionHeader) {
+                                        @Parameter(description = "Display order for the featured item.")
+                                        @FormDataParam("displayOrder") int displayOrder,
+                                        @Parameter(description = "Featured item image file.")
+                                        @FormDataParam("file") InputStream imageFileInputStream) {
         Dataverse dataverse;
         DvObject dvObject = null;
         try {
@@ -2135,7 +2132,7 @@ public class Dataverses extends AbstractApiBean {
             return wr.getResponse();
         }
         try {
-            NewDataverseFeaturedItemDTO newDataverseFeaturedItemDTO = NewDataverseFeaturedItemDTO.fromFormData(content, displayOrder, imageFileInputStream, contentDispositionHeader, type, dvObject);
+            NewDataverseFeaturedItemDTO newDataverseFeaturedItemDTO = NewDataverseFeaturedItemDTO.fromFormData(content, displayOrder, imageFileInputStream, type, dvObject);
             DataverseFeaturedItem dataverseFeaturedItem = execCommand(new CreateDataverseFeaturedItemCommand(
                     createDataverseRequest(getRequestUser(crc)),
                     dataverse,
@@ -2218,7 +2215,6 @@ public class Dataverses extends AbstractApiBean {
             for (int i = 0; i < contents.size(); i++) {
                 String fileName = fileNames.get(i);
                 InputStream fileInputStream = null;
-                FormDataContentDisposition contentDisposition = null;
 
                 if (files != null) {
                     Optional<FormDataBodyPart> matchingFile = files.stream()
@@ -2227,7 +2223,6 @@ public class Dataverses extends AbstractApiBean {
 
                     if (matchingFile.isPresent()) {
                         fileInputStream = matchingFile.get().getValueAs(InputStream.class);
-                        contentDisposition = matchingFile.get().getFormDataContentDisposition();
                     }
                 }
 
@@ -2236,7 +2231,7 @@ public class Dataverses extends AbstractApiBean {
                         ? findDvoByIdAndTypeOrDie(dvObjectIdtf.get(i), types.get(i), true) : null;
                 if (ids.get(i) == 0) {
                     newItems.add(NewDataverseFeaturedItemDTO.fromFormData(
-                            contents.get(i), displayOrders.get(i), fileInputStream, contentDisposition, types.get(i), dvObject));
+                            contents.get(i), displayOrders.get(i), fileInputStream, types.get(i), dvObject));
                 } else {
                     DataverseFeaturedItem existingItem = dataverseFeaturedItemServiceBean.findById(ids.get(i));
                     if (existingItem == null) {
@@ -2244,7 +2239,7 @@ public class Dataverses extends AbstractApiBean {
                                 MessageFormat.format(BundleUtil.getStringFromBundle("dataverseFeaturedItems.errors.notFound"), ids.get(i))));
                     }
                     itemsToUpdate.put(existingItem, UpdatedDataverseFeaturedItemDTO.fromFormData(
-                            contents.get(i), displayOrders.get(i), keepFiles.get(i), fileInputStream, contentDisposition, types.get(i), dvObject));
+                            contents.get(i), displayOrders.get(i), keepFiles.get(i), fileInputStream, types.get(i), dvObject));
                 }
             }
 
