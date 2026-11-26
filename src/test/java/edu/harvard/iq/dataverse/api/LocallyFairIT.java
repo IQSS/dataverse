@@ -348,6 +348,73 @@ public class LocallyFairIT {
                 .then().assertThat().statusCode(Status.NOT_FOUND.getStatusCode());
     }
 
+    @Test
+    public void testFeaturedItemsRespectLocallyFairVisibility() {
+        String superUserToken = getSuperuserToken();
+        String restrictedDvAlias = UtilIT.createRandomCollectionGetAlias(superUserToken);
+        dataverseAliases.add(restrictedDvAlias);
+        String visibleDvAlias = UtilIT.createRandomCollectionGetAlias(superUserToken);
+        dataverseAliases.add(visibleDvAlias);
+
+        Response createDatasetResponse = UtilIT.createRandomDatasetViaNativeApi(restrictedDvAlias, superUserToken);
+        String datasetPid = UtilIT.getDatasetPersistentIdFromResponse(createDatasetResponse);
+        datasetPids.add(datasetPid);
+        UtilIT.publishDataverseViaNativeApi(restrictedDvAlias, superUserToken).then().assertThat()
+                .statusCode(Status.OK.getStatusCode());
+        UtilIT.publishDatasetViaNativeApi(datasetPid, "major", superUserToken).then().assertThat()
+                .statusCode(Status.OK.getStatusCode());
+        UtilIT.publishDataverseViaNativeApi(visibleDvAlias, superUserToken).then().assertThat()
+                .statusCode(Status.OK.getStatusCode());
+
+        String imagePath = "src/test/resources/images/coffeeshop.png";
+        Response linkedItemResponse = UtilIT.createDataverseFeaturedItem(visibleDvAlias, superUserToken,
+                "Linked restricted dataset", 0, imagePath, "dataset", datasetPid);
+        linkedItemResponse.then().assertThat().statusCode(Status.OK.getStatusCode());
+        long linkedItemId = JsonPath.from(linkedItemResponse.body().asString()).getLong("data.id");
+
+        Response restrictedItemResponse = UtilIT.createDataverseFeaturedItem(restrictedDvAlias, superUserToken,
+                "Restricted collection item", 0, imagePath);
+        restrictedItemResponse.then().assertThat().statusCode(Status.OK.getStatusCode());
+        long restrictedItemId = JsonPath.from(restrictedItemResponse.body().asString()).getLong("data.id");
+
+        Response editorResponse = UtilIT.createRandomUser();
+        String editorToken = UtilIT.getApiTokenFromResponse(editorResponse);
+        String editorUsername = UtilIT.getUsernameFromResponse(editorResponse);
+        usernames.add(editorUsername);
+        UtilIT.grantRoleOnDataverse(visibleDvAlias, "admin", "@" + editorUsername, superUserToken)
+                .then().assertThat().statusCode(Status.OK.getStatusCode());
+
+        Response allowedUserResponse = UtilIT.createRandomUser();
+        String allowedUsername = UtilIT.getUsernameFromResponse(allowedUserResponse);
+        usernames.add(allowedUsername);
+        addLocallyFairRoleAssignee(restrictedDvAlias, "@" + allowedUsername, superUserToken)
+                .then().assertThat().statusCode(Status.OK.getStatusCode());
+
+        UtilIT.listDataverseFeaturedItems(restrictedDvAlias, editorToken).then().assertThat()
+                .statusCode(Status.NOT_FOUND.getStatusCode());
+        UtilIT.getDataverseFeaturedItemImage(restrictedItemId, editorToken).then().assertThat()
+                .statusCode(not(equalTo(Status.OK.getStatusCode())));
+
+        UtilIT.listDataverseFeaturedItems(visibleDvAlias, editorToken).then().assertThat()
+                .statusCode(Status.NOT_FOUND.getStatusCode());
+        UtilIT.getDataverseFeaturedItemImage(linkedItemId, editorToken).then().assertThat()
+                .statusCode(not(equalTo(Status.OK.getStatusCode())));
+
+        UtilIT.createDataverseFeaturedItem(visibleDvAlias, editorToken, "New restricted link", 1, null,
+                "dataset", datasetPid).then().assertThat().statusCode(Status.NOT_FOUND.getStatusCode());
+        UtilIT.updateDataverseFeaturedItem(linkedItemId, "Updated restricted link", 1, true, null,
+                "dataset", datasetPid, editorToken).then().assertThat().statusCode(Status.NOT_FOUND.getStatusCode());
+        UtilIT.updateDataverseFeaturedItems(visibleDvAlias, List.of(linkedItemId),
+                List.of("Bulk restricted link"), List.of(0), List.of(true), List.of(""),
+                List.of("dataset"), List.of(datasetPid), editorToken).then().assertThat()
+                .statusCode(Status.NOT_FOUND.getStatusCode());
+
+        UtilIT.listDataverseFeaturedItems(visibleDvAlias, superUserToken).then().assertThat()
+                .statusCode(Status.OK.getStatusCode())
+                .body("data[0].content", equalTo("Linked restricted dataset"))
+                .body("data[0].dvObjectIdentifier", equalTo(datasetPid));
+    }
+
     private Response listLocallyFairRoleAssignees(String dvIdtf, String apiToken) {
         return given().header("X-Dataverse-key", apiToken)
                 .get("/api/dataverses/" + dvIdtf + "/locallyFairRoleAssignees");

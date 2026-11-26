@@ -2552,8 +2552,15 @@ public class Access extends AbstractApiBean {
                                                     @Parameter(description = "Dataverse featured item id.", required = true)
                                                     @PathParam("itemId") Long itemId) {
         DataverseFeaturedItem dataverseFeaturedItem;
+        DataverseRequest request = createDataverseRequest(getRequestUser(crc));
         try {
-            dataverseFeaturedItem = execCommand(new GetDataverseFeaturedItemCommand(createDataverseRequest(getRequestUser(crc)), dataverseFeaturedItemServiceBean.findById(itemId)));
+            dataverseFeaturedItem = dataverseFeaturedItemServiceBean.findById(itemId);
+            if (dataverseFeaturedItem == null) {
+                return null;
+            }
+            ensureDvoUserCanSeeOrDie(dataverseFeaturedItem.getDataverse(), request);
+            ensureDvoUserCanSeeOrDie(dataverseFeaturedItem.getDvObject(), request);
+            dataverseFeaturedItem = execCommand(new GetDataverseFeaturedItemCommand(request, dataverseFeaturedItem));
         } catch (WrappedResponse wr) {
             logger.warning("Cannot locate a dataverse featured item with id " + itemId);
             return null;

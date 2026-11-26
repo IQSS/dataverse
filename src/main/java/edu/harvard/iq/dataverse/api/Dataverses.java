@@ -2123,10 +2123,11 @@ public class Dataverses extends AbstractApiBean {
                                         @FormDataParam("file") InputStream imageFileInputStream) {
         Dataverse dataverse;
         DvObject dvObject = null;
+        DataverseRequest request = createDataverseRequest(getRequestUser(crc));
         try {
             dataverse = findDataverseOrDie(dvIdtf);
             if (dvObjectIdtf != null) {
-                dvObject = findDvoByIdAndTypeOrDie(dvObjectIdtf, type, true);
+                dvObject = findDvoUserCanSeeOrDie(dvObjectIdtf, type, true, request);
             }
         } catch (WrappedResponse wr) {
             return wr.getResponse();
@@ -2134,7 +2135,7 @@ public class Dataverses extends AbstractApiBean {
         try {
             NewDataverseFeaturedItemDTO newDataverseFeaturedItemDTO = NewDataverseFeaturedItemDTO.fromFormData(content, displayOrder, imageFileInputStream, type, dvObject);
             DataverseFeaturedItem dataverseFeaturedItem = execCommand(new CreateDataverseFeaturedItemCommand(
-                    createDataverseRequest(getRequestUser(crc)),
+                    request,
                     dataverse,
                     newDataverseFeaturedItemDTO
             ));
@@ -2153,8 +2154,12 @@ public class Dataverses extends AbstractApiBean {
             @Parameter(description = "Dataverse alias, id, or persistent identifier.", required = true)
             @PathParam("identifier") String dvIdtf) {
         try {
-            Dataverse dataverse = findDataverseOrDie(dvIdtf);
-            List<DataverseFeaturedItem> featuredItems = execCommand(new ListDataverseFeaturedItemsCommand(createDataverseRequest(getRequestUser(crc)), dataverse));
+            DataverseRequest request = createDataverseRequest(getRequestUser(crc));
+            Dataverse dataverse = findDataverseUserCanSeeOrDie(dvIdtf, request);
+            List<DataverseFeaturedItem> featuredItems = execCommand(new ListDataverseFeaturedItemsCommand(request, dataverse));
+            for (DataverseFeaturedItem featuredItem : featuredItems) {
+                ensureDvoUserCanSeeOrDie(featuredItem.getDvObject(), request);
+            }
             return ok(jsonDataverseFeaturedItems(featuredItems));
         } catch (WrappedResponse e) {
             return e.getResponse();
@@ -2209,6 +2214,7 @@ public class Dataverses extends AbstractApiBean {
             }
 
             Dataverse dataverse = findDataverseOrDie(dvIdtf);
+            DataverseRequest request = createDataverseRequest(getRequestUser(crc));
             List<NewDataverseFeaturedItemDTO> newItems = new ArrayList<>();
             Map<DataverseFeaturedItem, UpdatedDataverseFeaturedItemDTO> itemsToUpdate = new HashMap<>();
 
@@ -2228,7 +2234,7 @@ public class Dataverses extends AbstractApiBean {
 
                 // ignore dvObject if the id is missing or an empty string
                 DvObject dvObject = dvObjectIdtf.get(i) != null && !dvObjectIdtf.get(i).isEmpty()
-                        ? findDvoByIdAndTypeOrDie(dvObjectIdtf.get(i), types.get(i), true) : null;
+                        ? findDvoUserCanSeeOrDie(dvObjectIdtf.get(i), types.get(i), true, request) : null;
                 if (ids.get(i) == 0) {
                     newItems.add(NewDataverseFeaturedItemDTO.fromFormData(
                             contents.get(i), displayOrders.get(i), fileInputStream, types.get(i), dvObject));
@@ -2238,13 +2244,17 @@ public class Dataverses extends AbstractApiBean {
                         throw new WrappedResponse(error(Response.Status.NOT_FOUND,
                                 MessageFormat.format(BundleUtil.getStringFromBundle("dataverseFeaturedItems.errors.notFound"), ids.get(i))));
                     }
+                    if (!Objects.equals(existingItem.getDataverse().getId(), dataverse.getId())) {
+                        throw new WrappedResponse(error(Response.Status.NOT_FOUND,
+                                MessageFormat.format(BundleUtil.getStringFromBundle("dataverseFeaturedItems.errors.notFound"), ids.get(i))));
+                    }
                     itemsToUpdate.put(existingItem, UpdatedDataverseFeaturedItemDTO.fromFormData(
                             contents.get(i), displayOrders.get(i), keepFiles.get(i), fileInputStream, types.get(i), dvObject));
                 }
             }
 
             List<DataverseFeaturedItem> featuredItems = execCommand(new UpdateDataverseFeaturedItemsCommand(
-                    createDataverseRequest(getRequestUser(crc)),
+                    request,
                     dataverse,
                     newItems,
                     itemsToUpdate

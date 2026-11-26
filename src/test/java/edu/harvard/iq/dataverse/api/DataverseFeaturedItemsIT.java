@@ -131,6 +131,32 @@ public class DataverseFeaturedItemsIT {
     }
 
     @Test
+    public void testBulkUpdateRejectsFeaturedItemFromAnotherDataverse() {
+        String apiToken = createUserAndGetApiToken();
+        String dataverseAlias = createDataverseAndGetAlias(apiToken);
+        String otherDataverseAlias = createDataverseAndGetAlias(apiToken);
+        Response ownItemResponse = UtilIT.createDataverseFeaturedItem(dataverseAlias, apiToken, "Own item", 0, null);
+        ownItemResponse.then().assertThat().statusCode(OK.getStatusCode());
+        Response otherItemResponse = UtilIT.createDataverseFeaturedItem(otherDataverseAlias, apiToken, "Other item", 0, null);
+        otherItemResponse.then().assertThat().statusCode(OK.getStatusCode());
+        Long otherItemId = JsonPath.from(otherItemResponse.body().asString()).getLong("data.id");
+
+        Response updateResponse = UtilIT.updateDataverseFeaturedItems(dataverseAlias,
+                Arrays.asList(otherItemId), Arrays.asList("Updated other item"), Arrays.asList(0),
+                Arrays.asList(false), Arrays.asList(""), apiToken);
+
+        updateResponse.then().assertThat().statusCode(NOT_FOUND.getStatusCode());
+        UtilIT.listDataverseFeaturedItems(dataverseAlias, apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode())
+                .body("data.size()", equalTo(1))
+                .body("data[0].content", equalTo("Own item"));
+        UtilIT.listDataverseFeaturedItems(otherDataverseAlias, apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode())
+                .body("data.size()", equalTo(1))
+                .body("data[0].content", equalTo("Other item"));
+    }
+
+    @Test
     public void testUnpublishedPublishedDatasetFeatureItem() {
         // Set up a new dataverse and dataset without publishing
         String apiToken = createUserAndGetApiToken();
