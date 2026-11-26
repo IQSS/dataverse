@@ -56,6 +56,8 @@ import ucar.nc2.NetcdfFile;
 import ucar.nc2.NetcdfFiles;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
@@ -68,6 +70,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
@@ -1891,7 +1894,9 @@ public class FileUtil implements java.io.Serializable  {
     }
 
     public static boolean isSafeFileName(String fileName) {
-        if (StringUtils.isBlank(fileName) || ".".equals(fileName) || "..".equals(fileName)
+        String fileNameWithEncodedDotsDecoded = fileName == null ? null : fileName.replaceAll("(?i)%2e", ".");
+        if (StringUtils.isBlank(fileName) || ".".equals(fileNameWithEncodedDotsDecoded)
+                || "..".equals(fileNameWithEncodedDotsDecoded)
                 || fileName.contains("/") || fileName.contains("\\") || fileName.contains(":")
                 || fileName.chars().anyMatch(Character::isISOControl)) {
             return false;
@@ -1914,6 +1919,78 @@ public class FileUtil implements java.io.Serializable  {
             throw new IllegalArgumentException("Invalid file name");
         }
         return resolvedPath;
+    }
+
+    public static Path saveImageAsRandomPngFile(InputStream inputStream, Path directory) throws IOException {
+        return saveImageAsRandomPngFile(inputStream, directory, null);
+    }
+
+    public static Path saveImageAsRandomPngFile(InputStream inputStream, Path directory, String fileNamePrefix)
+            throws IOException {
+        if (fileNamePrefix != null && !fileNamePrefix.matches("[a-zA-Z0-9_-]+")) {
+            throw new IllegalArgumentException("Invalid image file name prefix");
+        }
+        String fileName = (fileNamePrefix == null ? "" : fileNamePrefix + "-") + UUID.randomUUID() + ".png";
+        return saveImageAsPngFile(inputStream, directory, fileName);
+    }
+
+    public static Path saveImageAsPngFile(InputStream inputStream, Path directory, String fileName) throws IOException {
+        if (inputStream == null || directory == null) {
+            throw new IllegalArgumentException("Image input and directory are required");
+        }
+        if (!hasAllowedImageFileExtension(fileName) || !fileName.toLowerCase(Locale.ROOT).endsWith(".png")) {
+            throw new IllegalArgumentException("Invalid PNG file name");
+        }
+
+        Path stagedUpload = null;
+        Path stagedPng = null;
+        try (InputStream source = inputStream) {
+            Files.createDirectories(directory);
+            stagedUpload = Files.createTempFile(directory, "image-upload-", ".tmp");
+            Files.copy(source, stagedUpload, StandardCopyOption.REPLACE_EXISTING);
+
+            BufferedImage image;
+            try (ImageInputStream imageInputStream = ImageIO.createImageInputStream(stagedUpload.toFile())) {
+                if (imageInputStream == null) {
+                    throw new IOException("Unable to read uploaded image");
+                }
+                Iterator<ImageReader> readers = ImageIO.getImageReaders(imageInputStream);
+                if (!readers.hasNext()) {
+                    throw new IOException("Unsupported image format");
+                }
+
+                ImageReader reader = readers.next();
+                try {
+                    reader.setInput(imageInputStream, true, true);
+                    String format = reader.getFormatName().toLowerCase(Locale.ROOT);
+                    if (!Set.of("png", "jpeg", "jpg").contains(format)) {
+                        throw new IOException("Unsupported image format");
+                    }
+
+                    image = reader.read(0);
+                    if (image == null) {
+                        throw new IOException("Unable to decode uploaded image");
+                    }
+                } finally {
+                    reader.dispose();
+                }
+            }
+
+            stagedPng = Files.createTempFile(directory, "image-upload-", ".png");
+            if (!ImageIO.write(image, "png", stagedPng.toFile())) {
+                throw new IOException("Unable to encode uploaded image as PNG");
+            }
+            Path outputPath = resolveSafeChildPath(directory, fileName);
+            Files.move(stagedPng, outputPath, StandardCopyOption.REPLACE_EXISTING);
+            return outputPath;
+        } finally {
+            if (stagedUpload != null) {
+                Files.deleteIfExists(stagedUpload);
+            }
+            if (stagedPng != null) {
+                Files.deleteIfExists(stagedPng);
+            }
+        }
     }
 
     public static boolean hasAllowedImageFileExtension(String fileName) {

@@ -16,7 +16,6 @@ import java.io.InputStream;
 import java.io.Serializable;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.logging.Logger;
 
@@ -103,32 +102,31 @@ public class DataverseFeaturedItemServiceBean implements Serializable {
         }
     }
 
-    public void saveDataverseFeaturedItemImageFile(InputStream inputStream, String imageFileName, Long dataverseId) throws IOException, InvalidImageFileException {
-        if (!FileUtil.isSafeFileName(imageFileName) || !FileUtil.hasAllowedImageFileExtension(imageFileName)) {
-            throw new InvalidImageFileException("Invalid image file name");
-        }
-
+    public String saveDataverseFeaturedItemImageFile(InputStream inputStream, Long featuredItemId, Long dataverseId) throws IOException, InvalidImageFileException {
+        String imageFileName = getFeaturedItemImageFileName(featuredItemId);
         Path imageDir = Path.of(
                 JvmSettings.DOCROOT_DIRECTORY.lookup(),
                 JvmSettings.FEATURED_ITEMS_IMAGE_UPLOADS_DIRECTORY.lookup(),
                 dataverseId.toString()
         );
-        Path uploadedFilePath = FileUtil.resolveSafeChildPath(imageDir, imageFileName);
         File tempFile = FileUtil.inputStreamToFile(inputStream);
-        validateImageFile(tempFile);
-
-        FileUtil.createDirStructure(
-                JvmSettings.DOCROOT_DIRECTORY.lookup(),
-                JvmSettings.FEATURED_ITEMS_IMAGE_UPLOADS_DIRECTORY.lookup(),
-                dataverseId.toString()
-        );
-        File uploadedFile = uploadedFilePath.toFile();
-
-        if (!uploadedFile.exists()) {
-            uploadedFile.createNewFile();
+        try {
+            validateImageFile(tempFile);
+            Files.createDirectories(imageDir);
+            try (InputStream validatedImage = Files.newInputStream(tempFile.toPath())) {
+                FileUtil.saveImageAsPngFile(validatedImage, imageDir, imageFileName);
+            }
+            return imageFileName;
+        } finally {
+            Files.deleteIfExists(tempFile.toPath());
         }
+    }
 
-        Files.copy(tempFile.toPath(), uploadedFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+    static String getFeaturedItemImageFileName(Long featuredItemId) {
+        if (featuredItemId == null || featuredItemId <= 0) {
+            throw new IllegalArgumentException("A persisted featured item ID is required");
+        }
+        return "featured-item-" + featuredItemId + ".png";
     }
 
     private void validateImageFile(File file) throws IOException, InvalidImageFileException {

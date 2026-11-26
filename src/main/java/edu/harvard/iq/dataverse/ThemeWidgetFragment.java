@@ -234,34 +234,12 @@ public class ThemeWidgetFragment implements java.io.Serializable {
 
     public void handleImageThumbnailFileUpload(FileUploadEvent event) {
         logger.finer("entering handleImageFooterFileUpload");
-        if (this.tempDir == null) {
-            createTempDir();
-            logger.finer("created tempDir");
-        }
         final UploadedFile uFile = event.getFile();
-        if (!FileUtil.isUploadedFileAnImage(uFile, getMaxSize()) || !FileUtil.hasAllowedImageFileExtension(uFile.getFileName())) {
-                FacesMessage msg = new FacesMessage(FacesMessage.SEVERITY_ERROR, "Only image files are allowed.", "Only image files under " + getMaxSize() + " bytes are allowed.");
-            FacesContext.getCurrentInstance().addMessage(null, msg);
+        this.uploadedFileThumbnail = saveUploadedImage(uFile, "main");
+        if (this.uploadedFileThumbnail == null) {
             return;
         }
-        Path uploadPath = getSafeLogoUploadPath(uFile);
-        if (uploadPath == null) {
-            return;
-        }
-        try {
-            this.uploadedFileThumbnail = uploadPath.toFile();
-            if (!this.uploadedFileThumbnail.exists()) {
-                this.uploadedFileThumbnail.createNewFile();
-            }
-            logger.finer("created file");
-            Files.copy(uFile.getInputStream(), this.uploadedFileThumbnail.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            logger.finer("copied inputstream to file");
-            this.editDv.getDataverseTheme().setLogoThumbnail(uFile.getFileName());
-        } catch (IOException e) {
-            logger.finer("caught IOException");
-            logger.throwing("ThemeWidgetFragment", "handleImageFileUpload", e);
-            throw new RuntimeException("Error uploading logo file", e); // improve error handling
-        }
+        this.editDv.getDataverseTheme().setLogoThumbnail(this.uploadedFileThumbnail.getName());
         logger.finer("end handleImageFooterFileUpload");
     }
 
@@ -273,70 +251,22 @@ public class ThemeWidgetFragment implements java.io.Serializable {
      */
     public void handleImageFooterFileUpload(FileUploadEvent event) {
         logger.finer("entering handleImageFooterFileUpload");
-        if (this.tempDir==null) {
-            createTempDir();
-            logger.finer("created tempDir");
-        }
-        UploadedFile uFile = event.getFile();
-        if (!FileUtil.isUploadedFileAnImage(uFile, getMaxSize()) || !FileUtil.hasAllowedImageFileExtension(uFile.getFileName())) {
-            FacesMessage msg = new FacesMessage(FacesMessage.SEVERITY_ERROR, "Only image files are allowed.", "Only image files under " + getMaxSize() + " bytes are allowed.");
-            FacesContext.getCurrentInstance().addMessage(null, msg);
+        this.uploadedFileFooter = saveUploadedImage(event.getFile(), "footer");
+        if (this.uploadedFileFooter == null) {
             return;
         }
-        Path uploadPath = getSafeLogoUploadPath(uFile);
-        if (uploadPath == null) {
-            return;
-        }
-
-        try {
-            uploadedFileFooter = uploadPath.toFile();
-            if (!uploadedFileFooter.exists()) {
-                uploadedFileFooter.createNewFile();
-            }
-            logger.finer("created file");
-            Files.copy(uFile.getInputStream(), uploadedFileFooter.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            logger.finer("copied inputstream to file");
-            editDv.getDataverseTheme().setLogoFooter(uFile.getFileName());
-
-        } catch (IOException e) {
-            logger.finer("caught IOException");
-            logger.throwing("ThemeWidgetFragment", "handleImageFileUpload", e);
-            throw new RuntimeException("Error uploading logo file", e); // improve error handling
-        }
+        editDv.getDataverseTheme().setLogoFooter(uploadedFileFooter.getName());
         logger.finer("end handleImageFooterFileUpload");
     }
 
     public void handleImageFileUpload(FileUploadEvent event) {
         logger.finer("entering handleImageFileUpload");
-        if (this.tempDir==null) {
-            createTempDir();
-            logger.finer("created tempDir");
-        }
         UploadedFile uFile = event.getFile();
-        if (!FileUtil.isUploadedFileAnImage(uFile, getMaxSize()) || !FileUtil.hasAllowedImageFileExtension(uFile.getFileName())) {
-            FacesMessage msg = new FacesMessage(FacesMessage.SEVERITY_ERROR, "Only image files are allowed.", "Only image files under " + getMaxSize() + " bytes are allowed.");
-            FacesContext.getCurrentInstance().addMessage(null, msg);
+        uploadedFile = saveUploadedImage(uFile, "header");
+        if (uploadedFile == null) {
             return;
         }
-        Path uploadPath = getSafeLogoUploadPath(uFile);
-        if (uploadPath == null) {
-            return;
-        }
-        try {
-            uploadedFile = uploadPath.toFile();
-            if (!uploadedFile.exists()) {
-                uploadedFile.createNewFile();
-            }
-            logger.finer("created file");
-            Files.copy(uFile.getInputStream(), uploadedFile.toPath(),StandardCopyOption.REPLACE_EXISTING);
-            logger.finer("copied inputstream to file");
-            editDv.getDataverseTheme().setLogo(uFile.getFileName());
-
-        } catch (IOException e) {
-            logger.finer("caught IOException");
-            logger.throwing("ThemeWidgetFragment", "handleImageFileUpload", e);
-            throw new RuntimeException("Error uploading logo file", e); // improve error handling
-        }
+        editDv.getDataverseTheme().setLogo(uploadedFile.getName());
         // If needed, set the default values for the logo
         if (editDv.getDataverseTheme().getLogoFormat()==null) {
             editDv.getDataverseTheme().setLogoFormat(DataverseTheme.ImageFormat.SQUARE);
@@ -474,12 +404,21 @@ public class ThemeWidgetFragment implements java.io.Serializable {
                 && FileUtil.hasAllowedImageFileExtension(editedLogo)));
     }
 
-    private Path getSafeLogoUploadPath(UploadedFile uploadedFile) {
+    private File saveUploadedImage(UploadedFile uploadedFile, String fileNamePrefix) {
+        if (uploadedFile == null || uploadedFile.getSize() < 0 || uploadedFile.getSize() > getMaxSize()) {
+            FacesContext.getCurrentInstance().addMessage(null, new FacesMessage(FacesMessage.SEVERITY_ERROR,
+                    "Only image files are allowed.", "Only image files under " + getMaxSize() + " bytes are allowed."));
+            return null;
+        }
+        if (tempDir == null) {
+            createTempDir();
+        }
         try {
-            return FileUtil.resolveSafeChildPath(tempDir.toPath(), uploadedFile.getFileName());
-        } catch (IllegalArgumentException e) {
-            FacesMessage msg = new FacesMessage(FacesMessage.SEVERITY_ERROR, "Invalid image file name.", "Invalid image file name.");
-            FacesContext.getCurrentInstance().addMessage(null, msg);
+            return FileUtil.saveImageAsRandomPngFile(uploadedFile.getInputStream(), tempDir.toPath(), fileNamePrefix).toFile();
+        } catch (IOException e) {
+            logger.log(Level.WARNING, "Error processing uploaded logo image", e);
+            FacesContext.getCurrentInstance().addMessage(null, new FacesMessage(FacesMessage.SEVERITY_ERROR,
+                    "Only image files are allowed.", "Only PNG and JPEG image files under " + getMaxSize() + " bytes are allowed."));
             return null;
         }
     }
@@ -506,4 +445,3 @@ public class ThemeWidgetFragment implements java.io.Serializable {
         return maxSize;
     }
  }
-

@@ -2,25 +2,20 @@ package edu.harvard.iq.dataverse.dataverse.featured;
 
 import org.junit.jupiter.api.Test;
 
-import java.io.ByteArrayInputStream;
-
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.*;
 
 class DataverseFeaturedItemServiceBeanTest {
 
     @Test
-    void rejectsPathTraversalBeforeWritingAnImage() {
-        DataverseFeaturedItemServiceBean service = new DataverseFeaturedItemServiceBean();
-
-        assertThrows(DataverseFeaturedItemServiceBean.InvalidImageFileException.class,
-                () -> service.saveDataverseFeaturedItemImageFile(new ByteArrayInputStream(new byte[0]), "../../logos/poc.png", 1L));
+    void createsControlledImageNameFromFeaturedItemId() {
+        assertEquals("featured-item-123.png", DataverseFeaturedItemServiceBean.getFeaturedItemImageFileName(123L));
     }
 
     @Test
-    void rejectsExecutableImageExtensionBeforeWritingAnImage() {
-        DataverseFeaturedItemServiceBean service = new DataverseFeaturedItemServiceBean();
-
-        assertThrows(DataverseFeaturedItemServiceBean.InvalidImageFileException.class,
-                () -> service.saveDataverseFeaturedItemImageFile(new ByteArrayInputStream(new byte[0]), "poc.jsp", 1L));
+    void requiresPersistedFeaturedItemIdForImageName() {
+        assertThrows(IllegalArgumentException.class,
+                () -> DataverseFeaturedItemServiceBean.getFeaturedItemImageFileName(null));
+        assertThrows(IllegalArgumentException.class,
+                () -> DataverseFeaturedItemServiceBean.getFeaturedItemImageFileName(0L));
     }
 }

@@ -1098,5 +1098,21 @@ public class JsonParserTest {
 
         assertEquals(dsv1.getReleaseTime().toString(), dsv2.getReleaseTime().toString());
     }
-}
 
+    @Test
+    public void testParseDataverseThemeRejectsUnsafeLogoFileNames() {
+        for (String invalidName : List.of("../outside.png", "..\\outside.png", "/outside.png", "C:\\outside.png", "logo.html",
+                "%2e%2e")) {
+            JsonObject themeJson = JsonUtil.createObjectBuilder().add("logo", invalidName).build();
+            assertThrows(JsonParseException.class, () -> sut.parseDataverseTheme(themeJson), invalidName);
+        }
+    }
+
+    @Test
+    public void testParseDataverseThemeAcceptsSafeLogoFileName() throws JsonParseException {
+        for (String safeName : List.of("logo-1.png", "logo..png", "logo%20name.png")) {
+            JsonObject themeJson = JsonUtil.createObjectBuilder().add("logo", safeName).build();
+            assertEquals(safeName, sut.parseDataverseTheme(themeJson).getLogo());
+        }
+    }
+}
