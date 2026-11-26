@@ -119,6 +119,10 @@ public class DatasetUtil {
      * @return DatasetThumbnail object, or null if not available
      */
     public static DatasetThumbnail getThumbnail(Dataset dataset, DatasetVersion datasetVersion, int size) {
+        return getThumbnail(dataset, datasetVersion, size, false);
+    }
+
+    public static DatasetThumbnail getThumbnail(Dataset dataset, DatasetVersion datasetVersion, int size, boolean canViewUnpublished) {
         if (dataset == null) {
             return null;
         }
@@ -167,8 +171,9 @@ public class DatasetUtil {
         } else {
             DataFile thumbnailFile = dataset.getThumbnailFile();
 
-            if (thumbnailFile !=null && (thumbnailFile.isRestricted() || FileUtil.isActivelyEmbargoed(thumbnailFile))) {
-                logger.fine("Dataset (id :" + dataset.getId() + ") has a thumbnail (user selected or automatically chosen) but the file must have later been restricted or embargoed. Returning null.");
+            if (thumbnailFile != null && (!isThumbnailFileVisible(thumbnailFile, canViewUnpublished)
+                    || thumbnailFile.isRestricted() || FileUtil.isActivelyEmbargoed(thumbnailFile))) {
+                logger.fine("Dataset (id :" + dataset.getId() + ") has a thumbnail (user selected or automatically chosen) that is not available to the requester. Returning null.");
                 thumbnailFile= null;
             }
             if (thumbnailFile == null) {
@@ -177,7 +182,7 @@ public class DatasetUtil {
                     return null;
                 } else {
                     thumbnailFile = attemptToAutomaticallySelectThumbnailFromDataFiles(dataset, datasetVersion);
-                    if (thumbnailFile == null) {
+                    if (thumbnailFile == null || !isThumbnailFileVisible(thumbnailFile, canViewUnpublished)) {
                         logger.fine("Dataset (id :" + dataset.getId() + ") does not have a thumbnail available that could be selected automatically.");
                         return null;
                     } else {
@@ -195,6 +200,17 @@ public class DatasetUtil {
 
             }
         }
+    }
+
+    public static boolean isThumbnailFileVisible(DataFile dataFile, boolean canViewUnpublished) {
+        if (dataFile == null) {
+            return false;
+        }
+        if (canViewUnpublished) {
+            return true;
+        }
+        return dataFile.getFileMetadatas() != null && !dataFile.getFileMetadatas().isEmpty()
+                && !dataFile.isUnpublishedDraftFile() && !dataFile.isDeaccessioned();
     }
 
     public static DatasetThumbnail getThumbnail(Dataset dataset, int size) {
@@ -395,10 +411,14 @@ public class DatasetUtil {
     }
 
     public static InputStream getThumbnailAsInputStream(Dataset dataset, int size) {
+        return getThumbnailAsInputStream(dataset, size, false);
+    }
+
+    public static InputStream getThumbnailAsInputStream(Dataset dataset, int size, boolean canViewUnpublished) {
         if (dataset == null) {
             return null;
         }
-        DatasetThumbnail datasetThumbnail = dataset.getDatasetThumbnail(size);
+        DatasetThumbnail datasetThumbnail = dataset.getDatasetThumbnail(size, canViewUnpublished);
         if (datasetThumbnail == null) {
             return null;
         } else {

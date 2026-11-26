@@ -518,7 +518,9 @@ public class DatasetPage implements java.io.Serializable {
         }
 
         if (!readOnly) {
-            DatasetThumbnail datasetThumbnail = dataset.getDatasetThumbnail(ImageThumbConverter.DEFAULT_DATASETLOGO_SIZE);
+            boolean canViewUnpublished = permissionService.on(dataset).has(Permission.ViewUnpublishedDataset);
+            DatasetThumbnail datasetThumbnail = dataset.getDatasetThumbnail(ImageThumbConverter.DEFAULT_DATASETLOGO_SIZE,
+                    canViewUnpublished);
             if (datasetThumbnail == null) {
                 thumbnailString = "";
                 return null;

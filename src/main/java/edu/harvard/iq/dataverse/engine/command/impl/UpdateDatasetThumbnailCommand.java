@@ -74,8 +74,16 @@ public class UpdateDatasetThumbnailCommand extends AbstractCommand<DatasetThumbn
                     throw new CommandException(BundleUtil.getStringFromBundle("datasets.api.thumbnail.fileNotFound",
                             List.of(dataFileIdSupplied.toString())), this);
                 }
+                Dataset fileOwner = datasetFileThumbnailToSwitchTo.getOwner();
+                if (fileOwner == null || (fileOwner != dataset
+                        && (dataset.getId() == null || !dataset.getId().equals(fileOwner.getId())))) {
+                    throw new CommandException(BundleUtil.getStringFromBundle("datasets.api.thumbnail.fileNotOwnedByDataset"), this);
+                }
+                if (datasetFileThumbnailToSwitchTo.isDeaccessioned()) {
+                    throw new CommandException(BundleUtil.getStringFromBundle("datasets.api.thumbnail.fileDeaccessioned"), this);
+                }
                 Dataset ds1 = ctxt.datasets().setDatasetFileAsThumbnail(dataset, datasetFileThumbnailToSwitchTo);
-                DatasetThumbnail datasetThumbnail = ds1.getDatasetThumbnail(ImageThumbConverter.DEFAULT_CARDIMAGE_SIZE);
+                DatasetThumbnail datasetThumbnail = ds1.getDatasetThumbnail(ImageThumbConverter.DEFAULT_CARDIMAGE_SIZE, true);
                 if (datasetThumbnail != null) {
                     DataFile dataFile = datasetThumbnail.getDataFile();
                     if (dataFile != null) {
