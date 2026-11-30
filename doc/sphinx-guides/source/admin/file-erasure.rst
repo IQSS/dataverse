@@ -200,7 +200,7 @@ Dataverse determines whether it can erase a file directly by checking the storag
 
 For stores Dataverse cannot write to (such as Globus endpoints or remote overlay stores), Dataverse deletes only cached auxiliary files. The main data file must be deleted manually by the administrator. The API response in Step 1 indicates when manual deletion is required.
 
-When the administrator confirms with ``manuallyErased: true``, Dataverse performs a verification step if the store is readable: it checks whether the main file still exists in storage. If the file is still present, the erasure fails with an error. If the store is not readable by Dataverse either, the confirmation proceeds based on the administrator's assertion alone.
+When the administrator confirms with ``manuallyErased: true``, Dataverse performs a verification step if the store is readable: it checks whether the main file still exists in storage. If the file is still present, the erasure fails with an error. It also fails if the absence of the file cannot be confirmed: a remote overlay store must answer a ``HEAD`` request for the file with ``404`` or ``410``. If the store is not readable by Dataverse either, the confirmation proceeds based on the administrator's assertion alone.
 
 Audit Record
 ~~~~~~~~~~~~

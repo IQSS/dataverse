@@ -187,6 +187,23 @@ public class RemoteOverlayAccessIO<T extends DvObject> extends AbstractRemoteOve
     }
 
     @Override
+    public boolean isConfirmedAbsent() throws IOException {
+        HttpHead head = new HttpHead(baseUrl + "/" + path);
+        try (CloseableHttpResponse response = getSharedHttpClient().execute(head, localContext)) {
+            int code = response.getStatusLine().getStatusCode();
+            switch (code) {
+            case 200:
+                return false;
+            case 404:
+            case 410:
+                return true;
+            default:
+                throw new IOException("Response from HEAD on " + head.getURI() + " was " + code);
+            }
+        }
+    }
+
+    @Override
     public InputStream getInputStream() throws IOException {
         if (super.getInputStream() == null) {
             try {

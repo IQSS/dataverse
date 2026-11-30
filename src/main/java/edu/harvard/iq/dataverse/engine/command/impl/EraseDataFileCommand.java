@@ -132,21 +132,14 @@ public class EraseDataFileCommand extends AbstractVoidCommand {
         }
         try {
             StorageIO<DvObject> directStorageIO = DataAccess.getDirectStorageIO(dataFile.getStorageIO().getStorageLocation());
-            boolean physicalFileExists;
-            try {
-                physicalFileExists = directStorageIO.exists();
-            } catch (IOException ioex) {
-                logger.log(Level.WARNING, "Could not verify file existence for DataFile {0}: {1}",
-                        new Object[]{dataFile.getId(), ioex.getMessage()});
-                physicalFileExists = false;
-            }
-            if (physicalFileExists) {
+            if (!directStorageIO.isConfirmedAbsent()) {
                 throw new CommandExecutionException(
                         "Manual deletion asserted but the file still exists in storage for DataFile " + dataFile.getId(), this);
             }
             logger.log(Level.INFO, "Verified file {0} is deleted from storage", dataFile.getId());
         } catch (IOException ioex) {
-            throw new CommandExecutionException("Failed to initialize physical access driver.", ioex, this);
+            throw new CommandExecutionException("Could not verify that the file has been deleted from storage for DataFile "
+                    + dataFile.getId() + ": " + ioex.getMessage(), ioex, this);
         }
     }
 
