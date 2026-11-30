@@ -23,8 +23,9 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Erases a published data file's physical content from storage while retaining
- * the DataFile database record with audit metadata about who erased it, when, and why.
+ * Records the erasure of a published data file, with audit metadata about who erased it, when, and why, and
+ * blocks access to the file. The DataFile database record is retained. The physical content is deleted afterwards,
+ * by {@link DataFileServiceBean#finalizeFileErasure(Long)}, because that cannot be rolled back.
  * This supports GDPR "right to be forgotten" requests and similar compliance scenarios.
  */
 @RequiredPermissions(Permission.EditDataset)
@@ -67,84 +68,26 @@ public class EraseDataFileCommand extends AbstractVoidCommand {
                     "Cannot erase harvested files. Erasure is not supported on harvested datasets.", this);
         }
 
-        // 5. Physical file deletion (within transaction)
-        if (!StringUtil.isEmpty(dataFile.getStorageIdentifier())) {
-            if (FileUtil.isPackageFile(dataFile)) {
-                // Package files are handled specially - they use local filesystem only
-                logger.info("Package file detected - physical deletion handled by caller for file " + dataFile.getId());
-            } else {
-                try {
-                    // Get storage location for direct access deletion
-                    StorageIO<DataFile> storageIO = dataFile.getStorageIO();
-                    if (storageIO != null) {
-                        storageIO.open();
-                        String storageLocation = storageIO.getStorageLocation();
-
-                        // Delete auxiliary files first (uses getStorageIO which has dvObject set)
-                        try {
-                            storageIO.deleteAllAuxObjects();
-                            logger.log(Level.FINE, "Deleted auxiliary files for DataFile {0}", dataFile.getId());
-                        } catch (IOException ioex) {
-                            logger.log(Level.WARNING, "Error deleting auxiliary files for DataFile {0}: {1}",
-                                    new Object[]{dataFile.getId(), ioex.getMessage()});
-                        }
-
-                        // Delete the main file if the store is writable by Dataverse
-                        // Use getDirectStorageIO for deletion since delete() requires isDirectAccess()
-                        if (!manualDeletionAsserted) {
-                            StorageIO<DvObject> directStorageIO = DataAccess.getDirectStorageIO(storageLocation);
-                            boolean physicalFileExists;
-                            try {
-                                physicalFileExists = directStorageIO.exists();
-                            } catch (IOException ioex) {
-                                physicalFileExists = false;
-                            }
-
-                            if (physicalFileExists) {
-                                try {
-                                    directStorageIO.delete();
-                                    logger.log(Level.FINE, "Deleted physical file for DataFile {0}", dataFile.getId());
-                                } catch (IOException ex) {
-                                    throw new CommandExecutionException(
-                                            "Error deleting physical file for DataFile " + dataFile.getId() + ": " + ex.getMessage(), ex, this);
-                                }
-                            }
-                        } else {
-                            // Manual deletion was asserted by the admin. If the store is readable by Dataverse,
-                            // verify the file is actually gone.
-                            String driverId = DataAccess.getStorageDriverFromIdentifier(dataFile.getStorageIdentifier());
-                            if (StorageIO.isDataverseAccessible(driverId)) {
-                                StorageIO<DvObject> directStorageIO = DataAccess.getDirectStorageIO(storageLocation);
-                                boolean physicalFileExists;
-                                try {
-                                    physicalFileExists = directStorageIO.exists();
-                                } catch (IOException ioex) {
-                                    logger.log(Level.WARNING, "Could not verify file existence for DataFile {0}: {1}",
-                                            new Object[]{dataFile.getId(), ioex.getMessage()});
-                                    physicalFileExists = false;
-                                }
-                                if (physicalFileExists) {
-                                    throw new CommandExecutionException(
-                                            "Manual deletion asserted but the file still exists in storage for DataFile " + dataFile.getId(), this);
-                                }
-                                logger.log(Level.INFO, "Verified file {0} is deleted from storage", dataFile.getId());
-                            } else {
-                                logger.log(Level.INFO, "Manual deletion confirmed for file {0} - store is not readable by Dataverse, cannot verify", dataFile.getId());
-                            }
-                        }
-                    }
-                } catch (IOException ioex) {
-                    throw new CommandExecutionException("Failed to initialize physical access driver.", ioex, this);
-                }
-            }
+        // Package files are not supported by StorageIO, so their content could not be deleted
+        if (FileUtil.isPackageFile(dataFile)) {
+            throw new CommandExecutionException("Cannot erase package files.", this);
         }
 
-        // 6. Create FileErasure entity
+        // 5. If the admin asserted that the file was deleted manually and the store is readable by Dataverse,
+        // verify that the file is actually gone.
+        if (manualDeletionAsserted && !StringUtil.isEmpty(dataFile.getStorageIdentifier())) {
+            verifyManualDeletion();
+        }
+
+        // 6. Create FileErasure entity. The content itself must not be deleted here: if the transaction were
+        // rolled back, it would be lost without a record of the erasure. The caller must call
+        // DataFileServiceBean.finalizeFileErasure() after this command has succeeded.
         FileErasure fileErasure = new FileErasure();
         fileErasure.setDataFile(dataFile);
         fileErasure.setErasedBy((AuthenticatedUser) getUser());
         fileErasure.setReason(reason);
         fileErasure.setManuallyDeleted(manualDeletionAsserted);
+        fileErasure.setDeletionPending(true);
         ctxt.em().persist(fileErasure);
         dataFile.setFileErasure(fileErasure);
 
@@ -179,6 +122,32 @@ public class EraseDataFileCommand extends AbstractVoidCommand {
 
         // 10. Set ingest status to none
         dataFile.setIngestStatus(DataFile.INGEST_STATUS_NONE);
+    }
+
+    private void verifyManualDeletion() throws CommandException {
+        String driverId = DataAccess.getStorageDriverFromIdentifier(dataFile.getStorageIdentifier());
+        if (!StorageIO.isDataverseAccessible(driverId)) {
+            logger.log(Level.INFO, "Manual deletion confirmed for file {0} - store is not readable by Dataverse, cannot verify", dataFile.getId());
+            return;
+        }
+        try {
+            StorageIO<DvObject> directStorageIO = DataAccess.getDirectStorageIO(dataFile.getStorageIO().getStorageLocation());
+            boolean physicalFileExists;
+            try {
+                physicalFileExists = directStorageIO.exists();
+            } catch (IOException ioex) {
+                logger.log(Level.WARNING, "Could not verify file existence for DataFile {0}: {1}",
+                        new Object[]{dataFile.getId(), ioex.getMessage()});
+                physicalFileExists = false;
+            }
+            if (physicalFileExists) {
+                throw new CommandExecutionException(
+                        "Manual deletion asserted but the file still exists in storage for DataFile " + dataFile.getId(), this);
+            }
+            logger.log(Level.INFO, "Verified file {0} is deleted from storage", dataFile.getId());
+        } catch (IOException ioex) {
+            throw new CommandExecutionException("Failed to initialize physical access driver.", ioex, this);
+        }
     }
 
     @Override
@@ -216,7 +185,7 @@ public class EraseDataFileCommand extends AbstractVoidCommand {
                 IndexServiceBean.solrDocIdentifierFile + dataFile.getId() + IndexServiceBean.draftSuffix
                         + IndexServiceBean.discoverabilityPermissionSuffix);
 
-        logger.log(Level.INFO, "File erasure completed for DataFile {0}", dataFile.getId());
+        logger.log(Level.INFO, "File erasure recorded for DataFile {0}", dataFile.getId());
         return true;
     }
 }

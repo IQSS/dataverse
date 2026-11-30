@@ -486,8 +486,8 @@ public class Files extends AbstractApiBean {
             return wr.getResponse();
         }
 
-        // (5) Check if already erased
-        if (dataFile.getFileErasure() != null) {
+        // (5) Check if already erased. If the content could not be deleted, the request may be repeated.
+        if (dataFile.getFileErasure() != null && !dataFile.getFileErasure().isDeletionPending()) {
             return error(Status.GONE, "File has already been erased.");
         }
 
@@ -570,11 +570,22 @@ public class Files extends AbstractApiBean {
 
         // Execute the erasure command
         try {
-            EraseDataFileCommand cmd = new EraseDataFileCommand(dataFile, dvRequest, reason, manualDeletionRequired);
-            commandEngine.submit(cmd);
+            // If the erasure was recorded by an earlier request, only the deletion of the content remains to be done
+            if (dataFile.getFileErasure() == null) {
+                EraseDataFileCommand cmd = new EraseDataFileCommand(dataFile, dvRequest, reason, manualDeletionRequired);
+                commandEngine.submit(cmd);
+            }
 
             // Clear the token
             erasureTokenCache.remove(confirmationToken);
+
+            // Delete the content, now that the record of the erasure has been committed
+            try {
+                fileService.finalizeFileErasure(dataFile.getId());
+            } catch (IOException | RuntimeException ex) {
+                logger.log(Level.SEVERE, "Could not delete the content of erased file " + dataFile.getId(), ex);
+                return error(Status.INTERNAL_SERVER_ERROR, "The erasure has been recorded and the file is no longer accessible, but its content could not be deleted from storage. Repeat the erasure request to try again.");
+            }
 
             // Build response
             JsonObjectBuilder responseBuilder = JsonUtil.createObjectBuilder()

@@ -1567,7 +1567,8 @@ public class JsonPrinter {
         JsonObjectBuilder builder = jsonObjectBuilder()
                 .add("erasedOn", format(fileErasure.getErasedOn()))
                 .add("reason", fileErasure.getReason())
-                .add("manuallyDeleted", fileErasure.isManuallyDeleted());
+                .add("manuallyDeleted", fileErasure.isManuallyDeleted())
+                .add("deletionPending", fileErasure.isDeletionPending());
         AuthenticatedUser eraser = fileErasure.getErasedBy();
         if (eraser != null) {
             builder.add("erasedBy", jsonObjectBuilder().add("identifier", eraser.getIdentifier()).add("name", eraser.getName()));
