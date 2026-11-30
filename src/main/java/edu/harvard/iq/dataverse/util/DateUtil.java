@@ -6,6 +6,7 @@ import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
@@ -88,6 +89,35 @@ public class DateUtil {
         }
         // Try year-only pattern: yyyy
         return parseDate(dateString, YEAR_PATTERN);
+    }
+
+    /**
+     * Parse a date string as the end of a date range, accepting the same formats as {@link #parseDate(String)}.
+     * @param dateString the date string to parse
+     * @return the last millisecond of the day, month or year, or null if no format matched or input is null/empty
+     */
+    public static Date parseEndDate(String dateString) {
+        if (dateString == null || dateString.isEmpty()) {
+            return null;
+        }
+        Date date = parseDate(dateString, YEAR_DASH_MONTH_DASH_DAY_PATTERN);
+        if (date != null) {
+            return endOfPeriod(date, Calendar.DAY_OF_MONTH);
+        }
+        date = parseDate(dateString, YEAR_DASH_MONTH_PATTERN);
+        if (date != null) {
+            return endOfPeriod(date, Calendar.MONTH);
+        }
+        date = parseDate(dateString, YEAR_PATTERN);
+        return date == null ? null : endOfPeriod(date, Calendar.YEAR);
+    }
+
+    private static Date endOfPeriod(Date start, int calendarField) {
+        Calendar calendar = Calendar.getInstance();
+        calendar.setTime(start);
+        calendar.add(calendarField, 1);
+        calendar.add(Calendar.MILLISECOND, -1);
+        return calendar.getTime();
     }
 
     public static Date parseDate(String dateString, String format) {

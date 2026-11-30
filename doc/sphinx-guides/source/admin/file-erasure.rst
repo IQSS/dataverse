@@ -212,6 +212,19 @@ Each erasure creates a ``FileErasure`` database record linked to the erased ``Da
 
 The ``DataFile`` database record is retained with a reference to the ``FileErasure`` record. The storage identifier is preserved (not cleared) so that the original file location can be manually verified after erasure.
 
+Reports
+~~~~~~~
+
+Superusers can list the erased files of the installation, of a collection (including its subcollections) or of a dataset:
+
+.. code-block:: bash
+
+   curl -H "X-Dataverse-key: $API_TOKEN" "$SERVER_URL/api/files/erasedFiles"
+   curl -H "X-Dataverse-key: $API_TOKEN" "$SERVER_URL/api/dataverses/$COLLECTION/erasedFiles"
+   curl -H "X-Dataverse-key: $API_TOKEN" "$SERVER_URL/api/datasets/$DATASET_ID/erasedFiles"
+
+The report is in JSON, or in CSV with the header ``Accept: text/csv``. The optional query parameters ``startDate`` and ``endDate`` limit the report to a range of dates. The format is ``yyyy-MM-dd``, ``yyyy-MM`` or ``yyyy``. Both are inclusive: for example, ``endDate=2026-11`` includes all of November 2026.
+
 Download and Access Blocking
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

@@ -6918,7 +6918,7 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @Path("{identifier}/erasedFiles")
     @Produces({ MediaType.APPLICATION_JSON, "text/csv" })
     @Operation(summary = "List erased files in a dataset",
-            description = "Returns all erased files belonging to a dataset with their FileErasure details, optionally filtered by a date range. Superusers only. Returns CSV by default; use Accept: application/json for JSON.")
+            description = "Returns all erased files belonging to a dataset with their FileErasure details, optionally filtered by a date range. Superusers only. Returns JSON by default; use Accept: text/csv for CSV.")
     public Response listErasedFilesInDataset(@Context ContainerRequestContext crc,
             @Parameter(description = "Dataset id or persistent identifier.", required = true)
             @PathParam("identifier") String identifier,
@@ -6944,13 +6944,13 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
         if (startDate != null && !startDate.isEmpty()) {
             start = DateUtil.parseDate(startDate);
             if (start == null) {
-                return error(Response.Status.BAD_REQUEST, "Invalid startDate format. Use yyyy-MM-dd or yyyy-MM-dd'T'HH:mm:ss.");
+                return error(Response.Status.BAD_REQUEST, "Invalid startDate format. Use yyyy-MM-dd, yyyy-MM, or yyyy.");
             }
         }
         if (endDate != null && !endDate.isEmpty()) {
-            end = DateUtil.parseDate(endDate);
+            end = DateUtil.parseEndDate(endDate);
             if (end == null) {
-                return error(Response.Status.BAD_REQUEST, "Invalid endDate format. Use yyyy-MM-dd or yyyy-MM-dd'T'HH:mm:ss.");
+                return error(Response.Status.BAD_REQUEST, "Invalid endDate format. Use yyyy-MM-dd, yyyy-MM, or yyyy.");
             }
         }
 
