@@ -505,13 +505,13 @@
                                                     </tr>
                                                     <tr id="fileErasedOnBlock" jsf:rendered="#{fileErased}">
                                                         <th scope="row">
-                                                            #{bundle['file.erased.on']}
+                                                            #{bundle['file.erased.metadata.date']}
                                                         </th>
                                                         <td class="text-danger">#{FilePage.file.fileErasure.formattedErasedOn}</td>
                                                     </tr>
                                                     <tr id="fileErasedReasonBlock" jsf:rendered="#{fileErased and !(empty FilePage.file.fileErasure.reason)}">
                                                         <th scope="row">
-                                                            #{bundle['file.erased.reason']}
+                                                            #{bundle['file.erased.metadata.reason']}
                                                         </th>
                                                         <td>#{FilePage.file.fileErasure.reason}</td>
                                                     </tr>
