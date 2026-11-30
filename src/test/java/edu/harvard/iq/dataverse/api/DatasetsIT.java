@@ -7755,7 +7755,9 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
 
         // Call API with identical metadata (Published case)
         UtilIT.updateDatasetMetadataViaNative(datasetPid, updateJsonFile, apiToken)
-                .then().assertThat().statusCode(OK.getStatusCode());
+                .then().assertThat()
+                .statusCode(CONFLICT.getStatusCode())
+                .body("message", equalTo("The uploaded metadata is identical to the current dataset version."));
 
         // Verify no draft was created
         UtilIT.getDatasetVersion(datasetPid, DS_VERSION_DRAFT, apiToken)
@@ -7782,7 +7784,9 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
                 .body(draftJson)
                 .contentType("application/json")
                 .put("/api/datasets/:persistentId/versions/" + DS_VERSION_DRAFT + "?persistentId=" + datasetPid)
-                .then().assertThat().statusCode(OK.getStatusCode());
+                .then().assertThat()
+                .statusCode(CONFLICT.getStatusCode())
+                .body("message", equalTo("The uploaded metadata is identical to the current dataset version."));
 
         // Verify it was a no-op (lastUpdateTime should NOT have changed)
         Response draftResponseAfter = UtilIT.getDatasetVersion(datasetPid, DS_VERSION_DRAFT, apiToken);

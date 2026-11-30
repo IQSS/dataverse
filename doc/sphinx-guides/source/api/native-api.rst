@@ -2817,7 +2817,7 @@ For example, to get the second page of results, with 2 items per page, you would
 Update Metadata For a Dataset
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Updates the metadata for a dataset. If a draft of the dataset already exists, the metadata of that draft is overwritten; otherwise, a new draft is created with this metadata.
+Updates the metadata for a dataset. If a draft of the dataset already exists, the metadata of that draft is overwritten; otherwise, a new draft is created with this metadata. If the uploaded metadata is identical to the current dataset version, the call will fail with a 409 ("CONFLICT") response without creating or updating a draft.
 
 You must download a JSON representation of the dataset, edit the JSON you download, and then send the updated JSON to the Dataverse installation.
 

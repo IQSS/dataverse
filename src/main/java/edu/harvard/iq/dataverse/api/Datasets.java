@@ -931,7 +931,7 @@ public class Datasets extends AbstractApiBean {
 
             DatasetVersion latestVersion = ds.getLatestVersion();
             if (new DatasetVersionUpdateDifference(incomingVersion, latestVersion).isEmpty()) {
-                return ok(json(latestVersion, true));
+                return error(Response.Status.CONFLICT, "The uploaded metadata is identical to the current dataset version.");
             }
 
             boolean updateDraft = latestVersion.isDraft();
