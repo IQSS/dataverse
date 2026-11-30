@@ -522,6 +522,10 @@ public class AuthenticationServiceBean {
             reasons.add(BundleUtil.getStringFromBundle("admin.api.deleteUser.failure.savedSearches"));
         }
 
+        if (em.createNamedQuery("FileErasure.countByErasedById", Long.class).setParameter("userId", au.getId()).getSingleResult() > 0) {
+            reasons.add(BundleUtil.getStringFromBundle("admin.api.deleteUser.failure.fileErasures"));
+        }
+
         if (!reasons.isEmpty()) {
             retVal = BundleUtil.getStringFromBundle("admin.api.deleteUser.failure.prefix", Arrays.asList(au.getIdentifier()));
             retVal += " " + reasons.stream().collect(Collectors.joining("; ")) + ".";
