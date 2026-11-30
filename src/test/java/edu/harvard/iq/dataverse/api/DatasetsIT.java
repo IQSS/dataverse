@@ -3932,6 +3932,14 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
         response.then().assertThat().statusCode(OK.getStatusCode());
         response.prettyPeek();
         String expectedString = getData(response.getBody().asString());
+        // Recreating only works with published datasets, so we'll mock that this was published.
+        JsonObject draftMetadata = JsonUtil.getJsonObject(expectedString);
+        expectedString = Json.createObjectBuilder(draftMetadata)
+                .add("schema:version", "1.0")
+                .add("schema:creativeWorkStatus", "RELEASED")
+                .add("schema:datePublished", LocalDate.now().toString())
+                .build()
+                .toString();
         
         // Delete the dataset via native API
         Response deleteDatasetResponse = UtilIT.deleteDatasetViaNativeApi(datasetId, apiToken);
