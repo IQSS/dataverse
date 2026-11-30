@@ -107,14 +107,14 @@ Erasure Endpoint
 
 .. code-block:: bash
 
-   DELETE /api/files/{id}/erase
+   POST /api/files/{id}/erase
 
 The ``{id}`` parameter accepts either a numeric file ID or a persistent identifier (for example, ``doi:10.5072/FK2...``).
 
 Request Body
 ~~~~~~~~~~~~
 
-The request body is JSON with the following fields:
+The request body is JSON (``Content-Type: application/json``) with the following fields:
 
 - **reason** (required, string): A free-text explanation of why the file is being erased (for example, a GDPR request reference number).
 - **confirmationToken** (required on the second step, string): The token returned by the first step.
@@ -130,7 +130,8 @@ To prevent accidental erasure, the API requires two requests:
 .. code-block:: bash
 
    curl -H "X-Dataverse-key: $API_TOKEN" \
-     -X DELETE \
+     -H "Content-Type: application/json" \
+     -X POST \
      -d '{"reason": "GDPR request #12345"}' \
      "$SERVER_URL/api/files/$FILE_ID/erase"
 
@@ -144,7 +145,7 @@ The server validates that the file is published and not harvested, then returns 
      "tokenExpiresInSeconds": 300,
      "fileId": 42,
      "persistentId": "doi:10.5072/FK2...",
-     "message": "To complete the erasure, send another DELETE request with the confirmationToken included."
+     "message": "To complete the erasure, send another POST request with the confirmationToken included."
    }
 
 If the file is stored on a location Dataverse cannot write to (for example, a Globus endpoint or a remote overlay store), the message field indicates that manual deletion is required:
@@ -156,7 +157,7 @@ If the file is stored on a location Dataverse cannot write to (for example, a Gl
      "confirmationToken": "a1b2c3d4-...",
      "tokenExpiresInSeconds": 300,
      "fileId": 42,
-     "message": "This file is stored on a location not directly accessible by Dataverse. Please delete the main file manually, then send another DELETE request with both the confirmationToken and manuallyErased=true to complete the erasure."
+     "message": "This file is stored on a location not directly accessible by Dataverse. Please delete the main file manually, then send another POST request with both the confirmationToken and manuallyErased=true to complete the erasure."
    }
 
 **Step 2 — Confirm the erasure:**
@@ -166,7 +167,8 @@ For files on storage Dataverse can write to directly (local filesystem, S3, Swif
 .. code-block:: bash
 
    curl -H "X-Dataverse-key: $API_TOKEN" \
-     -X DELETE \
+     -H "Content-Type: application/json" \
+     -X POST \
      -d '{"reason": "GDPR request #12345", "confirmationToken": "a1b2c3d4-..."}' \
      "$SERVER_URL/api/files/$FILE_ID/erase"
 
@@ -175,7 +177,8 @@ For files on storage Dataverse cannot write to, after manually deleting the file
 .. code-block:: bash
 
    curl -H "X-Dataverse-key: $API_TOKEN" \
-     -X DELETE \
+     -H "Content-Type: application/json" \
+     -X POST \
      -d '{"reason": "GDPR request #12345", "confirmationToken": "a1b2c3d4-...", "manuallyErased": true}' \
      "$SERVER_URL/api/files/$FILE_ID/erase"
 
