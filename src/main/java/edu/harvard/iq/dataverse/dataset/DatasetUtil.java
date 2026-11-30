@@ -11,6 +11,7 @@ import static edu.harvard.iq.dataverse.dataaccess.DataAccess.getStorageIO;
 import edu.harvard.iq.dataverse.dataaccess.InputStreamIO;
 import edu.harvard.iq.dataverse.dataaccess.StorageIO;
 import edu.harvard.iq.dataverse.dataaccess.ImageThumbConverter;
+import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.FileUtil;
 import edu.harvard.iq.dataverse.util.ListSplitUtil;
@@ -246,8 +247,8 @@ public class DatasetUtil {
         if (dataset == null) {
             return null;
         }
-
-        if (dataset.isUseGenericThumbnail()) {
+        // The FeatureFlag check should be redundant since useGenericThumbnail is set true in the Dataset constructor if the flag is set. If that ever changes, this will keep the check enforced.
+        if (dataset.isUseGenericThumbnail() || FeatureFlags.DISABLE_DATASET_THUMBNAIL_AUTOSELECT.enabled()) {
             logger.fine("Bypassing logic to find a thumbnail because a generic icon for the dataset is desired.");
             return null;
         }
