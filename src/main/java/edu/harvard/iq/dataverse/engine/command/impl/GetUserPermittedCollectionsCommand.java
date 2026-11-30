@@ -41,7 +41,7 @@ public class GetUserPermittedCollectionsCommand extends AbstractCommand<List<Dat
     private final DataverseRequest request;
     private final AuthenticatedUser user;
     private final String permission;
-    private String searchTerm;
+    private final String searchTerm;
     private final Pagination pagination;
 
     public GetUserPermittedCollectionsCommand(DataverseRequest request, AuthenticatedUser user, String permission) {

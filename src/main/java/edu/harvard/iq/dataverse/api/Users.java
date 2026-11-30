@@ -325,6 +325,8 @@ public class Users extends AbstractApiBean {
             @PathParam("identifier") String identifier,
             @Parameter(description = "Permission name used to select permitted collections.", required = true)
             @PathParam("permission") String permission,
+            @Parameter(description = "Search Term used to select permitted collections.")
+            @QueryParam("searchTerm") String searchTerm,
             @Parameter(description = "Offset used to override the starting point of the list.")
             @QueryParam("offset") Integer start,
             @Parameter(description = "Page size to limit the number of items in the list.")
@@ -341,7 +343,7 @@ public class Users extends AbstractApiBean {
         try {
             AuthenticatedUser userToQuery = authSvc.getAuthenticatedUser(identifier);
             Pagination pagination = (start != null || pageSize != null) ? new Pagination(pageSize, start) : null;
-            List<Dataverse> collections = execCommand(new GetUserPermittedCollectionsCommand(createDataverseRequest(getRequestUser(crc)), userToQuery, permission, null, pagination));
+            List<Dataverse> collections = execCommand(new GetUserPermittedCollectionsCommand(createDataverseRequest(getRequestUser(crc)), userToQuery, permission, searchTerm, pagination));
             return ok(JsonPrinter.jsonArray(collections, pagination));
         } catch (WrappedResponse ex) {
             return ex.getResponse();
