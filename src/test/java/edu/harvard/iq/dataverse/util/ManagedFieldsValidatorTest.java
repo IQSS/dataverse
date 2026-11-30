@@ -185,4 +185,16 @@ public class ManagedFieldsValidatorTest {
         incoming.setVersionNumber(1L);
         assertThrows(JsonParseException.class, () -> ManagedFieldsValidator.validateManagedFields(incoming, existing));
     }
+
+    @Test
+    public void testValidateManagedFields_DatasetVersion_DraftIsAllowedOnCreation() throws JsonParseException {
+        DatasetVersion existing = new DatasetVersion();
+        DatasetVersion incoming = new DatasetVersion();
+        incoming.setVersionState(DatasetVersion.VersionState.DRAFT);
+
+        ManagedFieldsValidator.validateManagedFields(incoming, existing);
+
+        incoming.setVersionState(DatasetVersion.VersionState.RELEASED);
+        assertThrows(JsonParseException.class, () -> ManagedFieldsValidator.validateManagedFields(incoming, existing));
+    }
 }

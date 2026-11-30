@@ -69,7 +69,11 @@ public class ManagedFieldsValidator {
         if (incoming.getMinorVersionNumber() != null && !Objects.equals(incoming.getMinorVersionNumber(), existing.getMinorVersionNumber())) {
             diffs.add("minorVersionNumber");
         }
-        if (incoming.getVersionState() != null && !Objects.equals(incoming.getVersionState(), existing.getVersionState())) {
+        DatasetVersion.VersionState existingVersionState = existing.getVersionState();
+        if (existing.getId() == null && existingVersionState == null) {
+            existingVersionState = DatasetVersion.VersionState.DRAFT;
+        }
+        if (incoming.getVersionState() != null && !Objects.equals(incoming.getVersionState(), existingVersionState)) {
             diffs.add("versionState");
         }
         if (incoming.getUNF() != null && !Objects.equals(incoming.getUNF(), existing.getUNF())) {
