@@ -177,7 +177,9 @@ public class EraseDataFileCommand extends AbstractVoidCommand {
             }
         }
 
-        // 10. Set ingest status to none
+        // 10. Set ingest status to none. The dataFile may be detached, so this must be done on the managed entity.
+        // (It is not merged, because that would cascade to the FileMetadata that was removed above.)
+        ctxt.em().find(DataFile.class, dataFile.getId()).setIngestStatus(DataFile.INGEST_STATUS_NONE);
         dataFile.setIngestStatus(DataFile.INGEST_STATUS_NONE);
     }
 
