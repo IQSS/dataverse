@@ -110,7 +110,7 @@ public class CreateNewDataFilesCommand extends AbstractCommand<CreateDataFileRes
     // context of creating a brand new dataset (from the Add Dataset page):
     
     public CreateNewDataFilesCommand(DataverseRequest aRequest, DatasetVersion version, InputStream inputStream, String fileName, String suppliedContentType, String newStorageIdentifier, UploadSessionQuotaLimit quota, String newCheckSum, DataFile.ChecksumType newCheckSumType, Long newFileSize, Dataverse dataverse, boolean replace) {
-        super(aRequest, dataverse);
+        super(aRequest, dataverse != null ? dataverse : (version != null ? version.getDataset() : null));
         
         this.version = version;
         this.inputStream = inputStream;
@@ -179,8 +179,22 @@ public class CreateNewDataFilesCommand extends AbstractCommand<CreateDataFileRes
                     // temp files will always be stored on the local filesystem.
                     // -- L.A. Jul. 2014
                     logger.fine("Will attempt to save the file as: " + tempFile.toString());
-                    Files.copy(inputStream, tempFile, StandardCopyOption.REPLACE_EXISTING);
+                    try (var outputStream = Files.newOutputStream(tempFile)) {
+                        fileSize = FileUtil.copyWithSizeLimit(inputStream, outputStream, fileSizeLimit);
+                    }
                 } catch (IOException ioex) {
+                    try {
+                        if (tempFile != null) {
+                            Files.deleteIfExists(tempFile);
+                        }
+                    } catch (IOException ignored) {
+                    }
+                    if (ioex instanceof FileUtil.FileSizeLimitExceededException sizeLimitExceeded) {
+                        throw new CommandExecutionException(MessageFormat.format(
+                                BundleUtil.getStringFromBundle("file.addreplace.error.file_exceeds_limit"),
+                                bytesToHumanReadable(sizeLimitExceeded.getObservedSize()),
+                                bytesToHumanReadable(sizeLimitExceeded.getMaxSize())), ioex, this);
+                    }
                     throw new CommandExecutionException("Failed to save the upload as a temp file (temp disk space?)", ioex, this);
                 }
 
@@ -188,7 +202,6 @@ public class CreateNewDataFilesCommand extends AbstractCommand<CreateDataFileRes
                 // (note that "no size limit set" = "unlimited")
                 // (also note, that if this is a zip file, we'll be checking
                 // the size limit for each of the individual unpacked files)
-                fileSize = tempFile.toFile().length();
                 if (fileSizeLimit != null && fileSize > fileSizeLimit) {
                     try {
                         tempFile.toFile().delete();
