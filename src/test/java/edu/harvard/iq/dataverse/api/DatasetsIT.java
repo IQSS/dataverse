@@ -3964,7 +3964,13 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
         JsonObject jsonLD = JSONLDUtil.decontextualizeJsonLD(jsonLDString);
 
         JsonObject expectedJsonLD = JSONLDUtil.decontextualizeJsonLD(expectedString);
-        expectedJsonLD = JsonUtil.createObjectBuilder(expectedJsonLD).remove("@id").remove("http://schema.org/dateModified")
+        expectedJsonLD = JsonUtil.createObjectBuilder(expectedJsonLD)
+                .remove("@id")
+                .remove("http://schema.org/dateModified")
+                // :startmigration treats the dataset as DRAFT again, so remove our mocks
+                .add("schema:version", "DRAFT")
+                .add("schema:creativeWorkStatus", "DRAFT")
+                .remove("schema:datePublished")
                 .build();
         // ToDo: Assert that the semantic api response is the same (everything in the
         // expected version is in the new one - deleting the @id and dateModified means
