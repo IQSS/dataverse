@@ -598,7 +598,6 @@ public class SearchIT {
         switchToSecondDataFileThumbnail.then().assertThat().statusCode(200);
         assertThumbnailMessageImageEquals(dataverseProjectLogoAsBase64, switchToSecondDataFileThumbnail,
                 "Thumbnail set to ");
-        UtilIT.sleepForReindex(datasetId.toString(),apiToken,UtilIT.MAXIMUM_PUBLISH_LOCK_DURATION);
         logger.info("Second DataFile has been uploaded and switched to as the thumbnail:");
         Response getThumbnail4 = UtilIT.getDatasetThumbnailMetadata(datasetId, apiToken);
         getThumbnail4.prettyPrint();
