@@ -2527,7 +2527,8 @@ public class SearchIT {
             getExternalVocabs.then().assertThat().statusCode(OK.getStatusCode());
             getExternalVocabs.then()
                     .body("data", everyItem(hasKey("field-name")))
-                    .body("data", everyItem(hasKey("managed-fields")));
+                    .body("data", everyItem(hasKey("managed-fields")))
+                    .body("data", everyItem(not(hasKey("headers"))));
 
             UtilIT.deleteDatasetViaNativeApi(datasetId, apiToken).then().assertThat().statusCode(OK.getStatusCode());
             UtilIT.deleteDataverse(dataverseAlias, apiToken).then().assertThat().statusCode(OK.getStatusCode());

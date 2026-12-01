@@ -10,8 +10,7 @@ import io.gdcc.spi.export.ExportException;
 import io.gdcc.spi.export.Exporter;
 import io.gdcc.spi.export.XMLExporter;
 import jakarta.ejb.EJB;
-import jakarta.json.JsonObjectBuilder;
-import jakarta.json.JsonValue;
+import jakarta.json.*;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
@@ -28,6 +27,7 @@ import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 
+import java.util.List;
 import java.util.logging.Logger;
 
 @Path("info")
@@ -200,18 +200,37 @@ public class Info extends AbstractApiBean {
 
     @GET
     @Path("settings/externalVocabularies")
-    @Operation(summary = "Returns a sanitized view of the :CVocConf",
-            description = "Returns a sanitized view of the :CVocConf for metadata fields wired to an external controlled vocabulary.")
+    @Operation(summary = "Returns a serialized view of the :CVocConf",
+            description = "Returns a serialized view of the :CVocConf for metadata fields wired to an external controlled vocabulary.")
     public Response getControlledVocabularyConfig() {
         String setting = settingsService.getValueForKey(SettingsServiceBean.Key.CVocConf);
         if (setting != null) {
             try {
-                return ok(JsonUtil.getJsonArray(setting));
+                JsonArray jsonArray = removeSensitiveData(JsonUtil.getJsonArray(setting));
+                return ok(jsonArray);
             } catch (Exception ex) {
                 return notFound("Failed to get External Vocabularies: " + ex.getLocalizedMessage());
             }
         }
         return notFound("External Vocabularies not found");
+    }
+
+    private JsonArray removeSensitiveData(JsonArray jsonArray) {
+        List exclude = List.of("headers");
+        JsonArrayBuilder jsonArrayBuilder = JsonUtil.createArrayBuilder();
+        for (JsonValue value : jsonArray) {
+            if (value.getValueType() == JsonValue.ValueType.OBJECT) {
+                JsonObject obj = value.asJsonObject();
+                JsonObjectBuilder modifiedObjectBuilder = JsonUtil.createObjectBuilder();
+                for (String key : obj.keySet()) {
+                    if (!exclude.contains(key)) {
+                        modifiedObjectBuilder.add(key, obj.get(key));
+                    }
+                }
+                jsonArrayBuilder.add(modifiedObjectBuilder);
+            }
+        }
+        return jsonArrayBuilder.build();
     }
 
     private Response getSettingResponseByKey(SettingsServiceBean.Key key) {
