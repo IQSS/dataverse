@@ -368,7 +368,7 @@ public class LocallyFairIT {
 
         String imagePath = "src/test/resources/images/coffeeshop.png";
         Response linkedItemResponse = UtilIT.createDataverseFeaturedItem(visibleDvAlias, superUserToken,
-                "Linked restricted dataset", 0, imagePath, "dataset", datasetPid);
+                null, 0, imagePath, "dataset", datasetPid);
         linkedItemResponse.then().assertThat().statusCode(Status.OK.getStatusCode());
         long linkedItemId = JsonPath.from(linkedItemResponse.body().asString()).getLong("data.id");
 
@@ -395,6 +395,10 @@ public class LocallyFairIT {
         UtilIT.getDataverseFeaturedItemImage(restrictedItemId, editorToken).then().assertThat()
                 .statusCode(not(equalTo(Status.OK.getStatusCode())));
 
+        UtilIT.exportDataverse(visibleDvAlias, editorToken).then().assertThat()
+                .statusCode(Status.OK.getStatusCode());
+        UtilIT.exportDataset(datasetPid, editorToken).then().assertThat()
+                .statusCode(Status.NOT_FOUND.getStatusCode());
         UtilIT.listDataverseFeaturedItems(visibleDvAlias, editorToken).then().assertThat()
                 .statusCode(Status.NOT_FOUND.getStatusCode());
         UtilIT.getDataverseFeaturedItemImage(linkedItemId, editorToken).then().assertThat()
@@ -411,7 +415,8 @@ public class LocallyFairIT {
 
         UtilIT.listDataverseFeaturedItems(visibleDvAlias, superUserToken).then().assertThat()
                 .statusCode(Status.OK.getStatusCode())
-                .body("data[0].content", equalTo("Linked restricted dataset"))
+                .body("data[0].content", equalTo(null))
+                .body("data[0].type", equalTo("dataset"))
                 .body("data[0].dvObjectIdentifier", equalTo(datasetPid));
     }
 
