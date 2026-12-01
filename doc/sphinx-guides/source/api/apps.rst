@@ -121,7 +121,7 @@ Please note that there is a Java library for Dataverse Software APIs listed in t
 dataverse-ark
 ~~~~~~~~~~~~~
 
-A standalone Java Service Provider Interface (SPI) plugin that brings native Archival Resource Key (ARK) persistent identifier support to Dataverse installations. Features automated minting, Name-to-Thing (N2T) resolver integration (using modern-form ``https://n2t.net/ark:...`` syntax), and metadata synchronization without modifying core Dataverse source code.
+A standalone Java Service Provider Interface (SPI) plugin providing initial, local-minting Archival Resource Key (ARK) persistent identifier support for Dataverse installations. Similar to Dataverse's built-in PermaLink provider, it mints locally unique ARKs (using modern-form ``https://n2t.net/ark:...`` syntax) without modifying core code and relies on out-of-band prefix-based resolution (such as N2T.net/ARKs.org) using a dedicated institutional NAAN and shoulder rather than an external per-object registration API.
 
 https://github.com/pinoyseoul/dataverse-ark
 
