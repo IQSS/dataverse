@@ -451,7 +451,7 @@ The path to the directory where JAR files containing additional types of PID Pro
 Dataverse includes providers that support DOIs (DataCite, EZId, or FAKE), Handles, and PermaLinks.
 PID provider jar files added to this directory can replace any of these or add new PID Providers.
 
-For an example of a community-contributed SPI provider that adds initial, local-minting Archival Resource Key (ARK) support (using prefix-based resolution), see `pids-ark <https://github.com/gdcc/pids-ark>`_.
+For an example of a community-contributed SPI provider that adds initial Archival Resource Key (ARK) support, see `pids-ark <https://github.com/gdcc/pids-ark>`_.
 
 Per-Provider Settings
 ^^^^^^^^^^^^^^^^^^^^^
