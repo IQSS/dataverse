@@ -3968,9 +3968,9 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
                 .remove("@id")
                 .remove("http://schema.org/dateModified")
                 // :startmigration treats the dataset as DRAFT again, so remove our mocks
-                .add("schema:version", "DRAFT")
-                .add("schema:creativeWorkStatus", "DRAFT")
-                .remove("schema:datePublished")
+                .add("http://schema.org/version", "DRAFT")
+                .add("http://schema.org/creativeWorkStatus", "DRAFT")
+                .remove("http://schema.org/datePublished")
                 .build();
         // ToDo: Assert that the semantic api response is the same (everything in the
         // expected version is in the new one - deleting the @id and dateModified means
