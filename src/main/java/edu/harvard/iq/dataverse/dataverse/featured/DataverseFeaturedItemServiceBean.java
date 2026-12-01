@@ -103,17 +103,28 @@ public class DataverseFeaturedItemServiceBean implements Serializable {
 
     public String saveDataverseFeaturedItemImageFile(InputStream inputStream, Long featuredItemId, Long dataverseId) throws IOException, InvalidImageFileException {
         String imageFileName = getFeaturedItemImageFileName(featuredItemId);
+        Integer configuredMaxSize = JvmSettings.FEATURED_ITEMS_IMAGE_MAXSIZE.lookup(Integer.class);
+        if (configuredMaxSize == null || configuredMaxSize < 0) {
+            throw new IOException("Invalid featured item image size limit");
+        }
+        long maxAllowedSize = Math.min(configuredMaxSize.longValue(), FileUtil.MAX_IMAGE_UPLOAD_SIZE_BYTES);
         Path imageDir = Path.of(
                 JvmSettings.DOCROOT_DIRECTORY.lookup(),
                 JvmSettings.FEATURED_ITEMS_IMAGE_UPLOADS_DIRECTORY.lookup(),
                 dataverseId.toString()
         );
-        File tempFile = FileUtil.inputStreamToFile(inputStream);
+        File tempFile;
+        try {
+            tempFile = FileUtil.inputStreamToFile(inputStream, maxAllowedSize);
+        } catch (FileUtil.FileSizeLimitExceededException e) {
+            throw new InvalidImageFileException(BundleUtil.getStringFromBundle(
+                    "dataverse.create.featuredItem.error.fileSizeExceedsLimit", List.of(Long.toString(maxAllowedSize))));
+        }
         if (tempFile == null) {
             throw new IOException("Unable to stage featured item image");
         }
         try {
-            validateImageFile(tempFile);
+            validateImageFile(tempFile, maxAllowedSize);
             Files.createDirectories(imageDir);
             try (InputStream validatedImage = Files.newInputStream(tempFile.toPath())) {
                 FileUtil.saveImageAsPngFile(validatedImage, imageDir, imageFileName);
@@ -131,16 +142,15 @@ public class DataverseFeaturedItemServiceBean implements Serializable {
         return "featured-item-" + featuredItemId + ".png";
     }
 
-    private void validateImageFile(File file) throws IOException, InvalidImageFileException {
+    private void validateImageFile(File file, long maxAllowedSize) throws IOException, InvalidImageFileException {
         if (!FileUtil.isFileOfImageType(file)) {
             throw new InvalidImageFileException(
                     BundleUtil.getStringFromBundle("dataverse.create.featuredItem.error.invalidFileType")
             );
         }
-        Integer maxAllowedSize = JvmSettings.FEATURED_ITEMS_IMAGE_MAXSIZE.lookup(Integer.class);
         if (file.length() > maxAllowedSize) {
             throw new InvalidImageFileException(
-                    BundleUtil.getStringFromBundle("dataverse.create.featuredItem.error.fileSizeExceedsLimit", List.of(maxAllowedSize.toString()))
+                    BundleUtil.getStringFromBundle("dataverse.create.featuredItem.error.fileSizeExceedsLimit", List.of(Long.toString(maxAllowedSize)))
             );
         }
     }

@@ -100,15 +100,18 @@ public class UpdateDatasetThumbnailCommand extends AbstractCommand<DatasetThumbn
 
             case setNonDatasetFileAsThumbnail:
                 File uploadedFile;
+                long uploadLogoSizeLimit = ctxt.systemConfig().getUploadLogoSizeLimit();
                 try {
-                    uploadedFile = FileUtil.inputStreamToFile(inputStream);
+                    uploadedFile = FileUtil.inputStreamToFile(inputStream, uploadLogoSizeLimit);
+                } catch (FileUtil.FileSizeLimitExceededException ex) {
+                    throw new IllegalCommandException(BundleUtil.getStringFromBundle(
+                            "datasets.api.thumbnail.fileToLarge", List.of(String.valueOf(uploadLogoSizeLimit))), this);
                 } catch (IOException ex) {
                     throw new CommandException(BundleUtil.getStringFromBundle("datasets.api.thumbnail.inputStreamToFile.exception", List.of(ex.getMessage())), this);
                 }
                 if (uploadedFile == null) {
                     throw new CommandException(BundleUtil.getStringFromBundle("datasets.api.thumbnail.nonDatasetsFileIsNull"), this);
                 }
-                long uploadLogoSizeLimit = ctxt.systemConfig().getUploadLogoSizeLimit();
                 if (uploadedFile.length() > uploadLogoSizeLimit) {
                     throw new IllegalCommandException(BundleUtil.getStringFromBundle("datasets.api.thumbnail.fileToLarge", List.of(String.valueOf(uploadLogoSizeLimit))), this);
                 }

@@ -27,7 +27,6 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.logging.Logger;
-import javax.imageio.ImageIO;
 
 import jakarta.enterprise.inject.spi.CDI;
 import org.apache.commons.io.IOUtils;
@@ -317,17 +316,9 @@ public class DatasetUtil {
             logger.warning("Failed to save the file, storage id " + dataset.getStorageIdentifier() + " (" + ioex.getMessage() + ")");
         }
         
-        //File originalFile = new File(datasetDirectory.toString(), datasetLogoFilenameFinal);
-        try {
-            //this goes through Swift API/local storage/s3 to write the dataset thumbnail into a container
-            dataAccess.savePathAsAux(tmpFile.toPath(), datasetLogoFilenameFinal);
-        } catch (IOException ex) {
-            logger.severe("Failed to move original file from " + tmpFile.getAbsolutePath() + " to its DataAccess location" + ": " + ex);
-        }
-
         BufferedImage fullSizeImage = null;
         try {
-            fullSizeImage = ImageIO.read(tmpFile);
+            fullSizeImage = FileUtil.readImageWithLimits(tmpFile);
         } catch (IOException ex) {
         	IOUtils.closeQuietly(inputStream);
             logger.severe("ImageIO.read failed for tmpFile: " + ex.getMessage());
@@ -337,6 +328,11 @@ public class DatasetUtil {
             logger.fine("fullSizeImage was null!");
             IOUtils.closeQuietly(inputStream);
             return null;
+        }
+        try {
+            dataAccess.savePathAsAux(tmpFile.toPath(), datasetLogoFilenameFinal);
+        } catch (IOException ex) {
+            logger.severe("Failed to move original file from " + tmpFile.getAbsolutePath() + " to its DataAccess location" + ": " + ex);
         }
         int width = fullSizeImage.getWidth();
         int height = fullSizeImage.getHeight();

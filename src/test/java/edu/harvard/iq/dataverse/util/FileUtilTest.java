@@ -17,6 +17,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,6 +25,7 @@ import java.time.LocalDate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
+import java.util.zip.CRC32;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -495,6 +497,73 @@ public class FileUtilTest {
         assertNotNull(ImageIO.read(savedImage.toFile()));
     }
 
+    @ParameterizedTest
+    @MethodSource("oversizedImageDimensions")
+    public void testSaveImageAsPngFileRejectsDimensionsBeforeDecoding(int width, int height, @TempDir Path tempDir)
+            throws IOException {
+        IOException exception = assertThrows(IOException.class, () -> FileUtil.saveImageAsPngFile(
+                new ByteArrayInputStream(pngWithDimensions(width, height)), tempDir, "oversized.png"));
+
+        assertEquals("Image dimensions exceed supported limits", exception.getMessage());
+        try (var files = Files.list(tempDir)) {
+            assertEquals(0, files.count());
+        }
+    }
+
+    static Stream<Arguments> oversizedImageDimensions() {
+        return Stream.of(Arguments.of(8193, 1), Arguments.of(2900, 2900));
+    }
+
+    @Test
+    public void testSaveImageAsPngFileRejectsOversizedInputBeforeParsing(@TempDir Path tempDir) {
+        byte[] oversizedUpload = new byte[10 * 1024 * 1024 + 1];
+
+        IOException exception = assertThrows(IOException.class, () -> FileUtil.saveImageAsPngFile(
+                new ByteArrayInputStream(oversizedUpload), tempDir, "oversized.png"));
+
+        assertEquals("Image upload exceeds the maximum allowed size", exception.getMessage());
+        try (var files = Files.list(tempDir)) {
+            assertEquals(0, files.count());
+        } catch (IOException e) {
+            fail(e);
+        }
+    }
+
+    @Test
+    public void testSaveImageAsRandomPngFileHonorsCallerByteLimit(@TempDir Path tempDir) {
+        IOException exception = assertThrows(IOException.class, () -> FileUtil.saveImageAsRandomPngFile(
+                new ByteArrayInputStream(new byte[4]), tempDir, "main", 3));
+
+        assertEquals("Image upload exceeds the maximum allowed size", exception.getMessage());
+        try (var files = Files.list(tempDir)) {
+            assertEquals(0, files.count());
+        } catch (IOException e) {
+            fail(e);
+        }
+    }
+
+    @Test
+    public void testInputStreamToFileEnforcesLimitWhileCopying() {
+        CountingInputStream inputStream = new CountingInputStream(new byte[1000], 4);
+
+        assertThrows(FileUtil.FileSizeLimitExceededException.class,
+                () -> FileUtil.inputStreamToFile(inputStream, 10));
+
+        assertTrue(inputStream.getBytesRead() < 1000);
+    }
+
+    @Test
+    public void testReadImageWithLimitsRejectsOversizedDimensionsBeforeDecoding(@TempDir Path tempDir)
+            throws IOException {
+        Path stagedImage = tempDir.resolve("oversized.png");
+        Files.write(stagedImage, pngWithDimensions(2900, 2900));
+
+        IOException exception = assertThrows(IOException.class,
+                () -> FileUtil.readImageWithLimits(stagedImage.toFile()));
+
+        assertEquals("Image dimensions exceed supported limits", exception.getMessage());
+    }
+
     @Test
     public void testSaveImageAsRandomPngFileConvertsJpegToPng(@TempDir Path tempDir) throws IOException {
         BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
@@ -516,6 +585,41 @@ public class FileUtilTest {
 
         try (var files = Files.list(tempDir)) {
             assertEquals(0, files.count());
+        }
+    }
+
+    private static byte[] pngWithDimensions(int width, int height) throws IOException {
+        BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(image, "png", output));
+        byte[] png = output.toByteArray();
+        ByteBuffer.wrap(png).putInt(16, width).putInt(20, height);
+        CRC32 crc32 = new CRC32();
+        crc32.update(png, 12, 17);
+        ByteBuffer.wrap(png).putInt(29, (int) crc32.getValue());
+        return png;
+    }
+
+    private static class CountingInputStream extends ByteArrayInputStream {
+        private final int maxReadSize;
+        private int bytesRead;
+
+        private CountingInputStream(byte[] content, int maxReadSize) {
+            super(content);
+            this.maxReadSize = maxReadSize;
+        }
+
+        @Override
+        public synchronized int read(byte[] bytes, int offset, int length) {
+            int read = super.read(bytes, offset, Math.min(length, maxReadSize));
+            if (read > 0) {
+                bytesRead += read;
+            }
+            return read;
+        }
+
+        private int getBytesRead() {
+            return bytesRead;
         }
     }
 }

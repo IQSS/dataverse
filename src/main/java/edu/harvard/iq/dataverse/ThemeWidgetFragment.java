@@ -411,7 +411,8 @@ public class ThemeWidgetFragment implements java.io.Serializable {
             createTempDir();
         }
         try {
-            return FileUtil.saveImageAsRandomPngFile(uploadedFile.getInputStream(), tempDir.toPath(), fileNamePrefix).toFile();
+            return FileUtil.saveImageAsRandomPngFile(uploadedFile.getInputStream(), tempDir.toPath(), fileNamePrefix,
+                    getMaxSize()).toFile();
         } catch (IOException e) {
             logger.log(Level.WARNING, "Error processing uploaded logo image", e);
             FacesContext.getCurrentInstance().addMessage(null, new FacesMessage(FacesMessage.SEVERITY_ERROR,
