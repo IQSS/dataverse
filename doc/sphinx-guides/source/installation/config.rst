@@ -4125,6 +4125,18 @@ When creating a dataset via API, if neither a license nor any terms of use are p
 
 Defaults to ``false``.
 
+.. _dataverse.feature.file-specific-terms-of-use-or-license:
+
+dataverse.feature.file-specific-terms-of-use-or-license
++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+Enables termsOfUseOrLicense to be set on individual files.
+The termsOfUseOrLicense on the dataset will be used for files that do not have their own termsOfUseOrLicense set.
+
+Adds also ``Deprecation`` and successor ``Link`` response headers to the legacy dataset license and template license-terms API paths. The old paths continue to work when this flag is disabled; only the deprecation headers are omitted.
+
+Defaults to ``false``.
+
 .. _dataverse.feature.avoid-expensive-solr-join:
 
 dataverse.feature.avoid-expensive-solr-join

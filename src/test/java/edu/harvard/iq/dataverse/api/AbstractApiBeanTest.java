@@ -71,6 +71,30 @@ class AbstractApiBeanTest {
         logger.info(sw.toString());
         assertEquals(message, jsonObject.getJsonObject("data").getString("message"));
     }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE, value = false)
+    void testDeprecationHeaderHelperIsIndependentOfFeatureFlag() {
+        Response response = sut.withDeprecationHeaders(
+                Response.ok().build(), java.net.URI.create("https://example.test/new-path"));
+
+        assertEquals("true", response.getHeaderString("Deprecation"));
+        assertTrue(response.getStringHeaders().get("Link").stream()
+                .anyMatch(link -> link.contains("https://example.test/new-path")
+                        && link.contains("rel=\"successor-version\"")));
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
+    void testDeprecationHeadersIncludedWhenFeatureEnabled() {
+        Response response = sut.withDeprecationHeaders(
+                Response.ok().build(), java.net.URI.create("https://example.test/new-path"));
+
+        assertEquals("true", response.getHeaderString("Deprecation"));
+        assertTrue(response.getStringHeaders().get("Link").stream()
+                .anyMatch(link -> link.contains("https://example.test/new-path")
+                        && link.contains("rel=\"successor-version\"")));
+    }
     
     @Test
     @FeatureFlag(flag = FeatureFlags.UNIFY_API_RESPONSE_MESSAGE_STYLE)
@@ -113,7 +137,9 @@ class AbstractApiBeanTest {
      * dummy implementation
      */
     public class AbstractApiBeanImpl extends AbstractApiBean {
-
+        protected Response withDeprecationHeaders(Response response, java.net.URI successorUri) {
+            return super.withDeprecationHeaders(response, successorUri);
+        }
     }
 
 }

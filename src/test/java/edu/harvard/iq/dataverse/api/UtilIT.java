@@ -5440,7 +5440,7 @@ public class UtilIT {
                 .contentType(ContentType.JSON)
                 .header(API_TOKEN_HTTP_HEADER, apiToken)
                 .body(jsonString)
-                .put("/api/dataverses/" + templateId + "/licenseTerms");
+                .put("/api/dataverses/" + templateId + "/defaultTermsOfUseOrLicense");
     }
     
         
@@ -5636,7 +5636,7 @@ public class UtilIT {
                 .body(licenseOrCustomTerms)
                 .contentType(ContentType.JSON)
                 .header(API_TOKEN_HTTP_HEADER, apiToken)
-                .put("/api/datasets/" + datasetId + "/license");
+                .put("/api/datasets/" + datasetId + "/defaultTermsOfUseOrLicense");
     }
 
     public static Response sendMessageToLDNInbox(String message) {

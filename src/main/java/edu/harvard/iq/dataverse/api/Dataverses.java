@@ -26,6 +26,7 @@ import edu.harvard.iq.dataverse.engine.command.impl.*;
 import edu.harvard.iq.dataverse.license.License;
 import edu.harvard.iq.dataverse.pidproviders.PidProvider;
 import edu.harvard.iq.dataverse.pidproviders.PidUtil;
+import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.settings.JvmSettings;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 import edu.harvard.iq.dataverse.util.BundleUtil;
@@ -70,6 +71,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.UriInfo;
 import static jakarta.ws.rs.core.Response.Status.BAD_REQUEST;
 import jakarta.ws.rs.core.StreamingOutput;
 import org.apache.commons.lang3.StringUtils;
@@ -81,6 +83,7 @@ import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 
+import java.net.URI;
 import javax.xml.stream.XMLStreamException;
 
 /**
@@ -2402,11 +2405,11 @@ public class Dataverses extends AbstractApiBean {
 
     @PUT
     @AuthRequired
-    @Path("{templateId}/licenseTerms")
+    @Path("{templateId}/defaultTermsOfUseOrLicense")
     @Operation(summary = "Revise metadata template license terms",
-            description = "Updates the license or custom terms configured on a metadata template.")
+            description = "Updates the default license or custom terms (for files without an explicit license or custom terms) configured on a metadata template.")
     public Response updateTemplateLicenseTerms(@Context ContainerRequestContext crc,
-            @RequestBody(description = "License update request containing a license name, URI, or custom terms.")
+            @RequestBody(description = "Default license update request containing a license name, URI, or custom terms.")
             LicenseUpdateRequest requestBody,
             @Parameter(description = "Template database id.", required = true)
             @PathParam("templateId") Long templateId,
@@ -2436,6 +2439,30 @@ public class Dataverses extends AbstractApiBean {
         } catch (WrappedResponse e) {
             return e.getResponse();
         }
+    }
+
+    @PUT
+    @AuthRequired
+    @Path("{templateId}/licenseTerms")
+    @Operation(summary = "Revise metadata template license terms (deprecated)",
+            description = "Deprecated alias for the defaultTermsOfUseOrLicense endpoint.")
+    public Response updateTemplateLicenseTermsDeprecated(@Context ContainerRequestContext crc,
+            @RequestBody(description = "License update request containing a license name, URI, or custom terms.")
+            LicenseUpdateRequest requestBody,
+            @Parameter(description = "Template database id.", required = true)
+            @PathParam("templateId") Long templateId,
+            @Parameter(description = "Unused replace flag accepted by the endpoint.")
+            @QueryParam("replace") boolean replaceData,
+            @Context UriInfo uriInfo) {
+        String path = uriInfo.getAbsolutePath().getPath();
+        String deprecatedPath = "/licenseTerms";
+        URI successorUri = uriInfo.getAbsolutePathBuilder()
+                .replacePath(path.substring(0, path.length() - deprecatedPath.length()) + "/defaultTermsOfUseOrLicense")
+                .build();
+        Response response = updateTemplateLicenseTerms(crc, requestBody, templateId, replaceData);
+        return FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()
+                ? withDeprecationHeaders(response, successorUri)
+                : response;
     }
 
     @PUT

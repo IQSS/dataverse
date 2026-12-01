@@ -2,17 +2,81 @@ package edu.harvard.iq.dataverse.api;
 
 import edu.harvard.iq.dataverse.Dataset;
 import edu.harvard.iq.dataverse.GlobalId;
+import edu.harvard.iq.dataverse.api.dto.LicenseUpdateRequest;
 import edu.harvard.iq.dataverse.pidproviders.doi.AbstractDOIProvider;
+import edu.harvard.iq.dataverse.settings.FeatureFlags;
+import edu.harvard.iq.dataverse.util.testing.FeatureFlag;
+import edu.harvard.iq.dataverse.util.testing.LocalFeatureFlags;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.UriInfo;
 import org.junit.jupiter.api.Test;
+
+import java.net.URI;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
+@LocalFeatureFlags
 public class DatasetsTest {
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
+    public void testDeprecatedLicenseEndpointDelegatesAndAddsDeprecationHeader() throws Exception {
+        var deprecatedEndpoint = Datasets.class.getMethod("updateLicenseDeprecated",
+                ContainerRequestContext.class, String.class, LicenseUpdateRequest.class, UriInfo.class);
+        assertEquals("{id}/license", deprecatedEndpoint.getAnnotation(Path.class).value());
+
+        Datasets datasets = spy(new Datasets());
+        ContainerRequestContext requestContext = mock(ContainerRequestContext.class);
+        UriInfo uriInfo = mock(UriInfo.class);
+        URI requestUri = URI.create("https://example.test/api/datasets/1/license");
+        doReturn(requestUri).when(uriInfo).getAbsolutePath();
+        doReturn(jakarta.ws.rs.core.UriBuilder.fromUri(requestUri)).when(uriInfo).getAbsolutePathBuilder();
+        LicenseUpdateRequest request = new LicenseUpdateRequest();
+        Response expected = Response.ok().build();
+        doReturn(expected).when(datasets).updateLicense(requestContext, "1", request);
+
+        Response response = datasets.updateLicenseDeprecated(requestContext, "1", request, uriInfo);
+
+        assertEquals("true", response.getHeaderString("Deprecation"));
+        assertTrue(response.getStringHeaders().get("Link").stream()
+                .anyMatch(link -> link.contains("https://example.test/api/datasets/1/defaultTermsOfUseOrLicense")
+                        && link.contains("rel=\"successor-version\"")));
+        assertTrue(response.getStringHeaders().get("Link").stream()
+                .anyMatch(link -> link.contains("rel=\"deprecation\"")));
+        verify(datasets).updateLicense(requestContext, "1", request);
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE, value = false)
+    public void testDeprecatedLicenseEndpointOmitsHeadersWhenFeatureDisabled() {
+        Datasets datasets = spy(new Datasets());
+        ContainerRequestContext requestContext = mock(ContainerRequestContext.class);
+        UriInfo uriInfo = mock(UriInfo.class);
+        URI requestUri = URI.create("https://example.test/api/datasets/1/license");
+        doReturn(requestUri).when(uriInfo).getAbsolutePath();
+        doReturn(jakarta.ws.rs.core.UriBuilder.fromUri(requestUri)).when(uriInfo).getAbsolutePathBuilder();
+        LicenseUpdateRequest request = new LicenseUpdateRequest();
+        Response expected = Response.ok().build();
+        doReturn(expected).when(datasets).updateLicense(requestContext, "1", request);
+
+        Response response = datasets.updateLicenseDeprecated(requestContext, "1", request, uriInfo);
+
+        assertSame(expected, response);
+        assertNull(response.getHeaderString("Deprecation"));
+    }
 
     /**
      * Test cleanup filter

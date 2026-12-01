@@ -10,7 +10,9 @@ This API changelog is experimental and we would love feedback on its usefulness.
 v6.13
 -----
 
-- API endpoints returning a ``Template`` object now return the fields ``defaultTermsOfUseOrLicense`` and ``termsOfAccess`` instead of the ``termsOfUseAndAccess`` field. The default applies to files without an explicit license or terms of use. Assigning a license or terms of use to a file is not yet implemented.
+File specific license or terms of use required some changes. The feature itself is not yet implemented and will be configurable.
+- API endpoints returning a ``Template`` object now return the fields ``defaultTermsOfUseOrLicense`` and ``termsOfAccess`` instead of the ``termsOfUseAndAccess`` field. The default applies to files without an explicit license or terms of use.
+- The endpoints ``PUT /api/datasets/{id}/license`` and ``PUT /api/dataverses/{id}/licenseTerms`` are renamed to ``PUT /api/datasets/{id}/defaultTermsOfUseOrLicense`` and ``PUT /api/dataverses/{id}/defaultTermsOfUseOrLicense``, respectively. The old paths remain available as deprecated aliases and return ``Deprecation: true`` and ``Link`` response headers identifying the deprecation documentation and replacement path.
 
 
 v6.12

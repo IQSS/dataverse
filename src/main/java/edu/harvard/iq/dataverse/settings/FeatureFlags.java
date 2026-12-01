@@ -110,6 +110,17 @@ public enum FeatureFlags {
     DO_NOT_ASSUME_DEFAULT_LICENSE("do-not-assume-default-license"),
 
     /**
+     * Enables termsOfUseOrLicense to be set on individual files.
+     * The termsOfUseOrLicense on the dataset will be used for files that do not have their own termsOfUseOrLicense set.
+     * This also deprecates the API endpoints datasets/{id}/license and dataverses/{id}/licenseTerms
+     * in favor of datasets/{id}/defaultTermsOfUseOrLicense and dataverses/{id}/defaultTermsOfUseOrLicense.
+     *
+     * @apiNote Raise flag by setting "dataverse.feature.file-specific-terms-of-use-or-license"
+     * @since Dataverse 6.13
+     */
+    FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE("file-specific-terms-of-use-or-license"),
+
+    /**
      * For published (public) objects, don't use a join when searching Solr. 
      * Experimental! Requires a reindex with the following feature flag enabled,
      * in order to add the boolean publicObject_b:true field to all the public

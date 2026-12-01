@@ -6725,13 +6725,13 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
 
     @PUT
     @AuthRequired
-    @Path("{id}/license")
-    @Operation(summary = "Change a dataset license",
-            description = "Updates the dataset license by name or URI, or applies custom terms.")
+    @Path("{id}/defaultTermsOfUseOrLicense")
+    @Operation(summary = "Change the default terms of use or license for files without an explicit terms of use or license",
+            description = "Updates the default license by name or URI, or applies custom terms.")
     public Response updateLicense(@Context ContainerRequestContext crc,
                                   @Parameter(description = "Dataset id or persistent identifier.", required = true)
                                   @PathParam("id") String datasetId,
-                                  @RequestBody(description = "License update request containing a license name, URI, or custom terms.")
+                                  @RequestBody(description = "Default license update request containing a license name, URI, or custom terms.")
                                   LicenseUpdateRequest requestBody) {
         return response(req -> {
             Dataset dataset = findDatasetOrDie(datasetId);
@@ -6751,6 +6751,28 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
                 return badRequest(BundleUtil.getStringFromBundle("datasets.api.updateLicense.licenseNameIsEmpty"));
             }
         }, getRequestUser(crc));
+    }
+
+    @PUT
+    @AuthRequired
+    @Path("{id}/license")
+    @Operation(summary = "Update a dataset's license (deprecated)",
+            description = "Deprecated alias for the defaultTermsOfUseOrLicense endpoint.")
+    public Response updateLicenseDeprecated(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String datasetId,
+            @RequestBody(description = "License update request containing a license name, URI, or custom terms.")
+            LicenseUpdateRequest requestBody,
+            @Context UriInfo uriInfo) {
+        String path = uriInfo.getAbsolutePath().getPath();
+        String deprecatedPath = "/license";
+        URI successorUri = uriInfo.getAbsolutePathBuilder()
+                .replacePath(path.substring(0, path.length() - deprecatedPath.length()) + "/defaultTermsOfUseOrLicense")
+                .build();
+        Response response = updateLicense(crc, datasetId, requestBody);
+        return FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()
+                ? withDeprecationHeaders(response, successorUri)
+                : response;
     }
 
     @GET
