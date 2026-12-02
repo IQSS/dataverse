@@ -669,7 +669,7 @@ public class JsonParser {
                 cq.setGuestbook(gb);
 
                 JsonArray optionValues = obj.getJsonArray("optionValues");
-                final List<CustomQuestionValue> cqvList = (optionValues != null && !optionValues.isEmpty()) ? new ArrayList<>() : null;
+                final List<CustomQuestionValue> cqvList = optionValues != null ? new ArrayList<>() : null;
                 if (cqvList != null) {
                     for (JsonValue v : optionValues) {
                         JsonObject ov = v.asJsonObject();
@@ -694,8 +694,8 @@ public class JsonParser {
                         cqv.setCustomQuestion(cq);
                         cqvList.add(cqv);
                     }
-                    cq.setCustomQuestionValues(cqvList);
                 }
+                cq.setCustomQuestionValues(cqvList);
 
                 customQuestionList.add(cq);
             }

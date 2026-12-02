@@ -1182,4 +1182,41 @@ public class JsonParserTest {
         assertEquals(1, updatedCq.getCustomQuestionResponses().size());
         assertEquals(777L, updatedCq.getCustomQuestionResponses().get(0).getId());
     }
+
+    @Test
+    public void testParseGuestbook_CustomQuestions_ClearsOptionsWhenEmptyArrayProvided() throws JsonParseException {
+        JsonObjectBuilder qBuilder = JsonUtil.createObjectBuilder();
+        qBuilder.add("id", 456);
+        qBuilder.add("question", "Choose an option");
+        qBuilder.add("required", false);
+        qBuilder.add("displayOrder", 1);
+        qBuilder.add("type", "radio");
+        qBuilder.add("hidden", false);
+        qBuilder.add("optionValues", JsonUtil.createArrayBuilder());
+
+        JsonObjectBuilder builder = JsonUtil.createObjectBuilder();
+        builder.add("name", "Test GB");
+        builder.add("enabled", true);
+        builder.add("emailRequired", false);
+        builder.add("nameRequired", false);
+        builder.add("institutionRequired", false);
+        builder.add("positionRequired", false);
+        builder.add("customQuestions", JsonUtil.createArrayBuilder().add(qBuilder));
+
+        Guestbook gb = new Guestbook();
+        CustomQuestion cq = new CustomQuestion();
+        cq.setId(456L);
+        CustomQuestionValue option = new CustomQuestionValue();
+        option.setValueString("Old option");
+        option.setCustomQuestion(cq);
+        cq.setCustomQuestionValues(new ArrayList<>(List.of(option)));
+        cq.setGuestbook(gb);
+        gb.setCustomQuestions(new ArrayList<>(List.of(cq)));
+
+        sut.parseGuestbook(builder.build(), gb);
+
+        CustomQuestion updatedCq = gb.getCustomQuestions().get(0);
+        assertNotNull(updatedCq.getCustomQuestionValues());
+        assertTrue(updatedCq.getCustomQuestionValues().isEmpty());
+    }
 }
