@@ -362,11 +362,8 @@ public class SearchIT {
     
     
     /*
-     * Note: this test does a lot of checking for permissions with / without privlidged api key.
-     * Thumbnails access is the same with/without that access as of 4.9.4 --MAD
-     * 
-     * If permissions come into play for thumbnails, the deprecated UtilIT.getInputStreamFromUnirest
-     * should be repaired to actually use api keys
+     * This test checks thumbnail access with and without permission to view unpublished dataset content.
+     * A user without that permission sees the public thumbnail when the selected thumbnail is a draft file.
      */
     @Test
     public void testDatasetThumbnail() throws IOException {
@@ -427,10 +424,10 @@ public class SearchIT {
             Logger.getLogger(SearchIT.class.getName()).log(Level.SEVERE, "Failed to generate a base64 thumbnail from the file trees.png");
         }
         
-        InputStream inputStream1creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
+        InputStream inputStream1creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
         assertNotEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream1creator));
 
-        InputStream inputStream1guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
+        InputStream inputStream1guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
         assertNotEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream1guest));
  
 
@@ -539,10 +536,10 @@ public class SearchIT {
             Logger.getLogger(SearchIT.class.getName()).log(Level.SEVERE, null, ex);
         }
 
-        InputStream inputStream2creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
+        InputStream inputStream2creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
         assertThumbnailImagesEqual(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream2creator));
 
-        InputStream inputStream2guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
+        InputStream inputStream2guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
         assertThumbnailImagesEqual(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream2guest));
 
         String leadingStringToRemove = FileUtil.DATA_URI_SCHEME;
@@ -598,7 +595,6 @@ public class SearchIT {
         switchToSecondDataFileThumbnail.then().assertThat().statusCode(200);
         assertThumbnailMessageImageEquals(dataverseProjectLogoAsBase64, switchToSecondDataFileThumbnail,
                 "Thumbnail set to ");
-        UtilIT.sleepForReindex(datasetId.toString(),apiToken,UtilIT.MAXIMUM_PUBLISH_LOCK_DURATION);
         logger.info("Second DataFile has been uploaded and switched to as the thumbnail:");
         Response getThumbnail4 = UtilIT.getDatasetThumbnailMetadata(datasetId, apiToken);
         getThumbnail4.prettyPrint();
@@ -612,12 +608,12 @@ public class SearchIT {
         assertThumbnailImagesEqual(dataverseProjectLogoAsBase64,
                 JsonPath.from(getThumbnail4.body().asString()).getString("data.datasetThumbnailBase64image"));
 
-        InputStream inputStream3creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
+        InputStream inputStream3creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
         assertThumbnailImagesEqual(dataverseProjectLogoAsBase64,
                 UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream3creator));
 
-        InputStream inputStream3guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
-        assertThumbnailImagesEqual(dataverseProjectLogoAsBase64,
+        InputStream inputStream3guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
+        assertThumbnailImagesEqual(treesAsBase64,
                 UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream3guest));
 
         Response search3 = UtilIT.search("id:dataset_" + datasetId + "_draft", apiToken);
@@ -677,10 +673,10 @@ public class SearchIT {
         assertThumbnailImagesEqual(datasetLogoAsBase64,
                 JsonPath.from(getThumbnail5.body().asString()).getString("data.datasetThumbnailBase64image"));
 
-        InputStream inputStream4creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
+        InputStream inputStream4creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
         assertThumbnailImagesEqual(datasetLogoAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream4creator));
 
-        InputStream inputStream4guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
+        InputStream inputStream4guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
         assertThumbnailImagesEqual(datasetLogoAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream4guest));
 
         Response search4 = UtilIT.search("id:dataset_" + datasetId + "_draft", apiToken);
@@ -721,10 +717,10 @@ public class SearchIT {
                 .body("data.datasetLogoPresent", CoreMatchers.equalTo(false))
                 .statusCode(200);
         
-        InputStream inputStream5creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
+        InputStream inputStream5creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
         assertNotEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream5creator));
 
-        InputStream inputStream5guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
+        InputStream inputStream5guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
         assertNotEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream5guest));
         
         Response getThumbnailImageB = UtilIT.getDatasetThumbnail(datasetPersistentId, apiToken); //
@@ -763,10 +759,10 @@ public class SearchIT {
                 .contentType("image/png")
                 .statusCode(OK.getStatusCode());
 
-        InputStream inputStream99creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
+        InputStream inputStream99creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
         assertThumbnailImagesEqual(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream99creator));
 
-        InputStream inputStream99guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
+        InputStream inputStream99guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
         assertThumbnailImagesEqual(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream99guest));
 
         Response searchResponse = UtilIT.search("id:dataset_" + datasetId, noSpecialAcessApiToken);

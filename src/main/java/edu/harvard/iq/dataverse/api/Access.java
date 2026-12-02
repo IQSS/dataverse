@@ -1471,68 +1471,6 @@ public class Access extends AbstractApiBean {
         return error(BAD_REQUEST, BundleUtil.getStringFromBundle("access.api.download.failure.noFiles"));
     }
 
-    /* 
-     * Geting rid of the tempPreview API - it's always been a big, fat hack. 
-     * the edit files page is now using the Base64 image strings in the preview 
-     * URLs, just like the search and dataset pages.
-    @Path("tempPreview/{fileSystemId}")
-    @GET
-    @Produces({"image/png"})
-    public InputStream tempPreview(@PathParam("fileSystemId") String fileSystemId, @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response) {
-
-    }*/
-    
-        
-
-    // TODO: Rather than only supporting looking up files by their database IDs, consider supporting persistent identifiers.
-    @Path("fileCardImage/{fileId}")
-    @GET
-    @Produces({ "image/png" })
-    @AuthRequired
-    @Operation(summary = "Returns a data file card image",
-            description = "Returns a generated thumbnail image for a data file when the file type supports thumbnail generation.")
-    @APIResponse(responseCode = "200",
-            description = "PNG thumbnail image for the data file.",
-            content = @Content(mediaType = "image/png",
-                    schema = @Schema(type = SchemaType.STRING, format = "binary")))
-    public InputStream fileCardImage(@Context ContainerRequestContext crc,
-            @Parameter(description = "Data file id used to locate the card image.", required = true)
-            @PathParam("fileId") Long fileId,
-            @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response) /*throws NotFoundException, ServiceUnavailableException, PermissionDeniedException, AuthorizationRequiredException*/ {
-
-
-
-        DataFile df = dataFileService.find(fileId);
-        DataverseRequest req = createDataverseRequest(getRequestUser(crc));
-        if (df == null || (df.isLocallyFAIR() && !permissionSvc.hasLocallyFAIRAccess(req, df))) {
-            logger.warning("Preview: datafile service could not locate a DataFile object for id "+fileId+"!");
-            return null; 
-        }
-        
-        StorageIO<DataFile> thumbnailDataAccess = null;
-        
-        try {
-            StorageIO<DataFile> dataAccess = df.getStorageIO();
-            if (dataAccess != null) { // && dataAccess.isLocalFile()) {
-                dataAccess.open();
-
-                if ("application/pdf".equalsIgnoreCase(df.getContentType())
-                        || df.isImage()
-                        || "application/zipped-shapefile".equalsIgnoreCase(df.getContentType())) {
-
-                    thumbnailDataAccess = ImageThumbConverter.getImageThumbnailAsInputStream(dataAccess, 48);
-                    if (thumbnailDataAccess != null && thumbnailDataAccess.getInputStream() != null) {
-                        return thumbnailDataAccess.getInputStream();
-                    }
-                }
-            }
-        } catch (IOException ioEx) {
-            return null;
-        }
-
-        return null; 
-    }
-
     @Path("dvCardImage/{dataverseId}")
     @GET
     @Produces({ "image/png" })

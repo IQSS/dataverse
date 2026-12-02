@@ -518,9 +518,13 @@ public class DatasetPage implements java.io.Serializable {
         }
 
         if (!readOnly) {
-            boolean canViewUnpublished = permissionService.on(dataset).has(Permission.ViewUnpublishedDataset);
-            DatasetThumbnail datasetThumbnail = dataset.getDatasetThumbnail(ImageThumbConverter.DEFAULT_DATASETLOGO_SIZE,
-                    canViewUnpublished);
+            DatasetThumbnail datasetThumbnail = null;
+            // null id means we're creating a new dataset and there's no thumbnail yet (and we can't call permissionService.on())
+            if (dataset.getId() != null) {
+                boolean canViewUnpublished = permissionService.on(dataset).has(Permission.ViewUnpublishedDataset);
+                datasetThumbnail = dataset.getDatasetThumbnail(ImageThumbConverter.DEFAULT_DATASETLOGO_SIZE,
+                        canViewUnpublished);
+            }
             if (datasetThumbnail == null) {
                 thumbnailString = "";
                 return null;

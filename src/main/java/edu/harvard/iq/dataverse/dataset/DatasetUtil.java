@@ -95,7 +95,8 @@ public class DatasetUtil {
             if (dataFile != null && FileUtil.isThumbnailSupported(dataFile)
                     && ImageThumbConverter.isThumbnailAvailable(dataFile)
                     && !dataFile.isRestricted()
-                    && !FileUtil.isActivelyEmbargoed(dataFile)) {
+                    && !FileUtil.isActivelyEmbargoed(dataFile)
+                    && !FileUtil.isRetentionExpired(dataFile)) {
                 String imageSourceBase64 = null;
                 imageSourceBase64 = ImageThumbConverter.getImageThumbnailAsBase64(dataFile, size);
 
@@ -171,7 +172,7 @@ public class DatasetUtil {
             DataFile thumbnailFile = dataset.getThumbnailFile();
 
             if (thumbnailFile != null && (!isThumbnailFileVisible(thumbnailFile, canViewUnpublished)
-                    || thumbnailFile.isRestricted() || FileUtil.isActivelyEmbargoed(thumbnailFile))) {
+                    || thumbnailFile.isRestricted() || FileUtil.isActivelyEmbargoed(thumbnailFile) || FileUtil.isRetentionExpired(thumbnailFile))) {
                 logger.fine("Dataset (id :" + dataset.getId() + ") has a thumbnail (user selected or automatically chosen) that is not available to the requester. Returning null.");
                 thumbnailFile= null;
             }
@@ -287,7 +288,7 @@ public class DatasetUtil {
         for (FileMetadata fmd : datasetVersion.getFileMetadatas()) {
             DataFile testFile = fmd.getDataFile();
             // We don't want to use a restricted image file as the dedicated thumbnail:
-            if (!testFile.isRestricted() && !FileUtil.isActivelyEmbargoed(testFile) && FileUtil.isThumbnailSupported(testFile) && ImageThumbConverter.isThumbnailAvailable(testFile, ImageThumbConverter.DEFAULT_DATASETLOGO_SIZE)) {
+            if (!testFile.isRestricted() && !FileUtil.isActivelyEmbargoed(testFile) && !FileUtil.isRetentionExpired(testFile) || FileUtil.isThumbnailSupported(testFile) && ImageThumbConverter.isThumbnailAvailable(testFile, ImageThumbConverter.DEFAULT_DATASETLOGO_SIZE)) {
                 return testFile;
             }
         }
