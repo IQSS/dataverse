@@ -26,7 +26,8 @@ public class ManagedFieldsValidator {
     private static final List<String> UNPARSED_MANAGED_DATASET_VERSION_FIELDS = List.of(
             "datasetId", "datasetPersistentId", "storageIdentifier", "internalVersionNumber",
             "latestVersionPublishingState", "distributionDate", "productionDate", "alternativePersistentId",
-            "publicationDate", "citationDate", "isLinked", "guestbookId");
+            "publicationDate", "citationDate", "isLinked", "guestbookId", "effectiveDatasetFileCountLimit",
+            "datasetFileUploadsAvailable");
 
     /** Detect managed fields that are emitted by JsonPrinter but not parsed by JsonParser.
      *

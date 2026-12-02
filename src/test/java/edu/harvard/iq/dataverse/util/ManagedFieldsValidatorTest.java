@@ -49,13 +49,16 @@ public class ManagedFieldsValidatorTest {
                         .add("citationDate", "2024-01-01")
                         .add("isLinked", true)
                         .add("guestbookId", 789)
+                        .add("effectiveDatasetFileCountLimit", 10)
+                        .add("datasetFileUploadsAvailable", 10)
                         .build())
                 .build();
         JsonParseException exception = assertThrows(JsonParseException.class,
                 () -> ManagedFieldsValidator.validateManagedFieldsForNewDataset(managedFields));
         assertEquals("Managed fields cannot be changed: id, datasetId, datasetPersistentId, storageIdentifier, "
                 + "internalVersionNumber, latestVersionPublishingState, distributionDate, productionDate, "
-                + "alternativePersistentId, publicationDate, citationDate, isLinked, guestbookId",
+                + "alternativePersistentId, publicationDate, citationDate, isLinked, guestbookId, "
+                + "effectiveDatasetFileCountLimit, datasetFileUploadsAvailable",
                 exception.getMessage());
     }
     
