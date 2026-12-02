@@ -528,6 +528,14 @@ public class Access extends AbstractApiBean {
             return error(BAD_REQUEST, BundleUtil.getStringFromBundle("access.api.download.failure.noFiles"));
         }
 
+        // Erased files are skipped by the download (and reported in its WARNINGS.TXT), so no guestbook responses
+        // are needed or written for them. Only if nothing but erased files was requested, there is nothing to download.
+        List<DataFile> allDatafiles = datafiles;
+        datafiles = allDatafiles.stream().filter(df -> !FileUtil.isErased(df)).collect(Collectors.toList());
+        if (datafiles.isEmpty()) {
+            return error(Response.Status.GONE, BundleUtil.getStringFromBundle("access.api.download.failure.allFilesErased"));
+        }
+
         // Handle Guestbook Responses
         String gbrids = null;
         DataFile firstDatafile = datafiles.getFirst();
@@ -567,7 +575,8 @@ public class Access extends AbstractApiBean {
         if (!uriInfo.getPath().toLowerCase().contains(":persistentId")) {
             if (!uriInfo.getPath().toLowerCase().contains("/dataset/")) {
                 // Should only be one file if :persistentId is being used
-                idString = datafiles.stream().map(df -> String.valueOf(df.getId())).collect(Collectors.joining(","));
+                // Erased files are included, so that the download can report them as skipped
+                idString = allDatafiles.stream().map(df -> String.valueOf(df.getId())).collect(Collectors.joining(","));
             } else {
                 idString = ds.getId().toString();
             }
@@ -589,10 +598,6 @@ public class Access extends AbstractApiBean {
                     // (nobody should ever be using this API on a harvested DataFile)!
                 }
 
-                if (FileUtil.isErased(df)) {
-                    throw new WebApplicationException(Response.status(Response.Status.GONE).entity("Datafile " + df.getId() + " has been erased.").build());
-                }
-
                 // Make sure all files are from the same dataset
                 if (datasetId == null) {
                     datasetId = df.getOwner().getId();
@@ -603,8 +608,11 @@ public class Access extends AbstractApiBean {
                     }
                 }
 
-                // This will throw a ForbiddenException if access isn't authorized:
-                checkAuthorization(req.getUser(), df);
+                // Erased files will not be served, so there is no access to authorize
+                if (!FileUtil.isErased(df)) {
+                    // This will throw a ForbiddenException if access isn't authorized:
+                    checkAuthorization(req.getUser(), df);
+                }
 
                 datafilesList.add(df);
             }
@@ -1288,10 +1296,18 @@ public class Access extends AbstractApiBean {
         }
         if(!selectedDataFiles.isEmpty()) {
 
+            // Erased files are skipped: they are not served, no guestbook responses are written for them,
+            // and they are listed in the WARNINGS.TXT file of the bundle instead.
+            final List<DataFile> erasedDataFiles = new ArrayList<>();
             for (DataFile df : selectedDataFiles) {
-                if (isAccessAuthorized(user, df)) {
+                if (FileUtil.isErased(df)) {
+                    erasedDataFiles.add(df);
+                } else if (isAccessAuthorized(user, df)) {
                     authorizedDatafiles.add(df);
                 }
+            }
+            if (erasedDataFiles.size() == selectedDataFiles.size()) {
+                return error(Response.Status.GONE, BundleUtil.getStringFromBundle("access.api.download.failure.allFilesErased"));
             }
             if (authorizedDatafiles.isEmpty()) {
                 throw new ForbiddenException();
@@ -1337,9 +1353,16 @@ public class Access extends AbstractApiBean {
                         WebApplicationException {
                     DataFileZipper zipper = null;
                     String fileManifest = "";
+                    String fileWarnings = erasedDataFiles.stream()
+                            .map(file -> getZipEntryLabel(file) + " IS ERASED AND CANNOT BE DOWNLOADED\r\n")
+                            .collect(Collectors.joining());
                     long sizeTotal = 0L;
 
                     for (DataFile file : allSelectedDataFiles) {
+                        if (erasedDataFiles.contains(file)) {
+                            // Already reported in WARNINGS.TXT
+                            continue;
+                        }
                         if (authorizedDatafiles.contains(file)) {
                             logger.fine("adding datafile (id=" + file.getId() + ") to the download list of the ZippedDownloadInstance.");
                             //downloadInstance.addDataFile(file);
@@ -1350,6 +1373,7 @@ public class Access extends AbstractApiBean {
                                 // to produce some output.
                                 zipper = new DataFileZipper(os);
                                 zipper.setFileManifest(fileManifest);
+                                zipper.setFileWarnings(fileWarnings);
                                 String bundleName = generateMultiFileBundleName(file.getOwner(), versionTag);
                                 response.setHeader("Content-disposition", "attachment; filename=\"" + bundleName + "\"");
                                 response.setHeader("Content-Type", "application/zip; name=\"" + bundleName + "\"");
@@ -1435,6 +1459,16 @@ public class Access extends AbstractApiBean {
             return Response.ok(stream).build();
         }
         return error(BAD_REQUEST, BundleUtil.getStringFromBundle("access.api.download.failure.noFiles"));
+    }
+
+    // The label of the file as it would appear in a zipped bundle, i.e. including its folder, if any
+    private String getZipEntryLabel(DataFile file) {
+        FileMetadata fileMetadata = file.getFileMetadata();
+        String directoryLabel = fileMetadata.getDirectoryLabel();
+        if (StringUtil.isEmpty(directoryLabel)) {
+            return fileMetadata.getLabel();
+        }
+        return directoryLabel.replaceAll("^/+", "") + "/" + fileMetadata.getLabel();
     }
 
     /* 

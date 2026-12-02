@@ -1774,6 +1774,18 @@ public class UtilIT {
                 .delete("/api/datasets/:persistentId/destroy?persistentId=" + pid);
     }
 
+    static Response eraseFile(Integer fileId, String reason, String confirmationToken, String apiToken) {
+        JsonObjectBuilder body = JsonUtil.createObjectBuilder().add("reason", reason);
+        if (confirmationToken != null) {
+            body.add("confirmationToken", confirmationToken);
+        }
+        return given()
+                .header(API_TOKEN_HTTP_HEADER, apiToken)
+                .contentType(ContentType.JSON)
+                .body(body.build().toString())
+                .delete("/api/files/" + fileId + "/erase");
+    }
+
     static Response deleteFile(Integer fileId, String apiToken) {
         return given()
                 .auth().basic(apiToken, EMPTY_STRING)

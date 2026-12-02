@@ -42,6 +42,7 @@ public class DataFileZipper {
     
     private static final Logger logger = Logger.getLogger(DataFileZipper.class.getCanonicalName());
     private static final String MANIFEST_FILE_NAME = "MANIFEST.TXT";
+    private static final String WARNINGS_FILE_NAME = "WARNINGS.TXT";
     
     private OutputStream outputStream = null; 
     private ZipOutputStream zipOutputStream = null;
@@ -50,6 +51,7 @@ public class DataFileZipper {
     private List<Long> zippedFilesList = null; // list of successfully zipped files, to update guestbooks and download counts (not yet implemented)
     
     private String fileManifest = "";
+    private String fileWarnings = "";
     
     private Set<String> zippedFolders = null; 
 
@@ -82,6 +84,14 @@ public class DataFileZipper {
         return this.fileManifest; 
     }
     
+    public void setFileWarnings(String fileWarnings) {
+        this.fileWarnings = fileWarnings;
+    }
+
+    public String getFileWarnings() {
+        return this.fileWarnings;
+    }
+
     public void openZipStream() throws IOException {
         if (outputStream == null) {
             throw new IOException("Attempted to create a ZipOutputStream from a NULL OutputStream.");
@@ -211,7 +221,23 @@ public class DataFileZipper {
         if (zipOutputStream == null) {
             openZipStream();
         }
-        
+
+        // The warnings file is only added if there is something to warn about, e.g. files that
+        // were left out of the bundle because they have been erased:
+        if (fileWarnings != null && !fileWarnings.isEmpty()) {
+            String warningsEntry = WARNINGS_FILE_NAME;
+            while (fileNameList.contains(warningsEntry)) {
+                warningsEntry = "0".concat(warningsEntry);
+            }
+            fileNameList.add(warningsEntry);
+
+            ZipEntry e = new ZipEntry(warningsEntry);
+
+            zipOutputStream.putNextEntry(e);
+            zipOutputStream.write(fileWarnings.getBytes());
+            zipOutputStream.closeEntry();
+        }
+
         if (createManifest) {
             String manifestEntry = MANIFEST_FILE_NAME; 
             while (fileNameList.contains(manifestEntry)) {
@@ -231,6 +257,10 @@ public class DataFileZipper {
     
     public void addToManifest(String manifestEntry) {
         this.fileManifest = this.fileManifest + manifestEntry; 
+    }
+
+    public void addToWarnings(String warningsEntry) {
+        this.fileWarnings = this.fileWarnings + warningsEntry;
     }
     
     // check for and process duplicates:

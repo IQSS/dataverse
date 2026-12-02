@@ -218,8 +218,11 @@ Download and Access Blocking
 After erasure, attempts to download the file return HTTP ``410 Gone``. This applies to:
 
 - Single-file downloads via ``GET /api/access/datafile/{id}``.
-- Bulk or bundle downloads that include an erased file.
 - Access requests via ``POST /api/access/datafile/{id}/requestAccess``.
+
+Downloads of multiple files as a zipped bundle, such as downloading all files of a dataset (version) via ``/api/access/dataset/{id}`` or a selection of files via ``/api/access/datafiles``, skip erased files instead of failing. No guestbook responses are recorded for the erased files. The zipped bundle contains an additional file called ``WARNINGS.TXT``, which lists the files that were left out because they have been erased. This file is only included if at least one file was skipped. If all requested files have been erased, the request returns ``410 Gone``.
+
+If a custom zip download service is configured (see ``:CustomZipDownloadServiceUrl``), erased files are also left out of the bundle, but no ``WARNINGS.TXT`` file is added.
 
 Draft Version Handling
 ~~~~~~~~~~~~~~~~~~~~~~
