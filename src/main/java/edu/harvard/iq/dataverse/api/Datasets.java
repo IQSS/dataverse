@@ -911,7 +911,10 @@ public class Datasets extends AbstractApiBean {
 
         try {
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
-            Dataset ds = findDatasetOrDie(id);
+            Dataset ds = findDatasetUserCanSeeOrDie(id, req);
+            if (!permissionSvc.requestOn(req, ds).has(Permission.EditDataset)) {
+                return error(Status.FORBIDDEN, "User " + req.getUser().getIdentifier() + " is not permitted to perform requested action.");
+            }
             JsonObject json = JsonUtil.getJsonObject(jsonBody);
 
             // Parse EVERYTHING from JSON into a temporary object for validation and field copying.

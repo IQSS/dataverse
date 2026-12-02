@@ -1,16 +1,22 @@
 package edu.harvard.iq.dataverse.api;
 
+import edu.harvard.iq.dataverse.Guestbook;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
+import edu.harvard.iq.dataverse.util.json.JsonParseException;
+import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import io.restassured.RestAssured;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import jakarta.json.Json;
 import jakarta.json.JsonArrayBuilder;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonObjectBuilder;
 import jakarta.ws.rs.core.Response.Status;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -19,6 +25,8 @@ import java.util.logging.Logger;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.CoreMatchers.*;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static jakarta.ws.rs.core.Response.Status.NOT_FOUND;
+import static jakarta.ws.rs.core.Response.Status.OK;
 
 /**
  * Integration tests for the Locally FAIR mechanism.
@@ -304,6 +312,39 @@ public class LocallyFairIT {
         // Verify authorized user can still see it in search
         UtilIT.search("\"" + datasetPid + "\"", authorizedUserToken).then().assertThat().statusCode(Status.OK.getStatusCode())
                 .body("data.total_count", equalTo(1));
+    }
+
+    @Test
+    public void testGuestbookUpdateHidesLocallyFairDataverseBeforeValidation() throws IOException, JsonParseException {
+        String superUserToken = getSuperuserToken();
+        String dataverseAlias = UtilIT.createRandomCollectionGetAlias(superUserToken);
+        dataverseAliases.add(dataverseAlias);
+        Response createDatasetResponse = UtilIT.createRandomDatasetViaNativeApi(dataverseAlias, superUserToken);
+        String datasetPid = UtilIT.getDatasetPersistentIdFromResponse(createDatasetResponse);
+        datasetPids.add(datasetPid);
+        Guestbook guestbook = UtilIT.createRandomGuestbook(dataverseAlias, datasetPid, superUserToken);
+
+        Response authorizedUserResponse = UtilIT.createRandomUser();
+        String authorizedUsername = UtilIT.getUsernameFromResponse(authorizedUserResponse);
+        usernames.add(authorizedUsername);
+        addLocallyFairRoleAssignee(dataverseAlias, "@" + authorizedUsername, superUserToken)
+                .then().assertThat().statusCode(OK.getStatusCode());
+        Response hiddenUserResponse = UtilIT.createRandomUser();
+        String hiddenUserToken = UtilIT.getApiTokenFromResponse(hiddenUserResponse);
+        usernames.add(UtilIT.getUsernameFromResponse(hiddenUserResponse));
+
+        Response getGuestbookResponse = UtilIT.getGuestbook(guestbook.getId(), superUserToken);
+        JsonObject guestbookJson = JsonUtil.getJsonObject(getGuestbookResponse.asString()).getJsonObject("data");
+        JsonObjectBuilder invalidUpdateBuilder = JsonUtil.createObjectBuilder();
+        guestbookJson.forEach((key, value) -> {
+            if (!"id".equals(key)) {
+                invalidUpdateBuilder.add(key, value);
+            }
+        });
+        invalidUpdateBuilder.add("id", guestbook.getId() + 1);
+
+        Response updateResponse = UtilIT.updateGuestbook(guestbook.getId(), invalidUpdateBuilder.build().toString(), hiddenUserToken);
+        updateResponse.then().assertThat().statusCode(NOT_FOUND.getStatusCode());
     }
 
     private Response listLocallyFairRoleAssignees(String dvIdtf, String apiToken) {

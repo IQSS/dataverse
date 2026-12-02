@@ -1259,6 +1259,20 @@ public class DatasetsIT {
                 .body("data.files.size()", equalTo(1));
 
         JsonObject datasetVersionJson = JsonUtil.getJsonObject(unpublishedDraft.asString()).getJsonObject("data");
+        JsonObjectBuilder unauthorizedUpdateBuilder = JsonUtil.createObjectBuilder();
+        datasetVersionJson.forEach((key, value) -> {
+            if (!"id".equals(key) && !"files".equals(key) && !"fileMetadatas".equals(key)) {
+                unauthorizedUpdateBuilder.add(key, value);
+            }
+        });
+        unauthorizedUpdateBuilder.add("id", datasetVersionJson.getJsonNumber("id").longValue() + 1);
+        Response unauthorizedUpdate = given()
+                .header(API_TOKEN_HTTP_HEADER, apiTokenNoPerms)
+                .contentType(ContentType.JSON)
+                .body(unauthorizedUpdateBuilder.build().toString())
+                .put("/api/datasets/" + datasetId + "/versions/:draft");
+        unauthorizedUpdate.then().assertThat().statusCode(FORBIDDEN.getStatusCode());
+
         Response updateWithFiles = given()
                 .header(API_TOKEN_HTTP_HEADER, apiToken)
                 .contentType(ContentType.JSON)

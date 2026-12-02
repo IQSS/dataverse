@@ -160,6 +160,10 @@ public class Guestbooks extends AbstractApiBean {
         return response( req -> {
             Guestbook guestbook = guestbookService.find(id);
             if (guestbook != null) {
+                Dataverse dataverse = findDataverseUserCanSeeOrDie(guestbook.getDataverse().getId().toString(), req);
+                if (!permissionSvc.request(req).on(dataverse).has(Permission.EditDataverse)) {
+                    return error(Response.Status.FORBIDDEN, "User " + req.getUser().getIdentifier() + " is not permitted to perform requested action.");
+                }
                 try {
                     JsonObject jsonObj = JsonUtil.getJsonObject(jsonBody);
                     Guestbook incoming = jsonParser().parseGuestbook(jsonObj, new Guestbook());
@@ -169,7 +173,7 @@ public class Guestbooks extends AbstractApiBean {
                     logger.log(Level.WARNING, "Error parsing guestbook JSON", ex);
                     return badRequest("Error parsing guestbook JSON");
                 }
-                Guestbook newGuestbook = execCommand(new UpdateGuestbookCommand(guestbook, req, guestbook.getDataverse()));
+                Guestbook newGuestbook = execCommand(new UpdateGuestbookCommand(guestbook, req, dataverse));
                 return ok(json(newGuestbook));
             } else {
                 return notFound(BundleUtil.getStringFromBundle("dataset.manageGuestbooks.message.notFound"));
