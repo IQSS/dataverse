@@ -1268,14 +1268,14 @@ public class DatasetsIT {
                 .statusCode(BAD_REQUEST.getStatusCode())
                 .body("message", equalTo("Only superusers can add files."));
 
-        JsonObjectBuilder updateWithoutFilesBuilder = Json.createObjectBuilder();
+        JsonObjectBuilder updateWithoutFilesBuilder = JsonUtil.createObjectBuilder();
         datasetVersionJson.forEach((key, value) -> {
             if (!"id".equals(key) && !"files".equals(key) && !"fileMetadatas".equals(key)) {
                 updateWithoutFilesBuilder.add(key, value);
             }
         });
         JsonObject updateWithoutFilesJson = updateWithoutFilesBuilder
-                .add("files", Json.createArrayBuilder())
+                .add("files", JsonUtil.createArrayBuilder())
                 .build();
         Response updateWithoutFiles = given()
                 .header(API_TOKEN_HTTP_HEADER, apiToken)

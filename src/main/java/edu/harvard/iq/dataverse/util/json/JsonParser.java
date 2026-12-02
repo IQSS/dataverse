@@ -482,11 +482,15 @@ public class JsonParser {
                 versionNumber = new Long(versionNumberInt);
             }
             dsv.setVersionNumber(versionNumber);
-            dsv.setMinorVersionNumber(parseLong(obj.getString("minorVersionNumber", null)));
+            Long minorVersionNumber = parseLong(obj, "versionMinorNumber");
+            if (minorVersionNumber == null) {
+                minorVersionNumber = parseLong(obj, "minorVersionNumber");
+            }
+            dsv.setMinorVersionNumber(minorVersionNumber);
             // if the existing datasetversion doesn not have an id
             // use the id from the json object.
             if (dsv.getId() == null) {
-                dsv.setId(parseLong(obj.getString("id", null)));
+                dsv.setId(parseLong(obj, "id"));
             }
 
             String versionStateStr = obj.getString("versionState", null);
@@ -1373,6 +1377,20 @@ public class JsonParser {
 
     Long parseLong(String str) throws NumberFormatException {
         return (str == null) ? null : Long.valueOf(str);
+    }
+
+    Long parseLong(JsonObject obj, String key) throws NumberFormatException {
+        JsonValue value = obj.get(key);
+        if (value == null || value.getValueType() == JsonValue.ValueType.NULL) {
+            return null;
+        }
+        if (value instanceof JsonNumber) {
+            return ((JsonNumber) value).longValue();
+        }
+        if (value instanceof JsonString) {
+            return parseLong(((JsonString) value).getString());
+        }
+        throw new NumberFormatException("Expected a number or numeric string for " + key);
     }
 
     int parsePrimitiveInt(String str, int defaultValue) {

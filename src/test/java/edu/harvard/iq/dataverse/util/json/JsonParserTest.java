@@ -1096,6 +1096,9 @@ public class JsonParserTest {
         ds.setGlobalId(new GlobalId(AbstractDOIProvider.DOI_PROTOCOL,"10.5072","FK2/BYM3IW", "/", AbstractDOIProvider.DOI_RESOLVER_URL, null));
         ds.setDatasetType(foobar);
         dsv1.setDataset(ds);
+        dsv1.setId(123L);
+        dsv1.setVersionNumber(2L);
+        dsv1.setMinorVersionNumber(3L);
         dsv1.setReleaseTime(Date.from(Instant.now()));
         dsv1.setVersionState(DatasetVersion.VersionState.RELEASED);
         dsv1.setTermsOfUseAndAccess(termsOfUseAndAccess);
@@ -1104,7 +1107,36 @@ public class JsonParserTest {
         JsonObject json = JsonPrinter.json(dsv1, false).build();
         jsonParser.parseDatasetVersion(json, dsv2);
 
+        assertEquals(dsv1.getId(), dsv2.getId());
+        assertEquals(dsv1.getVersionNumber(), dsv2.getVersionNumber());
+        assertEquals(dsv1.getMinorVersionNumber(), dsv2.getMinorVersionNumber());
         assertEquals(dsv1.getReleaseTime().toString(), dsv2.getReleaseTime().toString());
+
+        JsonObjectBuilder stringValuesBuilder = JsonUtil.createObjectBuilder();
+        json.forEach((key, value) -> {
+            if (!"id".equals(key) && !"versionMinorNumber".equals(key)) {
+                stringValuesBuilder.add(key, value);
+            }
+        });
+        stringValuesBuilder.add("id", "123");
+        stringValuesBuilder.add("versionMinorNumber", "3");
+        DatasetVersion stringValuesDsv = new DatasetVersion();
+        jsonParser.parseDatasetVersion(stringValuesBuilder.build(), stringValuesDsv);
+        assertEquals(dsv1.getId(), stringValuesDsv.getId());
+        assertEquals(dsv1.getMinorVersionNumber(), stringValuesDsv.getMinorVersionNumber());
+
+        JsonObjectBuilder legacyMinorVersionBuilder = JsonUtil.createObjectBuilder();
+        json.forEach((key, value) -> {
+            if (!"id".equals(key) && !"versionMinorNumber".equals(key)) {
+                legacyMinorVersionBuilder.add(key, value);
+            }
+        });
+        legacyMinorVersionBuilder.add("id", "123");
+        legacyMinorVersionBuilder.add("minorVersionNumber", "3");
+        DatasetVersion legacyMinorVersionDsv = new DatasetVersion();
+        jsonParser.parseDatasetVersion(legacyMinorVersionBuilder.build(), legacyMinorVersionDsv);
+        assertEquals(dsv1.getId(), legacyMinorVersionDsv.getId());
+        assertEquals(dsv1.getMinorVersionNumber(), legacyMinorVersionDsv.getMinorVersionNumber());
     }
 
     @Test
