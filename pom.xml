@@ -414,7 +414,7 @@
         <dependency>
             <groupId>org.apache.solr</groupId>
             <artifactId>solr-solrj</artifactId>
-            <version>9.8.0</version>
+            <version>9.11.0</version>
         </dependency>
         <dependency>
             <groupId>colt</groupId>
@@ -876,6 +876,8 @@
                     <include>**/*.xsl</include>
                     <include>**/services/*</include>
                     <include>**/*.map</include>
+                    <include>**/*.xsd</include>
+                    <include>**/*.jsonld</include>
                 </includes>
             </resource>
             <resource>
