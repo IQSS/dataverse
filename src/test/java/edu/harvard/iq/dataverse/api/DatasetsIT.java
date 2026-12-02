@@ -1258,6 +1258,33 @@ public class DatasetsIT {
                 .statusCode(OK.getStatusCode())
                 .body("data.files.size()", equalTo(1));
 
+        JsonObject datasetVersionJson = JsonUtil.getJsonObject(unpublishedDraft.asString()).getJsonObject("data");
+        Response updateWithFiles = given()
+                .header(API_TOKEN_HTTP_HEADER, apiToken)
+                .contentType(ContentType.JSON)
+                .body(datasetVersionJson.toString())
+                .put("/api/datasets/" + datasetId + "/versions/:draft");
+        updateWithFiles.then().assertThat()
+                .statusCode(BAD_REQUEST.getStatusCode())
+                .body("message", equalTo("Only superusers can add files."));
+
+        JsonObjectBuilder updateWithoutFilesBuilder = Json.createObjectBuilder();
+        datasetVersionJson.forEach((key, value) -> {
+            if (!"id".equals(key) && !"files".equals(key) && !"fileMetadatas".equals(key)) {
+                updateWithoutFilesBuilder.add(key, value);
+            }
+        });
+        JsonObject updateWithoutFilesJson = updateWithoutFilesBuilder
+                .add("files", Json.createArrayBuilder())
+                .build();
+        Response updateWithoutFiles = given()
+                .header(API_TOKEN_HTTP_HEADER, apiToken)
+                .contentType(ContentType.JSON)
+                .body(updateWithoutFilesJson.toString())
+                .put("/api/datasets/" + datasetId + "/versions/:draft");
+        updateWithoutFiles.then().assertThat()
+                .statusCode(OK.getStatusCode());
+
         unpublishedDraft = UtilIT.getDatasetVersion(datasetPid, DS_VERSION_DRAFT, apiTokenNoPerms, excludeFiles, false);
         unpublishedDraft.prettyPrint();
         unpublishedDraft.then().assertThat()

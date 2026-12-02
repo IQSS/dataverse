@@ -595,13 +595,13 @@ public class JsonParser {
             dsv.setDatasetFields(parseMetadataBlocks(metadataBlocks));
 
             JsonArray filesJson = obj.getJsonArray("files");
-            if (filesJson == null) {
+            if (filesJson == null || filesJson.isEmpty()) {
                 filesJson = obj.getJsonArray("fileMetadatas");
             }
             if (filesJson != null) {
                 if (parseFiles) {
                     dsv.setFileMetadatas(parseFiles(filesJson, dsv));
-                } else {
+                } else if (!filesJson.isEmpty()) {
                     throw new JsonParseException(BundleUtil.getStringFromBundle("jsonparser.error.parsing.files"));
                 }
             }

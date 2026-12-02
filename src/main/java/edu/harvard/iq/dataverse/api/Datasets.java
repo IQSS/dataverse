@@ -913,14 +913,10 @@ public class Datasets extends AbstractApiBean {
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
             Dataset ds = findDatasetOrDie(id);
             JsonObject json = JsonUtil.getJsonObject(jsonBody);
-            
+
             // Parse EVERYTHING from JSON into a temporary object for validation and field copying.
             DatasetVersion incomingVersion = jsonParser().parseDatasetVersion(json, null, false);
-            
-            if (json.containsKey("files") || json.containsKey("fileMetadatas")){
-                return error( Response.Status.BAD_REQUEST, "You may not add files via this api.");
-            }
-            
+
             // To support "GET then PUT" workflows, we compare managed fields against the latest version.
             ManagedFieldsValidator.validateManagedFields(incomingVersion, ds.getLatestVersion());
 
