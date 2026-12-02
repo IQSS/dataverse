@@ -1116,6 +1116,11 @@ public class DataversesIT {
         logger.info(importJSONPidRel.prettyPrint());
         assertEquals(201, importJSONPidRel.getStatusCode());
 
+        String packageJson = new String(Files.readAllBytes(Paths.get("scripts/api/data/dataset-package-files.json")));
+        Response importJSONPackage = UtilIT.importDatasetViaNativeApi(apiToken, dataverseAlias, packageJson, "doi:10.5072/FK2/ABCD33", "no");
+        logger.info(importJSONPackage.prettyPrint());
+        assertEquals(201, importJSONPackage.getStatusCode());
+
         Integer datasetIdInt = JsonPath.from(importJSONPid.body().asString()).getInt("data.id");
 
         Response search1 = UtilIT.search("id:dataset_" + datasetIdInt + "_draft", apiToken); // santity check, can find it
@@ -1134,6 +1139,10 @@ public class DataversesIT {
         Integer datasetIdIntPidRel = JsonPath.from(importJSONPidRel.body().asString()).getInt("data.id");
         Response destroyDatasetResponsePidRel = UtilIT.destroyDataset(datasetIdIntPidRel, apiToken);
         assertEquals(200, destroyDatasetResponsePidRel.getStatusCode());
+
+        Integer packageDatasetId = JsonPath.from(importJSONPackage.body().asString()).getInt("data.id");
+        Response destroyPackageDatasetResponse = UtilIT.destroyDataset(packageDatasetId, apiToken);
+        assertEquals(200, destroyPackageDatasetResponse.getStatusCode());
 
         UtilIT.sleepForDeadlock(UtilIT.MAXIMUM_IMPORT_DURATION);
 

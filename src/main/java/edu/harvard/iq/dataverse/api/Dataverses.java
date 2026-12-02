@@ -553,7 +553,7 @@ public class Dataverses extends AbstractApiBean {
                 return error(Status.FORBIDDEN, "Not a superuser");
             }
             Dataverse owner = findDataverseOrDie(parentIdtf);
-            Dataset ds = parseDataset(jsonBody, owner, false);
+            Dataset ds = parseDataset(jsonBody, owner, true);
 
             if (ds.getVersions().isEmpty()) {
                 return badRequest("Supplied json must contain a single dataset version.");
@@ -645,7 +645,7 @@ public class Dataverses extends AbstractApiBean {
             Dataverse owner = findDataverseOrDie(parentIdtf);
             Dataset ds;
             try {
-                ds = jsonParser().parseDataset(importService.ddiToJson(xml), owner, false);
+                ds = jsonParser().parseDataset(importService.ddiToJson(xml), owner, true);
                 DataverseUtil.checkMetadataLangauge(ds, owner, settingsService.getBaseMetadataLanguageMap(null, true));
             } catch (JsonParseException jpe) {
                 return badRequest("Error parsing data as Json: "+jpe.getMessage());
