@@ -32,4 +32,4 @@ This dashboard tool allows you to search a list of all users of your Dataverse i
 Move Data
 ---------
 
-This tool allows you to move datasets. To move Dataverse collections, see the :doc:`dataverses-datasets` section.
+This tool allows you to move datasets. To move a dataset as a scoped superuser, you need the ActAsSuperuser permission on the dataset, its source (original) Dataverse collection, and destination Dataverse collection. To move Dataverse collections, see the :doc:`dataverses-datasets` section.
