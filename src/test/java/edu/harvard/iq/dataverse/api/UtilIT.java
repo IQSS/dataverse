@@ -17,7 +17,10 @@ import io.restassured.path.json.JsonPath;
 import io.restassured.path.xml.XmlPath;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
-import jakarta.json.*;
+import jakarta.json.JsonArray;
+import jakarta.json.JsonArrayBuilder;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonObjectBuilder;
 import jakarta.ws.rs.core.HttpHeaders;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -5376,6 +5379,11 @@ public class UtilIT {
                 .get("/api/info/settings/customization/" + fileType);
 
         return resp;
+    }
+
+    public static Response getExternalVocabularies() {
+        return given().contentType("application/json")
+                .get("/api/info/settings/externalVocabularies");
     }
 
     static Response getUserSelectableRoles(String apiToken) {
