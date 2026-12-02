@@ -7,6 +7,9 @@ import edu.harvard.iq.dataverse.Guestbook;
 import edu.harvard.iq.dataverse.CustomQuestion;
 import edu.harvard.iq.dataverse.CustomQuestionValue;
 import edu.harvard.iq.dataverse.util.json.JsonParseException;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonValue;
+import jakarta.json.JsonValue.ValueType;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
@@ -20,6 +23,39 @@ import java.util.logging.Logger;
  */
 public class ManagedFieldsValidator {
     private static final Logger logger = Logger.getLogger(ManagedFieldsValidator.class.getCanonicalName());
+    private static final List<String> UNPARSED_MANAGED_DATASET_VERSION_FIELDS = List.of(
+            "datasetId", "datasetPersistentId", "storageIdentifier", "internalVersionNumber",
+            "latestVersionPublishingState", "distributionDate", "productionDate", "alternativePersistentId",
+            "publicationDate", "citationDate", "isLinked", "guestbookId");
+
+    /** Detect managed fields that are emitted by JsonPrinter but not parsed by JsonParser.
+     *
+     * @param incoming
+     * @throws JsonParseException
+     */
+    public static void validateManagedFieldsForNewDataset(JsonObject incoming) throws JsonParseException {
+        List<String> diffs = new ArrayList<>();
+        addManagedFieldIfPresent(incoming, "id", diffs);
+        JsonValue datasetVersionValue = incoming.get("datasetVersion");
+        if (datasetVersionValue != null && datasetVersionValue.getValueType() == ValueType.OBJECT) {
+            JsonObject datasetVersion = (JsonObject) datasetVersionValue;
+            for (String field : UNPARSED_MANAGED_DATASET_VERSION_FIELDS) {
+                addManagedFieldIfPresent(datasetVersion, field, diffs);
+            }
+        }
+        if (!diffs.isEmpty()) {
+            String msg = "Managed fields cannot be changed: " + String.join(", ", diffs);
+            logger.warning(msg);
+            throw new JsonParseException(msg);
+        }
+    }
+
+    private static void addManagedFieldIfPresent(JsonObject incoming, String field, List<String> diffs) {
+        JsonValue value = incoming.get(field);
+        if (value != null && value.getValueType() != ValueType.NULL) {
+            diffs.add(field);
+        }
+    }
 
     public static void validateManagedFields(Dataset incoming, Dataset existing) throws JsonParseException {
         List<String> diffs = new ArrayList<>();

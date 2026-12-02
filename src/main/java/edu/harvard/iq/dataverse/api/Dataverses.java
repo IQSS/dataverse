@@ -420,7 +420,7 @@ public class Dataverses extends AbstractApiBean {
             logger.fine("Json is: " + jsonBody);
             User u = getRequestUser(crc);
             Dataverse owner = findDataverseOrDie(parentIdtf);
-            Dataset ds = parseDataset(jsonBody, owner, u.isSuperuser());
+            Dataset ds = parseDataset(jsonBody, owner, u.isSuperuser(), true);
             ManagedFieldsValidator.validateManagedFields(ds, new Dataset());
             ManagedFieldsValidator.validateManagedFields(ds.getVersions().get(0), new DatasetVersion());
             // Will make validation happen always except for the (rare) occasion of all three conditions are true
@@ -772,8 +772,22 @@ public class Dataverses extends AbstractApiBean {
     }
 
     private Dataset parseDataset(String datasetJson, Dataverse owner, boolean allowFiles) throws WrappedResponse {
+        return parseDataset(datasetJson, owner, allowFiles, false);
+    }
+
+    private Dataset parseDataset(String datasetJson, Dataverse owner, boolean allowFiles, boolean validateUnparsedManagedFields) throws WrappedResponse {
         try {
-            return jsonParser().parseDataset(JsonUtil.getJsonObject(datasetJson), owner, allowFiles);
+            JsonObject datasetJsonObject = JsonUtil.getJsonObject(datasetJson);
+            if (validateUnparsedManagedFields) {
+                /* Throws if managed fields not parsed by JsonParser are included.
+                 * Including them has no effect, but checking and triggering a 400 response for them makes
+                 * the API consistent as we reject other managed fields that JsonParser does parse.
+                 * In both cases, throwing a 400 indicates to the user that fields they're sending with the
+                 * intention of having them set in the dataset will not work.
+                 */
+                ManagedFieldsValidator.validateManagedFieldsForNewDataset(datasetJsonObject);
+            }
+            return jsonParser().parseDataset(datasetJsonObject, owner, allowFiles);
         } catch (JsonParsingException | JsonParseException jpe) {
             String message = jpe.getLocalizedMessage();
             logger.log(Level.SEVERE, "Error parsing dataset JSON. message: {0}", message);

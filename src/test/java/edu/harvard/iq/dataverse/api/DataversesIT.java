@@ -609,7 +609,7 @@ public class DataversesIT {
     }
     
     @Test
-    public void testDataFileAPIPermissions() {
+    public void testDataFileAPIPermissions() throws IOException {
 
         Response createUser = UtilIT.createRandomUser();
         createUser.prettyPrint();
@@ -631,6 +631,34 @@ public class DataversesIT {
         
         //should be ok to create a dataset without files...
         pathToJsonFile = "scripts/api/data/dataset-create-new.json";
+        JsonObject datasetJson = JsonUtil.getJsonObject(Files.readString(Paths.get(pathToJsonFile)));
+        for (String managedField : List.of("id", "datasetPersistentId", "createTime")) {
+            JsonObjectBuilder invalidDatasetBuilder = JsonUtil.createObjectBuilder();
+            JsonObjectBuilder invalidVersionBuilder = JsonUtil.createObjectBuilder();
+            datasetJson.getJsonObject("datasetVersion").forEach(invalidVersionBuilder::add);
+            datasetJson.forEach((key, value) -> {
+                if (!"datasetVersion".equals(key)) {
+                    invalidDatasetBuilder.add(key, value);
+                }
+            });
+            if ("id".equals(managedField)) {
+                invalidDatasetBuilder.add("id", 123);
+            } else {
+                invalidVersionBuilder.add(managedField, "createTime".equals(managedField)
+                        ? "2024-01-01T00:00:00Z" : "doi:10.5072/FK2/TEST");
+            }
+            invalidDatasetBuilder.add("datasetVersion", invalidVersionBuilder.build());
+            Response createWithManagedField = given()
+                    .header(UtilIT.API_TOKEN_HTTP_HEADER, apiToken)
+                    .contentType("application/json")
+                    .body(invalidDatasetBuilder.build().toString())
+                    .post("/api/dataverses/" + dataverseAlias + "/datasets");
+            int statusCode = createWithManagedField.getStatusCode();
+            if (statusCode == CREATED.getStatusCode()) {
+                UtilIT.destroyDataset(UtilIT.getDatasetIdFromResponse(createWithManagedField), apiToken);
+            }
+            assertEquals(BAD_REQUEST.getStatusCode(), statusCode);
+        }
         createDatasetResponse = UtilIT.createDatasetViaNativeApi(dataverseAlias, pathToJsonFile, apiToken);
         
         createDatasetResponse.prettyPrint();

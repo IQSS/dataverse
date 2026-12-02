@@ -7,6 +7,8 @@ import edu.harvard.iq.dataverse.CustomQuestion;
 import edu.harvard.iq.dataverse.CustomQuestionValue;
 import edu.harvard.iq.dataverse.dataset.DatasetType;
 import edu.harvard.iq.dataverse.util.json.JsonParseException;
+import edu.harvard.iq.dataverse.util.json.JsonUtil;
+import jakarta.json.JsonObject;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -16,6 +18,46 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class ManagedFieldsValidatorTest {
+
+    @Test
+    public void testValidateManagedFieldsForNewDataset() {
+        JsonObject noManagedFields = JsonUtil.createObjectBuilder().build();
+        assertDoesNotThrow(() -> ManagedFieldsValidator.validateManagedFieldsForNewDataset(noManagedFields));
+
+        JsonObject nullManagedFields = JsonUtil.createObjectBuilder()
+                .addNull("id")
+                .add("persistentId", "doi:10.5072/FK2/TEST")
+                .add("datasetVersion", JsonUtil.createObjectBuilder()
+                        .addNull("datasetId")
+                        .addNull("datasetPersistentId")
+                        .build())
+                .build();
+        assertDoesNotThrow(() -> ManagedFieldsValidator.validateManagedFieldsForNewDataset(nullManagedFields));
+
+        JsonObject managedFields = JsonUtil.createObjectBuilder()
+                .add("id", 123)
+                .add("datasetVersion", JsonUtil.createObjectBuilder()
+                        .add("datasetId", 456)
+                        .add("datasetPersistentId", "doi:10.5072/FK2/TEST")
+                        .add("storageIdentifier", "store/abc")
+                        .add("internalVersionNumber", 1)
+                        .add("latestVersionPublishingState", "DRAFT")
+                        .add("distributionDate", "2024-01-01")
+                        .add("productionDate", "2024-01-01")
+                        .add("alternativePersistentId", "alternative-id")
+                        .add("publicationDate", "2024-01-01")
+                        .add("citationDate", "2024-01-01")
+                        .add("isLinked", true)
+                        .add("guestbookId", 789)
+                        .build())
+                .build();
+        JsonParseException exception = assertThrows(JsonParseException.class,
+                () -> ManagedFieldsValidator.validateManagedFieldsForNewDataset(managedFields));
+        assertEquals("Managed fields cannot be changed: id, datasetId, datasetPersistentId, storageIdentifier, "
+                + "internalVersionNumber, latestVersionPublishingState, distributionDate, productionDate, "
+                + "alternativePersistentId, publicationDate, citationDate, isLinked, guestbookId",
+                exception.getMessage());
+    }
     
     @Test
     public void testValidateManagedFields_Guestbook_NestedIds() throws JsonParseException {
