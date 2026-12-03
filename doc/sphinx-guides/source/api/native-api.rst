@@ -9311,7 +9311,7 @@ The fully expanded example above (without environment variables) looks like this
 - ``selected_page``: The page number of results to return (used for pagination).
 - ``per_page``: Number of results returned per page.
 - ``order``: The order in which to sort. Can either be "asc" or "desc".
-- ``fq``: A filter query (Solr syntax) to narrow the list returned. Multiple "fq" parameters can be used.
+- ``fq``: A filter query (Solr syntax) to narrow the list returned. Multiple "fq" parameters can be used. Solr local-parameter syntax beginning with ``{!`` is not supported and is rejected; ordinary fielded filters and ranges remain available.
 
 MyData Collection List
 ~~~~~~~~~~~~~~~~~~~~~~
