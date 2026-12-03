@@ -46,6 +46,15 @@ v6.13
       - The /api/harvest/clients/{nickName} (POST, PUT, DELETE) endpoints now respond with a 404/Not Found if the harvesting client does not exist, and 401/Unauthenticated if the client exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 401/Unauthenticated for non-superusers regardless of whether the client existed).
       - The /api/harvest/clients/{nickName}/startHarvestingJob endpoint now responds with a 404/Not Found if the harvesting client does not exist, and 403/Forbidden if the client exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the client existed).
 
+The endpoints for exporting datasets have been modified as follows:
+
+- The /api/datasets/export?exporter={oai_datacite or Datacite}&persistentId={id} endpoints now determine "Issued" dateType by following same logic used for determining publicationYear
+- The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint for determining publicationYear, use logic that DataCite/Datacite export uses
+- The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint uses dateType "Updated" for date of latest published version only after user has published more than one version 
+- The /api/datasets/export?exporter=Datacite&persistentId={id} endpoint doesn't use dateType "Available"
+- The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint fixes casing of creator nameIdentifier's schemeURI property and include schemeURI for all supported identifier types
+- The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint uses "IsSupplementTo" when user doesn't choose a relationType
+
 v6.12
 -----
 
