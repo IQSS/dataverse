@@ -924,41 +924,12 @@ public abstract class AbstractApiBean {
         } catch (IllegalCommandException ex) {
             //for 8859 for api calls that try to update datasets with TOA out of compliance
                 if (ex.getMessage().toLowerCase().contains("terms of use")){
-                    throw new WrappedResponse(ex, conflict(ex.getMessage()));
+                    throw new WrappedResponse(ex, conflict(BundleUtil.getStringFromBundle("dataset.message.toua.invalid")));
                 }
-            throw new WrappedResponse( ex, forbidden(ex.getMessage() ) );
+            throw new WrappedResponse(ex, forbidden(BundleUtil.getStringFromBundle("abstractApiBean.error.operationNotPermitted")));
         } catch (PermissionException ex) {
-            /**
-             * TODO Is there any harm in exposing ex.getLocalizedMessage()?
-             * There's valuable information in there that can help people reason
-             * about permissions! The formatting of the error would need to be
-             * cleaned up but here's an example the helpful information:
-             *
-             * "User :guest is not permitted to perform requested action.Can't
-             * execute command
-             * edu.harvard.iq.dataverse.engine.command.impl.MoveDatasetCommand@50b150d9,
-             * because request [DataverseRequest user:[GuestUser
-             * :guest]@127.0.0.1] is missing permissions [AddDataset,
-             * PublishDataset] on Object mra"
-             *
-             * Right now, the error that's visible via API (and via GUI
-             * sometimes?) doesn't have much information in it:
-             *
-             * "User @jsmith is not permitted to perform requested action."
-             *
-             * Update (11/11/2024):
-             *
-             * An {@code isDetailedMessageRequired} flag has been added to {@code PermissionException} to selectively return more
-             * specific error messages when the generic message (e.g. "User :guest is not permitted to perform requested action")
-             * lacks sufficient context. This approach aims to provide valuable permission-related details in cases where it
-             * could help users better understand their permission issues without exposing unnecessary internal information.
-             */
-            if (ex.isDetailedMessageRequired()) {
-                throw new WrappedResponse(error(Response.Status.UNAUTHORIZED, ex.getMessage()));
-            } else {
-                throw new WrappedResponse(error(Response.Status.UNAUTHORIZED,
-                        "User " + cmd.getRequest().getUser().getIdentifier() + " is not permitted to perform requested action."));
-            }
+            throw new WrappedResponse(error(Status.UNAUTHORIZED,
+                    BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")));
         } catch (InvalidFieldsCommandException ex) {
             throw new WrappedResponse(ex, badRequest(ex.getMessage(), ex.getFieldErrors()));
         } catch (InvalidCommandArgumentsException ex) {
@@ -967,7 +938,8 @@ public abstract class AbstractApiBean {
             throw new WrappedResponse(ex, conflict(ex.getMessage()));
         } catch (CommandException ex) {
             Logger.getLogger(AbstractApiBean.class.getName()).log(Level.SEVERE, "Error while executing command " + cmd, ex);
-            throw new WrappedResponse(ex, error(Status.INTERNAL_SERVER_ERROR, ex.getMessage()));
+            throw new WrappedResponse(ex, error(Status.INTERNAL_SERVER_ERROR,
+                    BundleUtil.getStringFromBundle("abstractApiBean.error.internalServerError")));
         }
     }
 
@@ -1176,7 +1148,16 @@ public abstract class AbstractApiBean {
     }
 
     protected Response permissionError( PermissionException pe ) {
-        return permissionError( pe.getMessage() );
+        return permissionError(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted"));
+    }
+
+    protected Response commandExceptionResponse(CommandException ex, Status status, String message) {
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof PermissionException) {
+                return forbidden(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted"));
+            }
+        }
+        return error(status, message);
     }
 
     protected Response permissionError( String message ) {

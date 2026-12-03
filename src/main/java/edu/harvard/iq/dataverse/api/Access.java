@@ -1862,8 +1862,8 @@ public class Access extends AbstractApiBean {
         try {
             engineSvc.submit(new UpdateDatasetVersionCommand(dataset, dataverseRequest));
         } catch (CommandException ex) {
-            List<String> args = Arrays.asList(dataset.getDisplayName(), ex.getLocalizedMessage());
-            return error(BAD_REQUEST, BundleUtil.getStringFromBundle("access.api.fileAccess.failure.noSave", args));
+            return commandExceptionResponse(ex, BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("access.api.fileAccess.failure.noSave"));
         }
 
         String text = allowRequest ? BundleUtil.getStringFromBundle("access.api.allowRequests.allows") : BundleUtil.getStringFromBundle("access.api.allowRequests.disallows");
@@ -1942,9 +1942,12 @@ public class Access extends AbstractApiBean {
             }
 
             engineSvc.submit(new RequestAccessCommand(dataverseRequest, dataFile, guestbookResponse, true));
-        } catch (CommandException | JsonParseException ex) {
-            List<String> args = Arrays.asList(dataFile.getDisplayName(), ex.getLocalizedMessage());
-            return error(BAD_REQUEST, BundleUtil.getStringFromBundle("access.api.requestAccess.failure.commandError", args));
+        } catch (CommandException ex) {
+            return commandExceptionResponse(ex, BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("access.api.requestAccess.failure.commandError"));
+        } catch (JsonParseException ex) {
+            return error(BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("access.api.requestAccess.failure.parseError"));
         }
         
         List<String> args = Arrays.asList(dataFile.getDisplayName());
@@ -2083,8 +2086,8 @@ public class Access extends AbstractApiBean {
             }
 
         } catch (CommandException ex) {
-            List<String> args = Arrays.asList(dataFile.getDisplayName(), ex.getLocalizedMessage());
-            return error(BAD_REQUEST, BundleUtil.getStringFromBundle("access.api.grantAccess.failure.commandError", args));
+            return commandExceptionResponse(ex, BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("access.api.grantAccess.failure.commandError"));
         }
 
         try {
