@@ -79,7 +79,7 @@ For instructions on using the Dataverse export, you can visit https://scientific
 Domandata
 +++++++++
 
-Domandata is survey software for academic research. Researchers who connect a Harvard Dataverse API token can deposit a survey's replication package (response data, SPSS and Stata files, codebook, survey instrument, and README) from Domandata's Export tab into a new or existing dataset on Harvard Dataverse. Deposits are left unpublished so researchers can review them before submitting for review.
+Domandata is survey software for academic research. Researchers who connect an API token from their Dataverse installation can deposit a survey's replication package (response data, SPSS and Stata files, codebook, survey instrument, and README) from Domandata's Export tab into a new or existing dataset on that installation. Deposits are left unpublished so researchers can review them before submitting for review.
 
 For instructions, visit https://www.domandata.net/help/deposit-harvard-dataverse-replication-package
 
