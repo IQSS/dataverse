@@ -33,6 +33,14 @@ public class SearchUtilTest {
     }
 
     @Test
+    public void testSanitizeFilterQuery() {
+        assertNull(SearchUtil.sanitizeFilterQuery(null));
+        assertEquals("publicationStatus:Published", SearchUtil.sanitizeFilterQuery("publicationStatus:Published"));
+        assertThrows(IllegalArgumentException.class,
+                () -> SearchUtil.sanitizeFilterQuery("{!join from=id to=id v=*:*}"));
+    }
+
+    @Test
     public void testCreateSolrDoc() {
         assertEquals(null, SearchUtil.createSolrDoc(null));
         Long datasetVersionId = 345678l;
