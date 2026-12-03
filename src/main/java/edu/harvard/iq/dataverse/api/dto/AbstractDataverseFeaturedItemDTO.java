@@ -12,7 +12,6 @@ public abstract class AbstractDataverseFeaturedItemDTO {
     protected String content;
     protected int displayOrder;
     protected InputStream imageFileInputStream;
-    protected String imageFileName;
     protected String type;
     protected DvObject dvObject;
 
@@ -38,14 +37,6 @@ public abstract class AbstractDataverseFeaturedItemDTO {
 
     public InputStream getImageFileInputStream() {
         return imageFileInputStream;
-    }
-
-    public void setImageFileName(String imageFileName) {
-        this.imageFileName = imageFileName;
-    }
-
-    public String getImageFileName() {
-        return imageFileName;
     }
 
     public void setType(String type) {

@@ -977,6 +977,10 @@ public class Dataset extends DvObjectContainer {
     public DatasetThumbnail getDatasetThumbnail(int size) {
         return DatasetUtil.getThumbnail(this, size);
     }
+
+    public DatasetThumbnail getDatasetThumbnail(int size, boolean canViewUnpublished) {
+        return DatasetUtil.getThumbnail(this, null, size, canViewUnpublished);
+    }
     
     /** 
      * Handle the case where we also have the datasetVersionId.
