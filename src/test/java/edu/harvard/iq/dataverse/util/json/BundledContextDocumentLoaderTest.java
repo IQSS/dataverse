@@ -14,18 +14,18 @@ import com.apicatalog.jsonld.JsonLd;
 import com.apicatalog.jsonld.document.JsonDocument;
 import edu.harvard.iq.dataverse.DatasetVersion;
 
-class CachingDocumentLoaderTest {
+class BundledContextDocumentLoaderTest {
 
     @Test
     void doesNotLoadUnknownRemoteContexts() {
-        CachingDocumentLoader loader = new CachingDocumentLoader();
+        BundledContextDocumentLoader loader = new BundledContextDocumentLoader();
 
         assertThrows(JsonLdError.class, () -> loader.loadDocument(URI.create("http://example.invalid/context.jsonld"), null));
     }
 
     @Test
     void loadsBundledContexts() throws JsonLdError {
-        CachingDocumentLoader loader = new CachingDocumentLoader();
+        BundledContextDocumentLoader loader = new BundledContextDocumentLoader();
         List<String> contextUrls = List.of(
                 "https://www.w3.org/ns/activitystreams",
                 "https://coar-notify.net",

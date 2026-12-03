@@ -13,15 +13,15 @@ import java.util.Map;
 import java.util.logging.Logger;
 
 /**
- * A DocumentLoader that caches common JSON-LD contexts from local resources.
+ * A DocumentLoader that resolves allowlisted JSON-LD contexts from bundled resources.
  */
-public class CachingDocumentLoader implements DocumentLoader {
+public class BundledContextDocumentLoader implements DocumentLoader {
 
-    private static final Logger logger = Logger.getLogger(CachingDocumentLoader.class.getCanonicalName());
+    private static final Logger logger = Logger.getLogger(BundledContextDocumentLoader.class.getCanonicalName());
     
     private final Map<URI, String> localContexts = new HashMap<>();
 
-    public CachingDocumentLoader() {
+    public BundledContextDocumentLoader() {
         initLocalContexts();
     }
 

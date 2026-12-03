@@ -61,7 +61,8 @@ public class JSONLDUtil {
 
     private static final Logger logger = Logger.getLogger(JSONLDUtil.class.getCanonicalName());
     
-    private static final CachingDocumentLoader CACHED_LOADER = new CachingDocumentLoader();
+    private static final BundledContextDocumentLoader BUNDLED_CONTEXT_LOADER =
+            new BundledContextDocumentLoader();
 
     /*
      * private static Map<String, String> populateContext(JsonValue json) {
@@ -570,9 +571,9 @@ public class JSONLDUtil {
             JsonObject jsonld = JsonUtil.getJsonObject(jsonLDString);
             JsonDocument doc = JsonDocument.of(jsonld);
             // Use JsonLd to expand/compact to localContext
-            JsonArray array = JsonLd.expand(doc).loader(CACHED_LOADER).get();
+            JsonArray array = JsonLd.expand(doc).loader(BUNDLED_CONTEXT_LOADER).get();
             jsonld = JsonLd.compact(JsonDocument.of(array), JsonDocument.of(JsonUtil.createObjectBuilder().build()))
-                    .loader(CACHED_LOADER).get();
+                    .loader(BUNDLED_CONTEXT_LOADER).get();
             // jsonld = array.getJsonObject(0);
             logger.fine("Decontextualized object: " + jsonld);
             return jsonld;
@@ -590,10 +591,10 @@ public class JSONLDUtil {
         JsonDocument doc = JsonDocument.of(jsonldObj);
         JsonArray array = null;
         try {
-            array = JsonLd.expand(doc).loader(CACHED_LOADER).get();
+            array = JsonLd.expand(doc).loader(BUNDLED_CONTEXT_LOADER).get();
 
             jsonldObj = JsonLd.compact(JsonDocument.of(array), JsonDocument.of(JSONLDUtil.getContext(localContext)))
-                    .loader(CACHED_LOADER).get();
+                    .loader(BUNDLED_CONTEXT_LOADER).get();
             logger.fine("Compacted: " + jsonldObj.toString());
             return jsonldObj;
         } catch (JsonLdError e) {
