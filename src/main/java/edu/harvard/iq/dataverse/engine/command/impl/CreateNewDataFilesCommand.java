@@ -2,6 +2,7 @@ package edu.harvard.iq.dataverse.engine.command.impl;
 
 import edu.harvard.iq.dataverse.*;
 import edu.harvard.iq.dataverse.authorization.Permission;
+import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
 import edu.harvard.iq.dataverse.datasetutility.FileExceedsMaxSizeException;
 import edu.harvard.iq.dataverse.datasetutility.FileSizeChecker;
 import edu.harvard.iq.dataverse.engine.command.AbstractCommand;
@@ -135,8 +136,10 @@ public class CreateNewDataFilesCommand extends AbstractCommand<CreateDataFileRes
             newCheckSumType = ctxt.systemConfig().getFileFixityChecksumAlgorithm();
         }
 
-        boolean isSuperuser = getRequest() !=null && getRequest().getAuthenticatedUser() != null && getRequest().getAuthenticatedUser().isSuperuser();
-        // ignore the file count limit check if replacing (not createMode), is superuser, or hasFileCountLimit is false
+        AuthenticatedUser user = getRequest() == null ? null : getRequest().getAuthenticatedUser();
+        DvObject superuserTarget = parentDataverse != null ? parentDataverse : version.getDataset();
+        boolean isSuperuser = user != null && ctxt.permissions().isSuperuserOn(user, superuserTarget);
+        // ignore the file count limit check if replacing (not createMode), is superuser on the relevant object, or hasFileCountLimit is false
         if (!replaceMode && !isSuperuser && version.getDataset() != null) {
             DvObjectContainer dvo = version.getDataset();
             Integer effectiveDatasetFileCountLimit = dvo.getEffectiveDatasetFileCountLimit();
