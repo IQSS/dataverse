@@ -45,7 +45,6 @@ import java.io.FilterInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.StringReader;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
@@ -71,11 +70,9 @@ import jakarta.inject.Named;
 import edu.harvard.iq.dataverse.util.file.CreateDataFileResult;
 import org.primefaces.event.FileUploadEvent;
 import org.primefaces.model.file.UploadedFile;
-import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonObjectBuilder;
 import jakarta.json.JsonArray;
-import jakarta.json.JsonReader;
 import org.apache.commons.io.IOUtils;
 import java.util.Arrays;
 import java.util.Collection;
@@ -570,7 +567,7 @@ public class EditDatafilesPage implements java.io.Serializable {
         return systemConfig.isStorageQuotasEnforced() && uploadSessionQuota != null && uploadSessionQuota.getRemainingQuotaInBytes() == 0;
     }
     public boolean isFileUploadCountExceeded() {
-        boolean ignoreLimit = this.session.getUser().isSuperuser();
+        boolean ignoreLimit = permissionService.isSuperuserOn(session.getUser(), dataset);
         return !ignoreLimit && !isFileReplaceOperation() && fileUploadsAvailable != null && fileUploadsAvailable == 0;
     }
 
@@ -1134,7 +1131,7 @@ public class EditDatafilesPage implements java.io.Serializable {
                     }
                 }
             }
-            boolean ignoreUploadFileLimits = this.session.getUser() != null ? this.session.getUser().isSuperuser() : false;
+            boolean ignoreUploadFileLimits = permissionService.isSuperuserOn(session.getUser(), dataset);
             // Try to save the NEW files permanently: 
             List<DataFile> filesAdded = ingestService.saveAndAddFilesToDataset(workingVersion, newFiles, null, true, ignoreUploadFileLimits);
             if (filesAdded.size() < nNewFiles) {
