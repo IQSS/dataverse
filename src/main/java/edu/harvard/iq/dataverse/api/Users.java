@@ -7,6 +7,7 @@ package edu.harvard.iq.dataverse.api;
 
 import edu.harvard.iq.dataverse.Dataverse;
 import edu.harvard.iq.dataverse.api.auth.AuthRequired;
+import edu.harvard.iq.dataverse.api.dto.UserDTO;
 import edu.harvard.iq.dataverse.authorization.users.ApiToken;
 import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
 import edu.harvard.iq.dataverse.authorization.users.GuestUser;
@@ -416,7 +417,9 @@ public class Users extends AbstractApiBean {
                 }
             }
             String password = getOptionalString(userJson, "password");
-            AuthenticatedUser authenticatedUser = execCommand(new SignUpBuiltinUserCommand(dataverseRequest, jsonParser().parseUserDTO(userJson), password, orcidUrl));
+            UserDTO userDTO = jsonParser().parseUserDTO(userJson);
+            userDTO.setTermsAccepted(userJson.getBoolean("termsAccepted", false));
+            AuthenticatedUser authenticatedUser = execCommand(new SignUpBuiltinUserCommand(dataverseRequest, userDTO, password, orcidUrl));
             return created("/api/admin/authenticatedUsers/" + authenticatedUser.getUserIdentifier(),
                     JsonUtil.createObjectBuilder().add("identifier", authenticatedUser.getIdentifier()));
         } catch (JsonParseException | JsonParsingException | ClassCastException e) {

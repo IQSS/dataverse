@@ -144,6 +144,50 @@ class SignUpBuiltinUserCommandTest {
     }
 
     @Test
+    void execute_rejectsValuesLongerThanTheDatabaseColumns() {
+        String tooLong = "a".repeat(SignUpBuiltinUserCommand.MAX_FIELD_LENGTH + 1);
+        userDTO.setFirstName(tooLong);
+        userDTO.setLastName(tooLong);
+        userDTO.setEmailAddress(tooLong + "@example.edu");
+        userDTO.setAffiliation(tooLong);
+        userDTO.setPosition(tooLong);
+
+        assertThatThrownBy(() -> new SignUpBuiltinUserCommand(makeRequest(), userDTO, PASSWORD).execute(context))
+                .isInstanceOf(InvalidFieldsCommandException.class)
+                .satisfies(e -> assertThat(((InvalidFieldsCommandException) e).getFieldErrors())
+                        .containsEntry(SignUpBuiltinUserCommand.FIELD_FIRST_NAME, tooLongMessage(SignUpBuiltinUserCommand.FIELD_FIRST_NAME))
+                        .containsEntry(SignUpBuiltinUserCommand.FIELD_LAST_NAME, tooLongMessage(SignUpBuiltinUserCommand.FIELD_LAST_NAME))
+                        .containsEntry(SignUpBuiltinUserCommand.FIELD_EMAIL_ADDRESS, tooLongMessage(SignUpBuiltinUserCommand.FIELD_EMAIL_ADDRESS))
+                        .containsEntry(SignUpBuiltinUserCommand.FIELD_AFFILIATION, tooLongMessage(SignUpBuiltinUserCommand.FIELD_AFFILIATION))
+                        .containsEntry(SignUpBuiltinUserCommand.FIELD_POSITION, tooLongMessage(SignUpBuiltinUserCommand.FIELD_POSITION)));
+
+        verify(builtinUserService, never()).save(any());
+    }
+
+    @Test
+    void execute_acceptsValuesAtTheMaximumLength() throws Exception {
+        String maxLength = "a".repeat(SignUpBuiltinUserCommand.MAX_FIELD_LENGTH);
+        userDTO.setFirstName(maxLength);
+        userDTO.setAffiliation(maxLength);
+        when(authService.createAuthenticatedUser(any(), anyString(), any(), anyBoolean())).thenReturn(new AuthenticatedUser());
+
+        new SignUpBuiltinUserCommand(makeRequest(), userDTO, PASSWORD).execute(context);
+
+        verify(builtinUserService).save(any());
+    }
+
+    @Test
+    void execute_asksForHumanReadablePasswordErrors() {
+        when(passwordValidator.validate(anyString(), any(Date.class), eq(true)))
+                .thenReturn(List.of("Password must be 8 or more characters in length."));
+
+        assertThatThrownBy(() -> new SignUpBuiltinUserCommand(makeRequest(), userDTO, "short").execute(context))
+                .isInstanceOf(InvalidFieldsCommandException.class)
+                .satisfies(e -> assertThat(((InvalidFieldsCommandException) e).getFieldErrors())
+                        .containsEntry(SignUpBuiltinUserCommand.FIELD_PASSWORD, "Password must be 8 or more characters in length."));
+    }
+
+    @Test
     void execute_requiresPassword() {
         assertThatThrownBy(() -> new SignUpBuiltinUserCommand(makeRequest(), userDTO, null).execute(context))
                 .isInstanceOf(InvalidFieldsCommandException.class)
@@ -199,5 +243,10 @@ class SignUpBuiltinUserCommandTest {
                         .containsEntry(SignUpBuiltinUserCommand.FIELD_ORCID, BundleUtil.getStringFromBundle("signUpBuiltinUserCommand.errors.orcidInUse")));
 
         verify(builtinUserService, never()).save(any());
+    }
+
+    private static String tooLongMessage(String fieldName) {
+        return BundleUtil.getStringFromBundle("signUpBuiltinUserCommand.errors.fieldTooLong",
+                List.of(fieldName, String.valueOf(SignUpBuiltinUserCommand.MAX_FIELD_LENGTH)));
     }
 }

@@ -354,7 +354,7 @@ public class OrcidOAuth2AP extends AbstractOAuth2AuthenticationProvider {
         return IntStream.range(0, children.getLength())
                 .mapToObj(children::item)
                 .filter(child -> child.getNodeType() == Node.ELEMENT_NODE && localName.equals(getLocalName(child)))
-                .collect(Collectors.toList());
+                .toList();
     }
 
     private static Optional<Node> getChild(Node node, String localName) {

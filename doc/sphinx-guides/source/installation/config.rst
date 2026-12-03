@@ -4000,7 +4000,9 @@ Can also be set via any `supported MicroProfile Config API source`_, e.g. the en
 dataverse.api.signup.rate-limit-per-hour
 ++++++++++++++++++++++++++++++++++++++++
 
-Maximum number of requests per hour that a single client IP address can make to the :ref:`sign-up-builtin-user` API endpoint. Set to ``0`` to disable the limit.
+Maximum number of requests per hour that a single client IP address can make to the :ref:`sign-up-builtin-user` API endpoint. Set to ``0`` to disable the limit. Failed attempts, such as requests with invalid fields, also count.
+
+Behind a proxy such as Apache or nginx, set :ref:`useripaddresssourceheader` so that each client's own IP address is used. Otherwise all clients share the proxy's address, and therefore one limit for the whole installation.
 
 Default: ``10``
 

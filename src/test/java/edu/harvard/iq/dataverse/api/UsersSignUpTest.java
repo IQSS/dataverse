@@ -23,6 +23,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -132,6 +133,18 @@ class UsersSignUpTest {
         assertEquals(201, response.getStatus());
         assertEquals("/api/admin/authenticatedUsers/alovelace", response.getLocation().toString());
         assertEquals("@alovelace", data(response).getString("identifier"));
+    }
+
+    @Test
+    @JvmSetting(key = JvmSettings.FEATURE_FLAG, value = "true", varArgs = "api-bearer-auth-handle-tos-acceptance-in-idp")
+    void signUpReadsTermsAcceptedEvenWhenTheIdpHandlesTermsOfUse() throws Exception {
+        when(engineSvc.submit(any(SignUpBuiltinUserCommand.class))).thenReturn(newUser());
+
+        assertEquals(201, users.signUpBuiltinUser(signUpJson("")).getStatus());
+
+        ArgumentCaptor<SignUpBuiltinUserCommand> command = ArgumentCaptor.forClass(SignUpBuiltinUserCommand.class);
+        verify(engineSvc).submit(command.capture());
+        assertTrue(command.getValue().getUserDTO().isTermsAccepted());
     }
 
     @Test
