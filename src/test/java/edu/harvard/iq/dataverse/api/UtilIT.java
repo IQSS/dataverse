@@ -1,8 +1,5 @@
 package edu.harvard.iq.dataverse.api;
 
-import com.mashape.unirest.http.Unirest;
-import com.mashape.unirest.http.exceptions.UnirestException;
-import com.mashape.unirest.request.GetRequest;
 import edu.harvard.iq.dataverse.*;
 import edu.harvard.iq.dataverse.api.datadeposit.SwordConfigurationImpl;
 import edu.harvard.iq.dataverse.mydata.MyDataFilterParams;
@@ -2965,18 +2962,13 @@ public class UtilIT {
                 .put("/api/dataverses/" + dataverseAlias + "/attribute/" + attribute + "?value=" + value);
     }
 
-    /**
-     * Deprecated as the apiToken is not used by the call.
-     */
-    @Deprecated
-    static InputStream getInputStreamFromUnirest(String url, String apiToken) {
-        GetRequest unirestOut = Unirest.get(url);
-        try {
-            InputStream unirestInputStream = unirestOut.asBinary().getBody();
-            return unirestInputStream;
-        } catch (UnirestException ex) {
-            return null;
+    static InputStream getInputStreamFromUrl(String url, String apiToken) {
+        RequestSpecification request = given();
+        if (apiToken != null) {
+            request.header(API_TOKEN_HTTP_HEADER, apiToken);
         }
+        Response response = request.get(url);
+        return response.getBody().asInputStream();
     }
 
     public static String inputStreamToDataUrlSchemeBase64Png(InputStream inputStream) {

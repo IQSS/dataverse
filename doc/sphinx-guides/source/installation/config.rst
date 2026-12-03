@@ -1963,6 +1963,8 @@ Now that you have a "languages.zip" file, you can load it into your Dataverse in
 
 ``curl http://localhost:8080/api/admin/datasetfield/loadpropertyfiles -X POST --upload-file /tmp/languages/languages.zip -H "Content-Type: application/zip"``
 
+The ZIP file must contain only ``*.properties`` files, and they cannot be in a subdirectory. If a file with the same name already exists in the language directory, it will be overwritten (which is useful for updating to a new Dataverse version).
+
 Stop and start Payara and then click on the languages using the drop down in the header to try them out.
 
 .. _help-translate:
