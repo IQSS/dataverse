@@ -24,6 +24,9 @@ import edu.harvard.iq.dataverse.license.LicenseServiceBean;
 import edu.harvard.iq.dataverse.mocks.MockDatasetFieldSvc;
 import edu.harvard.iq.dataverse.pidproviders.doi.AbstractDOIProvider;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
+import edu.harvard.iq.dataverse.settings.FeatureFlags;
+import edu.harvard.iq.dataverse.util.testing.FeatureFlag;
+import edu.harvard.iq.dataverse.util.testing.LocalFeatureFlags;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,6 +54,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * @author michael
  */
+@LocalFeatureFlags
 public class JsonParserTest {
     
     MockDatasetFieldSvc datasetFieldTypeSvc = null;
@@ -800,6 +804,30 @@ public class JsonParserTest {
         assertEquals(null, codeCoverage.get(0).getCategories());
     }
 
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
+    public void parseFiles_should_read_file_specific_terms_when_feature_is_enabled() throws JsonParseException {
+        JsonArray files = JsonUtil.createArrayBuilder()
+                .add(JsonUtil.createObjectBuilder().add("label", "file.txt").add("termsOfUse", "File terms"))
+                .build();
+
+        FileMetadata fileMetadata = new JsonParser().parseFiles(files, new DatasetVersion()).get(0);
+
+        assertEquals("File terms", fileMetadata.getTermsOfUseOrLicense().getTermsOfUse());
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE, value = false)
+    public void parseFiles_should_ignore_file_specific_terms_when_feature_is_disabled() throws JsonParseException {
+        JsonArray files = JsonUtil.createArrayBuilder()
+                .add(JsonUtil.createObjectBuilder().add("label", "file.txt").add("termsOfUse", "File terms"))
+                .build();
+
+        FileMetadata fileMetadata = new JsonParser().parseFiles(files, new DatasetVersion()).get(0);
+
+        assertNull(fileMetadata.getTermsOfUseOrLicense());
+    }
+
     JsonObject json( String s ) {
         return JsonUtil.getJsonObject(s);
     }
@@ -1102,4 +1130,3 @@ public class JsonParserTest {
         assertEquals(dsv1.getReleaseTime().toString(), dsv2.getReleaseTime().toString());
     }
 }
-

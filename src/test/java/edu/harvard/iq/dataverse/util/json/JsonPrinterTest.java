@@ -12,14 +12,18 @@ import edu.harvard.iq.dataverse.license.License;
 import edu.harvard.iq.dataverse.mocks.MockDatasetFieldSvc;
 import edu.harvard.iq.dataverse.pidproviders.doi.AbstractDOIProvider;
 import edu.harvard.iq.dataverse.privateurl.PrivateUrl;
+import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.template.TemplateBuilder;
+import edu.harvard.iq.dataverse.util.testing.FeatureFlag;
+import edu.harvard.iq.dataverse.util.testing.LocalFeatureFlags;
 import jakarta.json.*;
 import org.assertj.core.util.Lists;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.net.URI;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -28,6 +32,7 @@ import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+@LocalFeatureFlags
 public class JsonPrinterTest {
 
     MockDatasetFieldSvc datasetFieldTypeSvc = null;
@@ -178,6 +183,91 @@ public class JsonPrinterTest {
         assertEquals("Survey", jsonObject.getJsonObject("dataFile").getJsonArray("tabularTags").getString(0));
         assertEquals("2021-12-03", jsonObject.getJsonObject("dataFile").getJsonObject("embargo").getString("dateAvailable"));
         assertEquals("Some reason", jsonObject.getJsonObject("dataFile").getJsonObject("embargo").getString("reason"));
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
+    public void fileMetadataJson_should_include_file_specific_terms_when_feature_is_enabled() {
+        FileMetadata fileMetadata = createFileMetadataForTermsTest();
+        TermsOfUseOrLicense terms = new TermsOfUseOrLicense();
+        terms.setTermsOfUse("File-specific terms");
+        fileMetadata.setTermsOfUseOrLicense(terms);
+
+        JsonObject json = JsonPrinter.json(fileMetadata).build();
+
+        assertEquals("File-specific terms", json.getString("termsOfUse"));
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE, value = false)
+    public void fileMetadataJson_should_include_existing_file_specific_terms_when_feature_is_disabled() {
+        FileMetadata fileMetadata = createFileMetadataForTermsTest();
+        TermsOfUseOrLicense terms = new TermsOfUseOrLicense();
+        terms.setTermsOfUse("File-specific terms");
+        fileMetadata.setTermsOfUseOrLicense(terms);
+
+        JsonObject json = JsonPrinter.json(fileMetadata).build();
+
+        assertEquals("File-specific terms", json.getString("termsOfUse"));
+
+        FileMetadata licensedFileMetadata = createFileMetadataForTermsTest();
+        TermsOfUseOrLicense licensedTerms = new TermsOfUseOrLicense();
+        licensedTerms.setLicense(new License("File license", null,
+                URI.create("https://example.org/license"), null, false, 1L));
+        licensedFileMetadata.setTermsOfUseOrLicense(licensedTerms);
+
+        JsonObject licensedJson = JsonPrinter.json(licensedFileMetadata).build();
+
+        assertEquals("File license", licensedJson.getJsonObject("license").getString("name"));
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
+    public void fileMetadataJson_should_fall_back_to_dataset_terms_when_feature_is_enabled() {
+        FileMetadata fileMetadata = createFileMetadataForTermsTest();
+        TermsOfUseOrLicense terms = new TermsOfUseOrLicense();
+        terms.setTermsOfUse("Dataset default terms");
+        fileMetadata.getDatasetVersion().setDefaultTermsOfUseOrLicense(terms);
+
+        JsonObject json = JsonPrinter.json(fileMetadata).build();
+
+        assertEquals("Dataset default terms", json.getString("termsOfUse"));
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE, value = false)
+    public void fileMetadataJson_should_not_fall_back_to_dataset_terms_when_feature_is_disabled() {
+        FileMetadata fileMetadata = createFileMetadataForTermsTest();
+        TermsOfUseOrLicense terms = new TermsOfUseOrLicense();
+        terms.setTermsOfUse("Dataset default terms");
+        fileMetadata.getDatasetVersion().setDefaultTermsOfUseOrLicense(terms);
+
+        JsonObject json = JsonPrinter.json(fileMetadata).build();
+
+        assertFalse(json.containsKey("termsOfUse"));
+    }
+
+    private FileMetadata createFileMetadataForTermsTest() {
+        FileMetadata fileMetadata = new FileMetadata();
+        fileMetadata.setLabel("file.txt");
+        fileMetadata.setDescription("File description");
+        fileMetadata.setVersion(1L);
+        fileMetadata.setCategories(new ArrayList<>());
+
+        DatasetVersion datasetVersion = new DatasetVersion();
+        datasetVersion.setId(1L);
+        fileMetadata.setDatasetVersion(datasetVersion);
+
+        DataFile dataFile = new DataFile();
+        dataFile.setProtocol("doi");
+        dataFile.setIdentifier("ABC123");
+        dataFile.setAuthority("10.5072/FK2");
+        DataTable dataTable = new DataTable();
+        dataTable.setOriginalFileFormat("UNKNOWN");
+        dataFile.setDataTable(dataTable);
+        dataFile.getFileMetadatas().add(fileMetadata);
+        fileMetadata.setDataFile(dataFile);
+        return fileMetadata;
     }
 
     @Test

@@ -4131,9 +4131,9 @@ dataverse.feature.file-specific-terms-of-use-or-license
 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
 Enables termsOfUseOrLicense to be set on individual files.
-The termsOfUseOrLicense on the dataset will be used for files that do not have their own termsOfUseOrLicense set.
+The defaultTermsOfUseOrLicense on the dataset will be used for files that do not have their own termsOfUseOrLicense set.
 
-Adds also ``Deprecation`` and successor ``Link`` response headers to the legacy dataset license and template license-terms API paths. The old paths continue to work when this flag is disabled; only the deprecation headers are omitted.
+Adds also ``Deprecation`` and successor ``Link`` response headers to the legacy dataset/template license requests. These links will refer to the new name ``defaultTermsOfUseOrLicense`` Both paths continue to work when this flag is disabled; only the deprecation headers are omitted.
 
 Defaults to ``false``.
 

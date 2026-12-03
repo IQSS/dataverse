@@ -27,6 +27,7 @@ import edu.harvard.iq.dataverse.globus.FileDetailsHolder;
 import edu.harvard.iq.dataverse.harvest.client.HarvestingClient;
 import edu.harvard.iq.dataverse.license.License;
 import edu.harvard.iq.dataverse.privateurl.PrivateUrl;
+import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.DatasetFieldWalker;
@@ -739,7 +740,33 @@ public class JsonPrinter {
         if (includeFiles) {
             bld.add("files", jsonFileMetadatas(dsv.getFileMetadatas(), forExportDataProvider));
         }
+        if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+            JsonArrayBuilder additionalLicenses = jsonAdditionalLicenses(dsv.getAdditionalTermsOfUseAndLicenses());
+            if (additionalLicenses != null) {
+                bld.add("additionalLicenses", additionalLicenses);
+            }
+        }
         return bld;
+    }
+
+    public static JsonArrayBuilder jsonAdditionalLicenses(List<TermsOfUseOrLicense> additionalTerms) {
+        if (additionalTerms == null || additionalTerms.isEmpty()) {
+            return null;
+        }
+        JsonArrayBuilder licenses = JsonUtil.createArrayBuilder();
+        additionalTerms.forEach(terms -> licenses.add(jsonAdditionalLicense(terms)));
+        return licenses;
+    }
+
+    private static JsonObjectBuilder jsonAdditionalLicense(TermsOfUseOrLicense terms) {
+        if (terms.getLicense() == null) {
+            return jsonObjectBuilder().add("name", "Custom Dataset Terms");
+        }
+        License license = terms.getLicense();
+        return jsonObjectBuilder().add("license", jsonObjectBuilder()
+                .add("name", license.getName())
+                .add("uri", license.getUri() == null ? null : license.getUri().toString())
+                .add("iconUri", license.getIconUrl() == null ? null : license.getIconUrl().toString()));
     }
 
     public static JsonObjectBuilder jsonDataFileList(List<DataFile> dataFiles){
@@ -1041,6 +1068,32 @@ public class JsonPrinter {
                 .add("datasetVersionId", fmd.getDatasetVersion().getId())
                 .add("categories", getFileCategories(fmd))
                 .add("dataFile", JsonPrinter.json(fmd.getDataFile(), fmd, forExportDataProvider, returnOwners));
+
+        TermsOfUseOrLicense terms = fmd.getTermsOfUseOrLicense();
+
+        if (terms == null && FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+            // file-level licenses could be present in the database if the feature is disabled at reboot, after it has been enabled before.
+            // The default is only exported if the file-level license is not set, and the feature is enabled.
+            terms = fmd.getDatasetVersion().getDefaultTermsOfUseOrLicense();
+        }
+        if (terms != null) {
+            if (terms.getLicense() == null) {
+                builder.add("termsOfUse", terms.getTermsOfUse())
+                        .add("confidentialityDeclaration", terms.getConfidentialityDeclaration())
+                        .add("specialPermissions", terms.getSpecialPermissions())
+                        .add("restrictions", terms.getRestrictions())
+                        .add("citationRequirements", terms.getCitationRequirements())
+                        .add("depositorRequirements", terms.getDepositorRequirements())
+                        .add("conditions", terms.getConditions())
+                        .add("disclaimer", terms.getDisclaimer());
+            } else {
+                License license = terms.getLicense();
+                builder.add("license", jsonObjectBuilder()
+                        .add("name", license.getName())
+                        .add("uri", license.getUri() == null ? null : license.getUri().toString())
+                        .add("iconUri", license.getIconUrl() == null ? null : license.getIconUrl().toString()));
+            }
+        }
 
         if (printDatasetVersion) {
             builder.add("datasetVersion", json(fmd.getDatasetVersion(), false));

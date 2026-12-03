@@ -4,8 +4,10 @@ import edu.harvard.iq.dataverse.DatasetFieldType.FieldType;
 import edu.harvard.iq.dataverse.branding.BrandingUtil;
 import edu.harvard.iq.dataverse.dataset.DatasetUtil;
 import edu.harvard.iq.dataverse.license.License;
+import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.settings.JvmSettings;
 import edu.harvard.iq.dataverse.util.*;
+import edu.harvard.iq.dataverse.util.json.JsonPrinter;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import edu.harvard.iq.dataverse.util.json.NullSafeJsonBuilder;
 import edu.harvard.iq.dataverse.workflows.WorkflowComment;
@@ -2157,6 +2159,12 @@ public class DatasetVersion implements Serializable {
             }
             job.add("distribution", fileArray);
         }
+        // No dependency on the feature flag here.
+        // file-level licenses could be present in the database if the feature is disabled at reboot, after it has been enabled before.
+        JsonArrayBuilder additionalLicenses = JsonPrinter.jsonAdditionalLicenses(getAdditionalTermsOfUseAndLicenses());
+        if (additionalLicenses != null) {
+            job.add("additionalLicenses", additionalLicenses);
+        }
         jsonLd = job.build().toString();
 
         //Most fields above should be stripped/sanitized but, since this is output in the dataset page as header metadata, do a final sanitize step to make sure
@@ -2240,5 +2248,65 @@ public class DatasetVersion implements Serializable {
     public void setHasFiles(Boolean hasFiles) {
         this.hasFiles =  hasFiles;
     }
-}
 
+    public List<TermsOfUseOrLicense> getAdditionalTermsOfUseAndLicenses() {
+        Map<List<String>, TermsOfUseOrLicense> unique = new LinkedHashMap<>();
+        TermsOfUseOrLicense datasetTerms = getDefaultTermsOfUseOrLicense();
+
+        if (fileMetadatas == null) {
+            return new ArrayList<>();
+        }
+        for (FileMetadata fileMetadata : fileMetadatas) {
+            TermsOfUseOrLicense terms = fileMetadata.getTermsOfUseOrLicense();
+            if (terms == null) {
+                continue;
+            }
+            if (terms.getLicense() != null) {
+                if (datasetTerms != null && sameLicense(terms.getLicense(), datasetTerms.getLicense())) {
+                    continue;
+                }
+            } else if (datasetTerms != null && sameCustomTerms(terms, datasetTerms)) {
+                continue;
+            }
+            if (terms.getLicense() == null && !hasCustomTerms(terms)) {
+                continue;
+            }
+            unique.putIfAbsent(termsKey(terms), terms);
+        }
+        return new ArrayList<>(unique.values());
+    }
+
+    private static boolean hasCustomTerms(TermsOfUseOrLicense terms) {
+        return terms.getTermsOfUse() != null && !terms.getTermsOfUse().isEmpty()
+                || terms.getConfidentialityDeclaration() != null
+                || terms.getSpecialPermissions() != null
+                || terms.getRestrictions() != null
+                || terms.getCitationRequirements() != null
+                || terms.getDepositorRequirements() != null
+                || terms.getConditions() != null
+                || terms.getDisclaimer() != null;
+    }
+
+    private static boolean sameLicense(License first, License second) {
+        return second != null && Objects.equals(first.getUri(), second.getUri());
+    }
+
+    private static boolean sameCustomTerms(TermsOfUseOrLicense first, TermsOfUseOrLicense second) {
+        return Objects.equals(first.getTermsOfUse(), second.getTermsOfUse())
+                && Objects.equals(first.getConfidentialityDeclaration(), second.getConfidentialityDeclaration())
+                && Objects.equals(first.getSpecialPermissions(), second.getSpecialPermissions())
+                && Objects.equals(first.getRestrictions(), second.getRestrictions())
+                && Objects.equals(first.getCitationRequirements(), second.getCitationRequirements())
+                && Objects.equals(first.getDepositorRequirements(), second.getDepositorRequirements())
+                && Objects.equals(first.getConditions(), second.getConditions())
+                && Objects.equals(first.getDisclaimer(), second.getDisclaimer());
+    }
+
+    private static List<String> termsKey(TermsOfUseOrLicense terms) {
+        License license = terms.getLicense();
+        return Arrays.asList(terms.getTermsOfUse(), terms.getConfidentialityDeclaration(),
+                terms.getSpecialPermissions(), terms.getRestrictions(), terms.getCitationRequirements(),
+                terms.getDepositorRequirements(), terms.getConditions(), terms.getDisclaimer(),
+                license == null || license.getUri() == null ? null : license.getUri().toString());
+    }
+}

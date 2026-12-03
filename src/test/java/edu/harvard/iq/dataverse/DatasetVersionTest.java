@@ -3,10 +3,13 @@ package edu.harvard.iq.dataverse;
 import edu.harvard.iq.dataverse.branding.BrandingUtilTest;
 import edu.harvard.iq.dataverse.license.License;
 import edu.harvard.iq.dataverse.mocks.MocksFactory;
+import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.settings.JvmSettings;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
+import edu.harvard.iq.dataverse.util.testing.FeatureFlag;
 import edu.harvard.iq.dataverse.util.testing.JvmSetting;
+import edu.harvard.iq.dataverse.util.testing.LocalFeatureFlags;
 import edu.harvard.iq.dataverse.util.testing.LocalJvmSettings;
 import java.net.URI;
 import java.sql.Timestamp;
@@ -32,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
 @LocalJvmSettings
+@LocalFeatureFlags
 @JvmSetting(key = JvmSettings.SITE_URL, value = "http://localhost:8080")
 public class DatasetVersionTest {
     
@@ -219,6 +223,42 @@ public class DatasetVersionTest {
         JsonObject obj = JsonUtil.getJsonObject(jsonLd);
         assertEquals("http://schema.org", obj.getString("@context"));
         assertEquals("DRAFT", obj.getString("version"));
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE, value = false)
+    public void testGetJsonLdIncludesExistingFileSpecificTermsWhenFeatureIsDisabled() throws ParseException {
+        Dataset dataset = new Dataset();
+        dataset.setProtocol("doi");
+        dataset.setAuthority("10.5072/FK2");
+        dataset.setIdentifier("LK0D1H");
+
+        DatasetVersion datasetVersion = new DatasetVersion();
+        datasetVersion.setDataset(dataset);
+        datasetVersion.setVersionState(DatasetVersion.VersionState.RELEASED);
+        datasetVersion.setVersionNumber(1L);
+        datasetVersion.setTermsOfAccess(new TermsOfAccess());
+        datasetVersion.setReleaseTime(new SimpleDateFormat("yyyyMMdd").parse("19551105"));
+
+        TermsOfUseOrLicense fileTerms = new TermsOfUseOrLicense();
+        fileTerms.setTermsOfUse("Existing file-specific terms");
+        FileMetadata fileMetadata = new FileMetadata();
+        fileMetadata.setDatasetVersion(datasetVersion);
+        fileMetadata.setTermsOfUseOrLicense(fileTerms);
+        fileMetadata.setLabel("file.txt");
+        DataFile dataFile = new DataFile();
+        dataFile.setProtocol("doi");
+        dataFile.setAuthority("10.5072/FK2");
+        dataFile.setIdentifier("FILE123");
+        dataFile.setId(1L);
+        fileMetadata.setDataFile(dataFile);
+        dataFile.setFileMetadatas(Collections.singletonList(fileMetadata));
+        datasetVersion.setFileMetadatas(Collections.singletonList(fileMetadata));
+
+        JsonObject jsonLd = JsonUtil.getJsonObject(datasetVersion.getJsonLd());
+
+        assertEquals("Custom Dataset Terms", jsonLd.getJsonArray("additionalLicenses")
+                .getJsonObject(0).getString("name"));
     }
 
     @Test

@@ -854,6 +854,22 @@ public class JsonParser {
 
     }
 
+    public TermsOfUseOrLicense parseTermsOfUseOrLicense(JsonObject jsonObject) throws JsonParseException {
+        TermsOfUseOrLicense terms = new TermsOfUseOrLicense();
+        if (jsonObject.containsKey("license")) {
+            terms.setLicense(parseLicense(jsonObject.getJsonObject("license")));
+        }
+        terms.setTermsOfUse(jsonObject.getString("termsOfUse", null));
+        terms.setConfidentialityDeclaration(jsonObject.getString("confidentialityDeclaration", null));
+        terms.setSpecialPermissions(jsonObject.getString("specialPermissions", null));
+        terms.setRestrictions(jsonObject.getString("restrictions", null));
+        terms.setCitationRequirements(jsonObject.getString("citationRequirements", null));
+        terms.setDepositorRequirements(jsonObject.getString("depositorRequirements", null));
+        terms.setConditions(jsonObject.getString("conditions", null));
+        terms.setDisclaimer(jsonObject.getString("disclaimer", null));
+        return terms;
+    }
+
     public List<FileMetadata> parseFiles(JsonArray metadatasJson, DatasetVersion dsv) throws JsonParseException {
         List<FileMetadata> fileMetadatas = new LinkedList<>();
         if (metadatasJson != null) {
@@ -867,6 +883,13 @@ public class JsonParser {
                 fileMetadata.setDirectoryLabel(directoryLabel);
                 fileMetadata.setDescription(description);
                 fileMetadata.setDatasetVersion(dsv);
+
+                if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+                    TermsOfUseOrLicense terms = parseTermsOfUseOrLicense(filemetadataJson);
+                    if (terms.getLicense() != null || terms.getTermsOfUse() != null) {
+                        fileMetadata.setTermsOfUseOrLicense(terms);
+                    }
+                }
 
                 if ( filemetadataJson.containsKey("dataFile") ) {
                     DataFile dataFile = parseDataFile(filemetadataJson.getJsonObject("dataFile"));
