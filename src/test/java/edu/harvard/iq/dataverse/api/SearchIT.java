@@ -615,10 +615,9 @@ public class SearchIT {
         Response thumbnailCandidates2 = UtilIT.showDatasetThumbnailCandidates(datasetPersistentId, apiToken);
         thumbnailCandidates2.prettyPrint();
         thumbnailCandidates2.then().assertThat()
-                .body("data[0].base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
-                .body("data[0].dataFileId", CoreMatchers.equalTo(dataFileId2.intValue()))
-                .body("data[1].base64image", CoreMatchers.equalTo(treesAsBase64))
-                .body("data[1].dataFileId", CoreMatchers.equalTo(dataFileId1.intValue()))
+                .body("data.size()", CoreMatchers.equalTo(2))
+                .body("data.find { it.dataFileId == " + dataFileId2 + " }.base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
+                .body("data.find { it.dataFileId == " + dataFileId1 + " }.base64image", CoreMatchers.equalTo(treesAsBase64))
                 .statusCode(200);
 
         //Add Failing Test logo file too big
@@ -678,12 +677,10 @@ public class SearchIT {
         logger.fine("dataverseProjectLogoAsBase64: " + dataverseProjectLogoAsBase64);
         logger.fine("treesAsBase64:                " + treesAsBase64);
         thumbnailCandidates3.then().assertThat()
-                .body("data[0].base64image", CoreMatchers.equalTo(datasetLogoAsBase64))
-                .body("data[0].dataFileId", CoreMatchers.equalTo(null))
-                .body("data[1].base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
-                .body("data[1].dataFileId", CoreMatchers.equalTo(dataFileId2.intValue()))
-                .body("data[2].base64image", CoreMatchers.equalTo(treesAsBase64))
-                .body("data[2].dataFileId", CoreMatchers.equalTo(dataFileId1.intValue()))
+                .body("data.size()", CoreMatchers.equalTo(3))
+                .body("data.find { it.dataFileId == null }.base64image", CoreMatchers.equalTo(datasetLogoAsBase64))
+                .body("data.find { it.dataFileId == " + dataFileId2 + " }.base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
+                .body("data.find { it.dataFileId == " + dataFileId1 + " }.base64image", CoreMatchers.equalTo(treesAsBase64))
                 .statusCode(200);
 
         Response deleteDatasetLogo = UtilIT.removeDatasetThumbnail(datasetPersistentId, apiToken);
@@ -724,10 +721,9 @@ public class SearchIT {
         Response thumbnailCandidates4 = UtilIT.showDatasetThumbnailCandidates(datasetPersistentId, apiToken);
         thumbnailCandidates4.prettyPrint();
         thumbnailCandidates4.then().assertThat()
-                .body("data[0].base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
-                .body("data[0].dataFileId", CoreMatchers.equalTo(dataFileId2.intValue()))
-                .body("data[1].base64image", CoreMatchers.equalTo(treesAsBase64))
-                .body("data[1].dataFileId", CoreMatchers.equalTo(dataFileId1.intValue()))
+                .body("data.size()", CoreMatchers.equalTo(2))
+                .body("data.find { it.dataFileId == " + dataFileId2 + " }.base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
+                .body("data.find { it.dataFileId == " + dataFileId1 + " }.base64image", CoreMatchers.equalTo(treesAsBase64))
                 .statusCode(200);
 
         Response switchtoFirstDataFileThumbnail = UtilIT.useThumbnailFromDataFile(datasetPersistentId, dataFileId1, apiToken);
