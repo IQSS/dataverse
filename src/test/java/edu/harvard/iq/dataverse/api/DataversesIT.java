@@ -2170,9 +2170,11 @@ public class DataversesIT {
 
         String pathToTestFile = "src/test/resources/images/coffeeshop.png";
         createFeatureItemResponse = UtilIT.createDataverseFeaturedItem(dataverseAlias, apiToken, "test", 1, pathToTestFile);
+        String createdImageFileName = getFeaturedItemImageFileName(
+                JsonPath.from(createFeatureItemResponse.body().asString()).getLong("data.id"));
         createFeatureItemResponse.then().assertThat()
                 .body("data.content", equalTo("test"))
-                .body("data.imageFileName", equalTo("coffeeshop.png"))
+                .body("data.imageFileName", equalTo(createdImageFileName))
                 .body("data.displayOrder", equalTo(1))
                 .statusCode(OK.getStatusCode());
 
@@ -2236,6 +2238,8 @@ public class DataversesIT {
 
         Response listDataverseFeaturedItemsResponse = UtilIT.listDataverseFeaturedItems(dataverseAlias, apiToken);
         listDataverseFeaturedItemsResponse.prettyPrint();
+        String imageFileName = getFeaturedItemImageFileName(
+                JsonPath.from(listDataverseFeaturedItemsResponse.body().asString()).getLong("data[2].id"));
         listDataverseFeaturedItemsResponse.then().assertThat()
                 .body("data.size()", equalTo(3))
                 .body("data[0].content", equalTo("Content 3"))
@@ -2249,7 +2253,7 @@ public class DataversesIT {
                 .body("data[1].displayOrder", equalTo(1))
                 .body("data[1].type", equalTo("custom"))
                 .body("data[2].content", equalTo("Content 1"))
-                .body("data[2].imageFileName", equalTo("coffeeshop.png"))
+                .body("data[2].imageFileName", equalTo(imageFileName))
                 .body("data[2].imageFileUrl", containsString("/api/access/dataverseFeaturedItemImage/"))
                 .body("data[2].displayOrder", equalTo(2))
                 .body("data[2].type", equalTo("custom"))
@@ -2299,10 +2303,13 @@ public class DataversesIT {
 
         Response updateDataverseFeaturedItemsResponse = UtilIT.updateDataverseFeaturedItems(dataverseAlias, ids, contents, orders, keepFiles, pathsToFiles, apiToken);
         updateDataverseFeaturedItemsResponse.prettyPrint();
+        Long firstItemId = JsonPath.from(updateDataverseFeaturedItemsResponse.body().asString()).getLong("data[0].id");
+        Long secondItemId = JsonPath.from(updateDataverseFeaturedItemsResponse.body().asString()).getLong("data[1].id");
+        Long thirdItemId = JsonPath.from(updateDataverseFeaturedItemsResponse.body().asString()).getLong("data[2].id");
         updateDataverseFeaturedItemsResponse.then().assertThat()
                 .body("data.size()", equalTo(3))
                 .body("data[0].content", equalTo("Content 1"))
-                .body("data[0].imageFileName", equalTo("coffeeshop.png"))
+                .body("data[0].imageFileName", equalTo(getFeaturedItemImageFileName(firstItemId)))
                 .body("data[0].imageFileUrl", containsString("/api/access/dataverseFeaturedItemImage/"))
                 .body("data[0].displayOrder", equalTo(0))
                 .body("data[0].type", equalTo("custom"))
@@ -2317,10 +2324,6 @@ public class DataversesIT {
                 .body("data[2].displayOrder", equalTo(2))
                 .body("data[2].type", equalTo("custom"))
                 .statusCode(OK.getStatusCode());
-
-        Long firstItemId = JsonPath.from(updateDataverseFeaturedItemsResponse.body().asString()).getLong("data[0].id");
-        Long secondItemId = JsonPath.from(updateDataverseFeaturedItemsResponse.body().asString()).getLong("data[1].id");
-        Long thirdItemId = JsonPath.from(updateDataverseFeaturedItemsResponse.body().asString()).getLong("data[2].id");
 
         // Update first item (content, order, and keeping image), delete the rest and create new items
 
@@ -2342,7 +2345,7 @@ public class DataversesIT {
                 .body("data[0].displayOrder", equalTo(0))
                 .body("data[0].type", equalTo("custom"))
                 .body("data[1].content", equalTo("Content 1 updated"))
-                .body("data[1].imageFileName", equalTo("coffeeshop.png"))
+                .body("data[1].imageFileName", equalTo(getFeaturedItemImageFileName(firstItemId)))
                 .body("data[1].imageFileUrl", containsString("/api/access/dataverseFeaturedItemImage/"))
                 .body("data[1].displayOrder", equalTo(1))
                 .body("data[1].type", equalTo("custom"))
@@ -2374,7 +2377,7 @@ public class DataversesIT {
         updateDataverseFeaturedItemsResponse.then().assertThat()
                 .body("data.size()", equalTo(3))
                 .body("data[0].content", equalTo("Content 2"))
-                .body("data[0].imageFileName", equalTo("coffeeshop.png"))
+                .body("data[0].imageFileName", equalTo(getFeaturedItemImageFileName(secondItemIdAfterUpdate)))
                 .body("data[0].imageFileUrl", containsString("/api/access/dataverseFeaturedItemImage/"))
                 .body("data[0].displayOrder", equalTo(0))
                 .body("data[0].type", equalTo("custom"))
@@ -3456,6 +3459,10 @@ public class DataversesIT {
         Response deleteSecondUserResponse = UtilIT.deleteUser(secondUsername);
         deleteSecondUserResponse.prettyPrint();
         assertEquals(200, deleteSecondUserResponse.getStatusCode());
+    }
+
+    private String getFeaturedItemImageFileName(Long featuredItemId) {
+        return "featured-item-" + featuredItemId + ".png";
     }
 
 }

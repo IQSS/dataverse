@@ -1691,9 +1691,9 @@ The data sent to the endpoint represents the desired final state of the featured
 
 The parameters ``id``, ``content``, ``displayOrder``, and ``fileName`` must be specified as many times as the number of items we want to add or update. The order in which these parameters are repeated must match to ensure they correspond to the same featured item.
 
-The ``file`` parameter must be specified for each image we want to attach to featured items. Note that images can be shared between featured items, so ``fileName`` can have the same value in different featured items.
+The ``fileName`` values match featured items to uploaded ``file`` parts in this request; they are not paths or references to images already stored for another featured item. An uploaded image is rewritten as PNG and stored under a controlled, item-specific filename (``featured-item-<id>.png``). To use the same picture for multiple items, include its image content for each item; each item gets its own stored copy.
 
-The ``id`` parameter must be ``0`` for new items or set to the item's identifier for updates. The ``fileName`` parameter should be empty to exclude an image or match the name of a file sent in a ``file`` parameter to set a new image. ``keepFile`` must always be set to ``false``, unless it's an update to a featured item where we want to preserve the existing image, if one exists.
+The ``id`` parameter must be ``0`` for new items or set to the item's identifier for updates. The ``fileName`` parameter should be empty when no new image is uploaded for that item, or match the filename of a ``file`` part to set a new image. ``keepFile`` must always be set to ``false``, unless it's an update to a featured item where we want to preserve the existing image, if one exists.
 
 The ``type`` and ``dvObjectIdentifier`` parameters are optional. These allow you to link the featured item to a Dataverse, Dataset, or Datafile.
 The ``dvObjectIdentifier`` can be passed as the alias, id, or the persistent identifier and the ``type`` must be passed as either "dataverse", "dataset", or "datafile", depending on the type of object.
@@ -9322,7 +9322,7 @@ The fully expanded example above (without environment variables) looks like this
 - ``selected_page``: The page number of results to return (used for pagination).
 - ``per_page``: Number of results returned per page.
 - ``order``: The order in which to sort. Can either be "asc" or "desc".
-- ``fq``: A filter query (Solr syntax) to narrow the list returned. Multiple "fq" parameters can be used.
+- ``fq``: A filter query (Solr syntax) to narrow the list returned. Multiple "fq" parameters can be used. Solr local-parameter syntax beginning with ``{!`` is not supported and is rejected; ordinary fielded filters and ranges remain available.
 
 MyData Collection List
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -9339,4 +9339,3 @@ A curl example listing collections:
 
   curl -H "X-Dataverse-key:$API_TOKEN" "$SERVER_URL/api/mydata/retrieve/collectionList"
   curl -H "X-Dataverse-key:$API_TOKEN" "$SERVER_URL/api/mydata/retrieve/collectionList?userIdentifier=anotherUser"
-

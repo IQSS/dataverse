@@ -16,6 +16,7 @@ import edu.harvard.iq.dataverse.authorization.groups.impl.ipaddress.ip.IpAddress
 import edu.harvard.iq.dataverse.authorization.groups.impl.maildomain.MailDomainGroup;
 import edu.harvard.iq.dataverse.authorization.groups.impl.maildomain.MailDomainGroupTest;
 import edu.harvard.iq.dataverse.authorization.users.GuestUser;
+import edu.harvard.iq.dataverse.branding.BrandingUtil;
 import edu.harvard.iq.dataverse.dataset.DatasetType;
 import edu.harvard.iq.dataverse.dataset.DatasetTypeServiceBean;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
@@ -46,6 +47,7 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.mockito.MockedStatic;
 
 /**
  *
@@ -130,6 +132,12 @@ public class JsonParserTest {
     
     @BeforeAll
     public static void setUpClass() {
+        SettingsServiceBean settingsServiceMock = Mockito.mock(SettingsServiceBean.class);
+        // Return default false/empty or expected values for settings keys
+        Mockito.lenient().when(settingsServiceMock.getValueForKey(Mockito.any())).thenReturn(null);
+
+        // Inject the mock into BrandingUtil's static reference if it uses a setter or field
+        BrandingUtil.injectServices(null, settingsServiceMock);
     }
     
     @AfterAll
@@ -1102,15 +1110,19 @@ public class JsonParserTest {
         dsv1.setReleaseTime(Date.from(Instant.now()));
         dsv1.setVersionState(DatasetVersion.VersionState.RELEASED);
         dsv1.setTermsOfUseAndAccess(termsOfUseAndAccess);
+        Dataverse actual = new Dataverse();
+        ds.setOwner(actual);
 
-        // Test output of JsonPrinter can be used as input to JsonParser
-        JsonObject json = JsonPrinter.json(dsv1, false).build();
-        jsonParser.parseDatasetVersion(json, dsv2);
+        try (MockedStatic<BrandingUtil> mockedBranding = Mockito.mockStatic(BrandingUtil.class)) {
+            mockedBranding.when(BrandingUtil::getInstallationBrandName).thenReturn("Root");
+            // Test output of JsonPrinter can be used as input to JsonParser
+            JsonObject json = JsonPrinter.json(dsv1, false).build();
+            jsonParser.parseDatasetVersion(json, dsv2);
 
         assertEquals(dsv1.getId(), dsv2.getId());
         assertEquals(dsv1.getVersionNumber(), dsv2.getVersionNumber());
         assertEquals(dsv1.getMinorVersionNumber(), dsv2.getMinorVersionNumber());
-        assertEquals(dsv1.getReleaseTime().toString(), dsv2.getReleaseTime().toString());
+            assertEquals(dsv1.getReleaseTime().toString(), dsv2.getReleaseTime().toString());
 
         JsonObjectBuilder stringValuesBuilder = JsonUtil.createObjectBuilder();
         json.forEach((key, value) -> {
@@ -1137,7 +1149,17 @@ public class JsonParserTest {
         jsonParser.parseDatasetVersion(legacyMinorVersionBuilder.build(), legacyMinorVersionDsv);
         assertEquals(dsv1.getId(), legacyMinorVersionDsv.getId());
         assertEquals(dsv1.getMinorVersionNumber(), legacyMinorVersionDsv.getMinorVersionNumber());
+        }
+
     }
+
+    @Test
+    public void testParseDataverseThemeRejectsUnsafeLogoFileNames() {
+        for (String invalidName : List.of("../outside.png", "..\\outside.png", "/outside.png", "C:\\outside.png", "logo.html",
+                "%2e%2e")) {
+            JsonObject themeJson = JsonUtil.createObjectBuilder().add("logo", invalidName).build();
+            assertThrows(JsonParseException.class, () -> sut.parseDataverseTheme(themeJson), invalidName);
+        }
 
     @Test
     public void testParseDatasetVersion_AllowFiles() throws JsonParseException {
@@ -1167,6 +1189,14 @@ public class JsonParserTest {
         assertEquals("test.txt", dsv2.getFileMetadatas().get(0).getLabel());
     }
 
+    @Test
+    public void testParseDataverseThemeAcceptsSafeLogoFileName() throws JsonParseException {
+        for (String safeName : List.of("logo-1.png", "logo..png", "logo%20name.png")) {
+            JsonObject themeJson = JsonUtil.createObjectBuilder().add("logo", safeName).build();
+            assertEquals(safeName, sut.parseDataverseTheme(themeJson).getLogo());
+        }
+    }
+}
     @Test
     public void testParseGuestbook_CustomQuestions_PreservesResponses() throws JsonParseException {
         JsonObjectBuilder qBuilder = JsonUtil.createObjectBuilder();
