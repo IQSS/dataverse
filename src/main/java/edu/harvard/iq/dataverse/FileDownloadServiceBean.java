@@ -742,6 +742,11 @@ public class FileDownloadServiceBean implements java.io.Serializable {
     }
     
     public void addFileToCustomZipJob(String key, DataFile dataFile, Timestamp timestamp, boolean orig) {
+        addFileToCustomZipJob(key, dataFile, timestamp, orig, dataFile.getFileMetadata());
+    }
+
+    public void addFileToCustomZipJob(String key, DataFile dataFile, Timestamp timestamp, boolean orig,
+            FileMetadata fileMetadata) {
         String location = null; 
         String fileName = null; 
         
@@ -756,16 +761,16 @@ public class FileDownloadServiceBean implements java.io.Serializable {
             logger.info("Failed to open StorageIO for datafile " + dataFile.getId());
         }
         
-        if (dataFile.getFileMetadata() != null) {
+        if (fileMetadata != null) {
             if (orig && dataFile.isTabularData()) {
-                fileName = dataFile.getOriginalFileName();
+                fileName = dataFile.getOriginalFileName(fileMetadata);
             } else {
-                fileName = dataFile.getFileMetadata().getLabel();
+                fileName = fileMetadata.getLabel();
             }
         }
         
-        if (StringUtil.nonEmpty(dataFile.getFileMetadata().getDirectoryLabel())) {
-            fileName = dataFile.getFileMetadata().getDirectoryLabel() + "/" + fileName;
+        if (fileMetadata != null && StringUtil.nonEmpty(fileMetadata.getDirectoryLabel())) {
+            fileName = fileMetadata.getDirectoryLabel() + "/" + fileName;
         }
                 
         if (location != null && fileName != null) {

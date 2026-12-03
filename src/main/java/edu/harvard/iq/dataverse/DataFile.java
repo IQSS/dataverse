@@ -32,7 +32,6 @@ import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
-import jakarta.json.Json;
 import jakarta.json.JsonArrayBuilder;
 import jakarta.persistence.*;
 import org.eclipse.persistence.annotations.BatchFetch;
@@ -561,22 +560,29 @@ public class DataFile extends DvObject implements Comparable {
         Long size = (getOriginalFileSize()==null) ? filesize : getOriginalFileSize();
         return getFriendlySize(size);
     }
-    
+
+    // Should only be used when working with draft versions (since it will get the draft name)
     public String getOriginalFileName() {
+        return getOriginalFileName(getFileMetadata());
+    }
+
+    // Version-aware name
+    public String getOriginalFileName(FileMetadata fileMetadata) {
         if (isTabularData()) {
             DataTable dataTable = getDataTable();
             if (dataTable != null) {
                 return dataTable.getOriginalFileName() != null ? dataTable.getOriginalFileName()
-                        : getDerivedOriginalFileName();
+                        : getDerivedOriginalFileName(fileMetadata);
             }
         }
         return null;
     }
 
-    
-    public String getDerivedOriginalFileName() {
-        FileMetadata fm = getFileMetadata();
-        String filename = fm.getLabel();
+    public String getDerivedOriginalFileName(FileMetadata fileMetadata) {
+        if (fileMetadata == null || fileMetadata.getLabel() == null) {
+            return null;
+        }
+        String filename = fileMetadata.getLabel();
         String originalExtension = FileUtil.generateOriginalExtension(getOriginalFileFormat());
         String extensionToRemove = StringUtil.substringIncludingLast(filename, ".");
         if (StringUtil.nonEmpty(extensionToRemove)) {

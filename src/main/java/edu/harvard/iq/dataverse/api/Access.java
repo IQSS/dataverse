@@ -163,8 +163,7 @@ public class Access extends AbstractApiBean {
         // This will throw a ForbiddenException if access isn't authorized:
         checkAuthorization(req.getUser(), df);
 
-        // Default to latest file metadata.
-        FileMetadata fileMetadata = df.getFileMetadata();
+        FileMetadata fileMetadata;
         if (version != null) {
             try {
                 DatasetVersion datasetVersion = getDatasetVersionFromVersion(crc, df.getOwner().getId().toString(), version);
@@ -175,9 +174,12 @@ public class Access extends AbstractApiBean {
                 if (fileMetadata == null) {
                     return badRequest("File not found in dataset version: " + version);
                 }
+                fileMetadata = getFileMetadataToExport(df, fileMetadata.getId(), req);
             } catch (WrappedResponse wr) {
                 return wr.getResponse();
             }
+        } else {
+            fileMetadata = getFileMetadataToExport(df, null, req);
         }
         String dataCitationFormatted = (new DataCitation(fileMetadata)).toString(format, true, false);
 
@@ -229,6 +231,7 @@ public class Access extends AbstractApiBean {
         BundleDownloadInstance downloadInstance = new BundleDownloadInstance(dInfo);
 
         FileMetadata fileMetadata = getFileMetadataToExport(df, fileMetadataId, req);
+        dInfo.setFileMetadata(fileMetadata);
         
         downloadInstance.setFileCitationEndNote(new DataCitation(fileMetadata).toEndNoteString());
         downloadInstance.setFileCitationRIS(new DataCitation(fileMetadata).toRISString());
@@ -386,6 +389,7 @@ public class Access extends AbstractApiBean {
         }
 
         DownloadInfo dInfo = new DownloadInfo(df);
+        dInfo.setFileMetadata(getFileMetadataToExport(df, null, req));
 
         logger.fine("checking if thumbnails are supported on this file.");
         if (FileUtil.isThumbnailSupported(df)) {
@@ -942,6 +946,7 @@ public class Access extends AbstractApiBean {
         if (!publiclyAvailable) {
             checkAuthorization(req.getUser(), df);
         }
+        dInfo.setFileMetadata(getFileMetadataToExport(df, null, req));
         
         return downloadInstance;
     }
@@ -1320,6 +1325,14 @@ public class Access extends AbstractApiBean {
         } catch (FileDownloadServiceBean.MultipleDatasetsException e) {
             return error(BAD_REQUEST, BundleUtil.getStringFromBundle("access.api.download.failure.multipleDatasets"));
         }
+        Map<Long, FileMetadata> visibleFileMetadata = new HashMap<>();
+        for (DataFile dataFile : selectedDataFiles) {
+            try {
+                visibleFileMetadata.put(dataFile.getId(), getFileMetadataToExport(dataFile, null, req));
+            } catch (ForbiddenException e) {
+                visibleFileMetadata.put(dataFile.getId(), null);
+            }
+        }
         if(!selectedDataFiles.isEmpty()) {
 
             for (DataFile df : selectedDataFiles) {
@@ -1346,7 +1359,8 @@ public class Access extends AbstractApiBean {
             if (useCustomZipService) {
                 URI redirect_uri = null;
                 try {
-                    redirect_uri = handleCustomZipDownload(user, customZipServiceUrl, authorizedDatafiles, uriInfo, headers, donotwriteGBResponse, getOrig);
+                    redirect_uri = handleCustomZipDownload(user, customZipServiceUrl, authorizedDatafiles, uriInfo,
+                            headers, donotwriteGBResponse, getOrig, visibleFileMetadata);
                 } catch (WebApplicationException wae) {
                     throw wae;
                 }
@@ -1424,9 +1438,11 @@ public class Access extends AbstractApiBean {
                                 size = file.getFilesize();
                             }
                             if (sizeTotal + size < zipDownloadSizeLimit) {
-                                sizeTotal += zipper.addFileToZipStream(file, getOriginal);
+                                sizeTotal += zipper.addFileToZipStream(file, getOriginal,
+                                        visibleFileMetadata.get(file.getId()));
                             } else {
-                                String fileName = file.getFileMetadata().getLabel();
+                                FileMetadata fileMetadata = visibleFileMetadata.get(file.getId());
+                                String fileName = fileMetadata == null ? "File" : fileMetadata.getLabel();
                                 String mimeType = file.getContentType();
 
                                 zipper.addToManifest(fileName + " (" + mimeType + ") " + " skipped because the total size of the download bundle exceeded the limit of " + zipDownloadSizeLimit + " bytes.\r\n");
@@ -1434,7 +1450,9 @@ public class Access extends AbstractApiBean {
                         } else {
                             boolean embargoed = FileUtil.isActivelyEmbargoed(file);
                             boolean retentionExpired = FileUtil.isRetentionExpired(file);
-                            String manifestEntry = file.getFileMetadata().getLabel() + " IS " + (
+                            FileMetadata fileMetadata = visibleFileMetadata.get(file.getId());
+                            String fileName = fileMetadata == null ? "File" : fileMetadata.getLabel();
+                            String manifestEntry = fileName + " IS " + (
                                     embargoed ? "EMBARGOED" :
                                             retentionExpired ? "RETENTIONEXPIRED" :
                                             file.isRestricted() ? "RESTRICTED" :
@@ -2503,7 +2521,9 @@ public class Access extends AbstractApiBean {
         return false; 
     }
 
-    private URI handleCustomZipDownload(User user, String customZipServiceUrl, List<DataFile> authorizedDatafiles, UriInfo uriInfo, HttpHeaders headers, boolean donotwriteGBResponse, boolean orig) throws WebApplicationException {
+    private URI handleCustomZipDownload(User user, String customZipServiceUrl, List<DataFile> authorizedDatafiles,
+            UriInfo uriInfo, HttpHeaders headers, boolean donotwriteGBResponse, boolean orig,
+            Map<Long, FileMetadata> visibleFileMetadata) throws WebApplicationException {
 
         String zipServiceKey = null;
         Timestamp timestamp = null;
@@ -2527,7 +2547,8 @@ public class Access extends AbstractApiBean {
                 timestamp = new Timestamp(new Date().getTime());
             }
 
-            fileDownloadService.addFileToCustomZipJob(zipServiceKey, file, timestamp, orig);
+            fileDownloadService.addFileToCustomZipJob(zipServiceKey, file, timestamp, orig,
+                    visibleFileMetadata.get(file.getId()));
         }
 
         URI redirectUri = null;

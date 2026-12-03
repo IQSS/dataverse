@@ -32,6 +32,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -44,6 +45,8 @@ import java.time.Year;
 import java.util.*;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import static edu.harvard.iq.dataverse.api.ApiConstants.*;
 import static edu.harvard.iq.dataverse.settings.SettingsServiceBean.Key;
@@ -4340,6 +4343,27 @@ public class FilesIT {
         // An API token with access is passed and no version is specified, so :latest (the draft) is shown
         UtilIT.getFileCitationFormat(fileId, "EndNote", apiToken).then()
                 .statusCode(OK.getStatusCode()).body(containsString("<custom1>renamed.png</custom1>"));
+        UtilIT.getFileCitationFormat(fileId, "EndNote", null).then()
+                .statusCode(OK.getStatusCode()).body(containsString("<custom1>coffeeshop.png</custom1>"));
+
+        Response anonymousDownload = get("/api/access/datafile/" + fileId);
+        anonymousDownload.then().statusCode(OK.getStatusCode())
+                .header("Content-disposition", containsString("coffeeshop.png"));
+
+        Response anonymousZip = get("/api/access/datafiles/" + fileId);
+        anonymousZip.then().statusCode(OK.getStatusCode());
+        Set<String> zipEntryNames = new HashSet<>();
+        try (ZipInputStream zipInputStream = new ZipInputStream(new ByteArrayInputStream(anonymousZip.asByteArray()))) {
+            ZipEntry zipEntry;
+            while ((zipEntry = zipInputStream.getNextEntry()) != null) {
+                zipEntryNames.add(zipEntry.getName());
+            }
+        } catch (IOException e) {
+            fail("Unable to read anonymous download ZIP", e);
+        }
+        assertTrue(zipEntryNames.contains("coffeeshop.png"));
+        assertFalse(zipEntryNames.contains("renamed.png"));
+
         UtilIT.getFileCitationFormat(fileId, "EndNote", apiToken, ":latest-published").then()
                 .statusCode(OK.getStatusCode()).body(containsString("<custom1>coffeeshop.png</custom1>"));
         UtilIT.getFileCitationFormat(fileId, "EndNote", null, ":draft").then()
