@@ -1006,8 +1006,14 @@ public class Datasets extends AbstractApiBean {
             @DefaultValue("false") @QueryParam("replace") boolean replaceTerms) {
 
         try {
-            Dataset ds = findDatasetOrDie(id);
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
+            Dataset ds = findDatasetUserCanSeeOrDie(id, req);
+
+            // Redundant check to avoid parsing jsonld when not allowed (the command also checks permission)
+            if (!permissionSvc.requestOn(req, ds).has(Permission.EditDataset)) {
+                return error(Status.FORBIDDEN, "This API call requires EditDataset permission.");
+            }
+
             //Get draft state as of now
 
             boolean updateDraft = ds.getLatestVersion().isDraft();

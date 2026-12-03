@@ -20,6 +20,7 @@ import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.SAXParseException;
 
+/** Test-only helpers for validating generated XML. */
 public class XmlValidator {
 
     private static final Logger logger = Logger.getLogger(XmlValidator.class.getCanonicalName());

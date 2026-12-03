@@ -10,10 +10,6 @@ This API changelog is experimental and we would love feedback on its usefulness.
 v6.13
 -----
 
-- The ``POST /api/admin/datasetfield/loadpropertyfiles`` endpoint, which returned ``400 Bad Request`` for invalid or unsafe paths in ZIP entries, will now also return 400 if there are any file or directory entries other than ``*.properties`` files.
-
-- The redundant /api/access/fileCardImage/{id} has been deleted - use /api/access/datafile/{fileId}?imageThumb=true instead
-
 - The introduction of the new ActAsSuperuser permission, and the change to allow endpoints that were previously restricted to superuser only to also allow users who have the ActAsSuperuser permission on the relevant collection, dataset, or data file, results in changes to error codes and messages on the affected endpoints.
 
   - The /api/dataverses/{identifier}/userPermissions, /api/datasets/{id}/userpermissions, and /api/access/datafile/{id}/userPermissions endpoints now include a "canActAsSuperuser": boolean key:value indicating whether the user has this permission on the relevant object.
@@ -90,10 +86,18 @@ v6.13
 
   - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint uses "IsSupplementTo" when user doesn't choose a relationType
 
+- The ``POST /api/admin/datasetfield/loadpropertyfiles`` endpoint, which returned ``400 Bad Request`` for invalid or unsafe paths in ZIP entries, will now also return 400 if there are any file or directory entries other than ``*.properties`` files.
+
+- The redundant /api/access/fileCardImage/{id} has been deleted - use /api/access/datafile/{fileId}?imageThumb=true instead
+
+- The Dataset Semantic Metadata API now accepts remote JSON-LD ``@context`` URLs only from Dataverse's supported, bundled context list. Other remote context URLs are rejected with a 400/Bad Request instead of fetched; inline context definitions remain supported. See :doc:`/developers/dataset-semantic-metadata-api` for the supported URLs.
+
 - ``PUT /api/datasets/{id}/versions/:draft``: Requests with nonempty ``files`` or ``fileMetadatas`` arrays now return ``Only superusers can add files.`` instead of ``You may not add files via this api.`` Empty arrays remain accepted.
+
 - Native and SWORD APIs now strictly validate system-managed fields (such as ``id``, ``releaseTime``, ``UNF``, and PID components) in ``Dataset``, ``DatasetVersion``, and ``Guestbook`` objects.
   Providing these fields with values that differ from the current state of the object will now result in a ``400 Bad Request`` error instead of being silently ignored or allowing unauthorized changes.
   See `#12899 <https://github.com/IQSS/dataverse/issues/12899>`_.
+
 - The Guestbook API has been fixed to ensure that existing custom questions and their associated responses are preserved when updating a guestbook by correctly reassociating existing questions by ID.
 
 v6.12

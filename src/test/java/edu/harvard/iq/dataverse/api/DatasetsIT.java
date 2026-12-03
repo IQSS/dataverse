@@ -3828,6 +3828,12 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
         createDatasetResponse.prettyPrint();
         Integer datasetId = UtilIT.getDatasetIdFromResponse(createDatasetResponse);
 
+        Response unauthorizedUser = UtilIT.createRandomUser();
+        String unauthorizedApiToken = UtilIT.getApiTokenFromResponse(unauthorizedUser);
+        Response unauthorizedMetadataUpdate = UtilIT.updateDatasetJsonLDMetadata(datasetId, unauthorizedApiToken,
+                "not valid JSON-LD", true);
+        unauthorizedMetadataUpdate.then().assertThat().statusCode(FORBIDDEN.getStatusCode());
+
         // Get the metadata with the semantic api
         Response response = UtilIT.getDatasetJsonLDMetadata(datasetId, apiToken);
         response.then().assertThat().statusCode(OK.getStatusCode());
