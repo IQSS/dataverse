@@ -2870,7 +2870,7 @@ Note that you don't need to edit the top-level fields such as ``versionNumber``,
     vi dataset-update-metadata.json
 
 .. note::
-   If you do include system-managed fields (like ``id``, ``releaseTime``, or ``UNF``) in your JSON, the API will validate them against the current state of the dataset version. If the provided values do not match the existing record, the API will return a ``400 Bad Request`` error. This allows you to safely send back a JSON object you previously downloaded, as long as the managed fields remain unchanged.
+   To round-trip a JSON object you previously downloaded, the ``files`` array must be emptied (``"files": []``) or removed. You may leave the other top-level fields in place as long as they remain unchanged. The API validates system-managed fields (like ``id``, ``releaseTime``, or ``UNF``) against the current state of the dataset version and returns a ``400 Bad Request`` error if their values do not match the existing record.
 
 Now that you've made edits to the metadata in your JSON file, you can send it to a Dataverse installation as described above.
 

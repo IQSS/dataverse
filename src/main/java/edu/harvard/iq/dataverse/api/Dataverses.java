@@ -418,7 +418,8 @@ public class Dataverses extends AbstractApiBean {
             logger.fine("Json is: " + jsonBody);
             User u = getRequestUser(crc);
             Dataverse owner = findDataverseOrDie(parentIdtf);
-            Dataset ds = parseDataset(jsonBody, owner, u.isSuperuser(), true);
+            boolean isSuperuserOnOwner = permissionService.isSuperuserOn(u,owner);
+            Dataset ds = parseDataset(jsonBody, owner, isSuperuserOnOwner, true);
             ManagedFieldsValidator.validateManagedFields(ds, new Dataset());
             ManagedFieldsValidator.validateManagedFields(ds.getVersions().get(0), new DatasetVersion());
             // Will make validation happen always except for the (rare) occasion of all three conditions are true
@@ -429,7 +430,7 @@ public class Dataverses extends AbstractApiBean {
                 return badRequest(BundleUtil.getStringFromBundle("dataverses.api.create.dataset.error.mustIncludeVersion"));
             }
             
-            if (!ds.getFiles().isEmpty() && !permissionSvc.isSuperuserOn(u, owner)){
+            if (!ds.getFiles().isEmpty() && !isSuperuserOnOwner){
                 return badRequest(BundleUtil.getStringFromBundle("dataverses.api.create.dataset.error.scopedSuperuserFiles"));
             }
 
