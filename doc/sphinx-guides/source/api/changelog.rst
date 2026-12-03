@@ -46,6 +46,8 @@ v6.13
       - The /api/harvest/clients/{nickName} (POST, PUT, DELETE) endpoints now respond with a 404/Not Found if the harvesting client does not exist, and 401/Unauthenticated if the client exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 401/Unauthenticated for non-superusers regardless of whether the client existed).
       - The /api/harvest/clients/{nickName}/startHarvestingJob endpoint now responds with a 404/Not Found if the harvesting client does not exist, and 403/Forbidden if the client exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the client existed).
 
+- The Dataset Semantic Metadata API now accepts remote JSON-LD ``@context`` URLs only from Dataverse's supported, bundled context list. Other remote context URLs are rejected with a 400/Bad Request instead of fetched; inline context definitions remain supported. See :doc:`/developers/dataset-semantic-metadata-api` for the supported URLs.
+
 v6.12
 -----
 
