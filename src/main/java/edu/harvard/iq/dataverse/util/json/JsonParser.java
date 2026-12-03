@@ -20,6 +20,7 @@ import edu.harvard.iq.dataverse.license.LicenseServiceBean;
 import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 import edu.harvard.iq.dataverse.util.BundleUtil;
+import edu.harvard.iq.dataverse.util.FileUtil;
 import edu.harvard.iq.dataverse.util.StringUtil;
 import edu.harvard.iq.dataverse.validation.EMailValidator;
 import edu.harvard.iq.dataverse.workflow.Workflow;
@@ -225,7 +226,7 @@ public class JsonParser {
         }
     }
 
-    public DataverseTheme parseDataverseTheme(JsonObject obj) {
+    public DataverseTheme parseDataverseTheme(JsonObject obj) throws JsonParseException {
 
         DataverseTheme theme = new DataverseTheme();
 
@@ -239,7 +240,7 @@ public class JsonParser {
             theme.setLinkUrl(obj.getString("linkUrl", null));
         }
         if (obj.containsKey("logo")) {
-            theme.setLogo(obj.getString("logo", null));
+            theme.setLogo(validateLogoFileName(obj.getString("logo", null)));
         }
         if (obj.containsKey("logoAlignment")) {
             String align = obj.getString("logoAlignment");
@@ -273,6 +274,18 @@ public class JsonParser {
         }
 
         return theme;
+    }
+
+    private String validateLogoFileName(String fileName) throws JsonParseException {
+        if (fileName == null || fileName.isBlank()) {
+            return fileName;
+        }
+        boolean hasExtension = fileName.lastIndexOf('.') > 0;
+        if (!FileUtil.isSafeFileName(fileName)
+                || (hasExtension && !FileUtil.hasAllowedImageFileExtension(fileName))) {
+            throw new JsonParseException("Invalid logo file name");
+        }
+        return fileName;
     }
 
     private static <T> T getMandatoryField(JsonObject jobj, String name, Function<String, T> getter) throws JsonParseException {

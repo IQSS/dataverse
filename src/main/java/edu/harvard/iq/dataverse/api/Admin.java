@@ -1768,7 +1768,8 @@ public class Admin extends AbstractApiBean {
             return error(Response.Status.NOT_FOUND, "Could not find dataset based on id supplied: " + idSupplied + ".");
         }
         JsonObjectBuilder data = JsonUtil.createObjectBuilder();
-        DatasetThumbnail datasetThumbnail = dataset.getDatasetThumbnail(ImageThumbConverter.DEFAULT_CARDIMAGE_SIZE);
+        // This is a privileged admin call - we want what's set even if its draft/deaccessioned/embargoed/retention expired so using canViewUnpublished = true
+        DatasetThumbnail datasetThumbnail = dataset.getDatasetThumbnail(ImageThumbConverter.DEFAULT_CARDIMAGE_SIZE, true);
         data.add("isUseGenericThumbnail", dataset.isUseGenericThumbnail());
         data.add("datasetLogoPresent", DatasetUtil.isDatasetLogoPresent(dataset, ImageThumbConverter.DEFAULT_CARDIMAGE_SIZE));
         if (datasetThumbnail != null) {

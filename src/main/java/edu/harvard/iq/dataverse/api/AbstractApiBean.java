@@ -390,6 +390,18 @@ public abstract class AbstractApiBean {
         return dataverse;
     }
 
+    protected DvObject findDvoUserCanSeeOrDie(String dvIdtf, String type, boolean testForReleased, DataverseRequest req) throws WrappedResponse {
+        DvObject dvObject = findDvoByIdAndTypeOrDie(dvIdtf, type, testForReleased);
+        ensureDvoUserCanSeeOrDie(dvObject, req);
+        return dvObject;
+    }
+
+    protected void ensureDvoUserCanSeeOrDie(DvObject dvObject, DataverseRequest req) throws WrappedResponse {
+        if (dvObject != null && dvObject.isLocallyFAIR() && !permissionSvc.hasLocallyFAIRAccess(req, dvObject)) {
+            throw new WrappedResponse(error(Response.Status.NOT_FOUND, "The associated dataverse object is not visible."));
+        }
+    }
+
     protected Template findTemplateOrDie(Long templateId) throws WrappedResponse {
 
         Template template = templateSvc.find(templateId);

@@ -56,6 +56,8 @@ import ucar.nc2.NetcdfFile;
 import ucar.nc2.NetcdfFiles;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
@@ -92,6 +94,33 @@ import static edu.harvard.iq.dataverse.util.xml.html.HtmlFormatUtil.*;
  */
 public class FileUtil implements java.io.Serializable  {
     private static final Logger logger = Logger.getLogger(FileUtil.class.getCanonicalName());
+    public static final long MAX_IMAGE_UPLOAD_SIZE_BYTES = 10L * 1024 * 1024;
+    private static final int MAX_IMAGE_DIMENSION = 8192;
+    private static final long MAX_IMAGE_PIXEL_COUNT = 8_000_000L;
+    private static final Set<String> ALLOWED_IMAGE_FORMATS = Set.of("png", "jpeg", "jpg");
+
+    public static class FileSizeLimitExceededException extends IOException {
+        private final long maxSize;
+        private final long observedSize;
+
+        public FileSizeLimitExceededException(long maxSize) {
+            this(maxSize, maxSize);
+        }
+
+        public FileSizeLimitExceededException(long maxSize, long observedSize) {
+            super("File exceeds the maximum allowed size of " + maxSize + " bytes");
+            this.maxSize = maxSize;
+            this.observedSize = observedSize;
+        }
+
+        public long getMaxSize() {
+            return maxSize;
+        }
+
+        public long getObservedSize() {
+            return observedSize;
+        }
+    }
     
     private static final String[] TABULAR_DATA_FORMAT_SET = {"POR", "SAV", "DTA", "RDA"};
     
@@ -864,7 +893,7 @@ public class FileUtil implements java.io.Serializable  {
             throws IOException, FileExceedsMaxSizeException, FileExceedsStorageQuotaException {
             return saveInputStreamInTempFile(inputStream, fileSizeLimit, null);
         }
-        
+
         public static File saveInputStreamInTempFile(InputStream inputStream, Long fileSizeLimit, Long storageQuotaLimit)
             throws IOException, FileExceedsMaxSizeException, FileExceedsStorageQuotaException {
         Path tempFile = Files.createTempFile(Paths.get(getFilesTempDirectory()), "tmp", "upload");
@@ -1345,19 +1374,28 @@ public class FileUtil implements java.io.Serializable  {
     }
 
     public static File inputStreamToFile(InputStream inputStream) throws IOException {
+        return inputStreamToFile(inputStream, MAX_IMAGE_UPLOAD_SIZE_BYTES);
+    }
+
+    public static File inputStreamToFile(InputStream inputStream, long maxSize) throws IOException {
         if (inputStream == null) {
             logger.info("In inputStreamToFile but inputStream was null! Returning null rather than a File.");
             return null;
         }
-        File file = File.createTempFile(UUID.randomUUID().toString(), UUID.randomUUID().toString());
-        try(OutputStream outputStream = new FileOutputStream(file)){
-        int read = 0;
-        byte[] bytes = new byte[1024];
-        while ((read = inputStream.read(bytes)) != -1) {
-            outputStream.write(bytes, 0, read);
+        if (maxSize < 0) {
+            throw new IllegalArgumentException("Maximum file size cannot be negative");
         }
-        return file;
-	}
+        File file = File.createTempFile(UUID.randomUUID().toString(), UUID.randomUUID().toString());
+        boolean complete = false;
+        try (OutputStream outputStream = new FileOutputStream(file)) {
+            copyWithSizeLimit(inputStream, outputStream, Math.min(maxSize, MAX_IMAGE_UPLOAD_SIZE_BYTES));
+            complete = true;
+            return file;
+        } finally {
+            if (!complete) {
+                Files.deleteIfExists(file.toPath());
+            }
+        }
     }
 
     /* 
@@ -1819,7 +1857,6 @@ public class FileUtil implements java.io.Serializable  {
      * @param component The UIComponent being validated
      * @param value The value to validate (embargo reason)
      * @param removeEmbargo Whether the embargo is being removed (skips validation if true)
-     * @param saveButtonId The ID pattern of the save button that should trigger validation
      * @throws ValidatorException if validation fails
      */
     public static void validateEmbargoReason(FacesContext context, UIComponent component, Object value,
@@ -1890,6 +1927,203 @@ public class FileUtil implements java.io.Serializable  {
         return fileNameIn == null ? null : fileNameIn.replace(' ', '_').replaceAll("[\\\\/:*?\"<>|,;]", "");
     }
 
+    public static boolean isSafeFileName(String fileName) {
+        String fileNameWithEncodedDotsDecoded = fileName == null ? null : fileName.replaceAll("(?i)%2e", ".");
+        if (StringUtils.isBlank(fileName) || ".".equals(fileNameWithEncodedDotsDecoded)
+                || "..".equals(fileNameWithEncodedDotsDecoded)
+                || fileName.contains("/") || fileName.contains("\\") || fileName.contains(":")
+                || fileName.chars().anyMatch(Character::isISOControl)) {
+            return false;
+        }
+        try {
+            Path fileNamePath = Path.of(fileName);
+            return !fileNamePath.isAbsolute() && fileNamePath.getNameCount() == 1;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    public static Path resolveSafeChildPath(Path parentDirectory, String fileName) {
+        if (parentDirectory == null || !isSafeFileName(fileName)) {
+            throw new IllegalArgumentException("Invalid file name");
+        }
+        Path normalizedParent = parentDirectory.toAbsolutePath().normalize();
+        Path resolvedPath = normalizedParent.resolve(fileName).normalize();
+        if (!resolvedPath.startsWith(normalizedParent) || resolvedPath.equals(normalizedParent)) {
+            throw new IllegalArgumentException("Invalid file name");
+        }
+        return resolvedPath;
+    }
+
+    public static Path saveImageAsRandomPngFile(InputStream inputStream, Path directory) throws IOException {
+        return saveImageAsRandomPngFile(inputStream, directory, null);
+    }
+
+    public static Path saveImageAsRandomPngFile(InputStream inputStream, Path directory, String fileNamePrefix)
+            throws IOException {
+        return saveImageAsRandomPngFile(inputStream, directory, fileNamePrefix, MAX_IMAGE_UPLOAD_SIZE_BYTES);
+    }
+
+    public static Path saveImageAsRandomPngFile(InputStream inputStream, Path directory, String fileNamePrefix,
+            long maxSize) throws IOException {
+        if (fileNamePrefix != null && !fileNamePrefix.matches("[a-zA-Z0-9_-]+")) {
+            throw new IllegalArgumentException("Invalid image file name prefix");
+        }
+        String fileName = (fileNamePrefix == null ? "" : fileNamePrefix + "-") + UUID.randomUUID() + ".png";
+        return saveImageAsPngFile(inputStream, directory, fileName, maxSize);
+    }
+
+    public static Path saveImageAsPngFile(InputStream inputStream, Path directory, String fileName) throws IOException {
+        return saveImageAsPngFile(inputStream, directory, fileName, MAX_IMAGE_UPLOAD_SIZE_BYTES);
+    }
+
+    private static Path saveImageAsPngFile(InputStream inputStream, Path directory, String fileName, long maxSize)
+            throws IOException {
+        if (inputStream == null || directory == null) {
+            throw new IllegalArgumentException("Image input and directory are required");
+        }
+        if (maxSize < 0) {
+            throw new IllegalArgumentException("Maximum image size cannot be negative");
+        }
+        if (!hasAllowedImageFileExtension(fileName) || !fileName.toLowerCase(Locale.ROOT).endsWith(".png")) {
+            throw new IllegalArgumentException("Invalid PNG file name");
+        }
+
+        Path stagedUpload = null;
+        Path stagedPng = null;
+        try (InputStream source = inputStream) {
+            Files.createDirectories(directory);
+            stagedUpload = Files.createTempFile(directory, "image-upload-", ".tmp");
+            try (OutputStream stagedOutput = Files.newOutputStream(stagedUpload)) {
+                copyWithSizeLimit(source, stagedOutput, Math.min(maxSize, MAX_IMAGE_UPLOAD_SIZE_BYTES));
+            } catch (FileSizeLimitExceededException e) {
+                throw new IOException("Image upload exceeds the maximum allowed size", e);
+            }
+
+            BufferedImage image;
+            try (ImageInputStream imageInputStream = ImageIO.createImageInputStream(stagedUpload.toFile())) {
+                if (imageInputStream == null) {
+                    throw new IOException("Unable to read uploaded image");
+                }
+                Iterator<ImageReader> readers = ImageIO.getImageReaders(imageInputStream);
+                if (!readers.hasNext()) {
+                    throw new IOException("Unsupported image format");
+                }
+
+                ImageReader reader = readers.next();
+                try {
+                    reader.setInput(imageInputStream, true, true);
+                    String format = reader.getFormatName().toLowerCase(Locale.ROOT);
+                    if (!ALLOWED_IMAGE_FORMATS.contains(format)) {
+                        throw new IOException("Unsupported image format");
+                    }
+
+                    validateImageDimensions(reader.getWidth(0), reader.getHeight(0));
+                    image = reader.read(0);
+                    if (image == null) {
+                        throw new IOException("Unable to decode uploaded image");
+                    }
+                } finally {
+                    reader.dispose();
+                }
+            }
+
+            stagedPng = Files.createTempFile(directory, "image-upload-", ".png");
+            if (!ImageIO.write(image, "png", stagedPng.toFile())) {
+                throw new IOException("Unable to encode uploaded image as PNG");
+            }
+            Path outputPath = resolveSafeChildPath(directory, fileName);
+            Files.move(stagedPng, outputPath, StandardCopyOption.REPLACE_EXISTING);
+            return outputPath;
+        } finally {
+            if (stagedUpload != null) {
+                Files.deleteIfExists(stagedUpload);
+            }
+            if (stagedPng != null) {
+                Files.deleteIfExists(stagedPng);
+            }
+        }
+    }
+
+    public static BufferedImage readImageWithLimits(File imageFile) throws IOException {
+        if (imageFile == null || !imageFile.isFile()) {
+            return null;
+        }
+        if (imageFile.length() > MAX_IMAGE_UPLOAD_SIZE_BYTES) {
+            throw new FileSizeLimitExceededException(MAX_IMAGE_UPLOAD_SIZE_BYTES, imageFile.length());
+        }
+        try (ImageInputStream imageInputStream = ImageIO.createImageInputStream(imageFile)) {
+            if (imageInputStream == null) {
+                return null;
+            }
+            return readImageWithLimits(imageInputStream, null);
+        }
+    }
+
+    private static BufferedImage readImageWithLimits(ImageInputStream imageInputStream, Set<String> allowedFormats)
+            throws IOException {
+        Iterator<ImageReader> readers = ImageIO.getImageReaders(imageInputStream);
+        if (!readers.hasNext()) {
+            return null;
+        }
+
+        ImageReader reader = readers.next();
+        try {
+            reader.setInput(imageInputStream, true, true);
+            if (allowedFormats != null
+                    && !allowedFormats.contains(reader.getFormatName().toLowerCase(Locale.ROOT))) {
+                return null;
+            }
+            validateImageDimensions(reader.getWidth(0), reader.getHeight(0));
+            return reader.read(0);
+        } finally {
+            reader.dispose();
+        }
+    }
+
+    private static void validateImageDimensions(int width, int height) throws IOException {
+        if (width <= 0 || height <= 0 || width > MAX_IMAGE_DIMENSION || height > MAX_IMAGE_DIMENSION
+                || (long) width * height > MAX_IMAGE_PIXEL_COUNT) {
+            throw new IOException("Image dimensions exceed supported limits");
+        }
+    }
+
+    /**
+     * Copies an input stream to an output stream, throwing if the optional size limit is exceeded.
+     * The streams remain open for the caller to manage.
+     *
+     * @return the number of bytes copied
+     */
+    public static long copyWithSizeLimit(InputStream inputStream, OutputStream outputStream, Long maxSize)
+            throws IOException {
+        if (maxSize != null && maxSize < 0) {
+            throw new IllegalArgumentException("Maximum file size cannot be negative");
+        }
+        byte[] bytes = new byte[8192];
+        long totalBytes = 0;
+        int read;
+        while ((read = inputStream.read(bytes)) != -1) {
+            if (totalBytes > Long.MAX_VALUE - read) {
+                throw new IOException("Upload exceeds the supported file size");
+            }
+            long observedSize = totalBytes + read;
+            if (maxSize != null && observedSize > maxSize) {
+                throw new FileSizeLimitExceededException(maxSize, observedSize);
+            }
+            outputStream.write(bytes, 0, read);
+            totalBytes = observedSize;
+        }
+        return totalBytes;
+    }
+
+    public static boolean hasAllowedImageFileExtension(String fileName) {
+        if (!isSafeFileName(fileName)) {
+            return false;
+        }
+        String extension = FilenameUtils.getExtension(fileName).toLowerCase(Locale.ROOT);
+        return Set.of("jpg", "jpeg", "png").contains(extension);
+    }
+
     public static Path createDirStructure(String rootDirectory, String... subdirectories) throws IOException {
         Path path = Path.of(rootDirectory, subdirectories);
         Files.createDirectories(path);
@@ -1929,8 +2163,13 @@ public class FileUtil implements java.io.Serializable  {
      *            maximum allowed file size in bytes
      */
     public static boolean isUploadedFileAnImage(UploadedFile uploadedFile, long maxSize) {
-        if (uploadedFile == null) {
-           return false;
+        if (uploadedFile == null || maxSize < 0 || uploadedFile.getSize() < 0) {
+            return false;
+        }
+
+        long effectiveMaxSize = Math.min(maxSize, MAX_IMAGE_UPLOAD_SIZE_BYTES);
+        if (uploadedFile.getSize() > effectiveMaxSize) {
+            return false;
         }
 
         // Pre-filter: Check MIME type first (fast rejection)
@@ -1940,29 +2179,20 @@ public class FileUtil implements java.io.Serializable  {
         }
 
         // Check against allowed MIME types
-        Set<String> allowedMimeTypes = Set.of(
-                "image/jpeg",
-                "image/jpg",
-                "image/png");
+        Set<String> allowedMimeTypes = Set.of("image/jpeg", "image/jpg", "image/png");
 
-        if (!allowedMimeTypes.contains(contentType.toLowerCase())) {
+        if (!allowedMimeTypes.contains(contentType.toLowerCase(Locale.ROOT))) {
             return false;
-            }
+        }
 
         // Validate actual image content (security check)
-        try (InputStream inputStream = uploadedFile.getInputStream()) {
-            BufferedImage image = ImageIO.read(inputStream);
+        try (InputStream inputStream = uploadedFile.getInputStream();
+                ImageInputStream imageInputStream = ImageIO.createImageInputStream(inputStream)) {
+            BufferedImage image = imageInputStream == null ? null
+                    : readImageWithLimits(imageInputStream, ALLOWED_IMAGE_FORMATS);
             if (image == null) {
                 return false;
-                }
-
-            // Optional: Check file size limit (similar to DataverseFeaturedItemServiceBean)
-
-            if (uploadedFile.getSize() > maxSize) {
-                return false;
             }
-
-            // Optional: Check image dimensions if needed
             int width = image.getWidth();
             int height = image.getHeight();
             logger.fine("Uploaded image dimensions: " + width + "x" + height);
