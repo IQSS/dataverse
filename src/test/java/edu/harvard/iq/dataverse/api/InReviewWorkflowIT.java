@@ -86,7 +86,7 @@ public class InReviewWorkflowIT {
         Response noPermToPublish = UtilIT.publishDatasetViaNativeApi(datasetPersistentId, "major", authorApiToken);
         noPermToPublish.prettyPrint();
         noPermToPublish.then().assertThat()
-                .body("message", equalTo("User @" + authorUsername + " is not permitted to perform requested action."))
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")))
                 .statusCode(UNAUTHORIZED.getStatusCode());
 
         Response createJoeRandom = UtilIT.createRandomUser();
@@ -99,7 +99,7 @@ public class InReviewWorkflowIT {
         Response submitForReviewFail = UtilIT.submitDatasetForReview(datasetPersistentId, joeRandomApiToken);
         submitForReviewFail.prettyPrint();
         submitForReviewFail.then().assertThat()
-                .body("message", equalTo("User @" + joeRandomUsername + " is not permitted to perform requested action."))
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")))
                 .statusCode(UNAUTHORIZED.getStatusCode());
 
         // The author submits the dataset for review.
@@ -156,7 +156,7 @@ public class InReviewWorkflowIT {
         Response returnToAuthorFail = UtilIT.returnDatasetToAuthor(datasetPersistentId, joeRandObj.build(), joeRandomApiToken);
         returnToAuthorFail.prettyPrint();
         returnToAuthorFail.then().assertThat()
-                .body("message", equalTo("User @" + joeRandomUsername + " is not permitted to perform requested action."))
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")))
                 .statusCode(UNAUTHORIZED.getStatusCode());
 
         // BEGIN https://github.com/IQSS/dataverse/issues/4139

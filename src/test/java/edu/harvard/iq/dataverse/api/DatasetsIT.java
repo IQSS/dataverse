@@ -925,7 +925,7 @@ public class DatasetsIT {
 
         createDatasetResponse.then().assertThat()
                 .statusCode(FORBIDDEN.getStatusCode())
-                .body("message", startsWith("Validation Failed: "));  
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.operationNotPermitted")));
         
         pathToJsonFile = "scripts/search/tests/data/datasetMissingReqFields.json";        
         createDatasetResponse = UtilIT.createDatasetViaNativeApi(dataverseAlias, pathToJsonFile, apiToken);
@@ -933,7 +933,7 @@ public class DatasetsIT {
         
         createDatasetResponse.then().assertThat()
                 .statusCode(FORBIDDEN.getStatusCode())
-                .body("message", startsWith("Validation Failed: "));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.operationNotPermitted")));
  
     }
 
@@ -2712,7 +2712,7 @@ public class DatasetsIT {
         Response getRsyncScriptPermErrorNonGuest = UtilIT.getRsyncScript(datasetPersistentId, noPermsApiToken);
         getRsyncScriptPermErrorNonGuest.then().assertThat()
                 .contentType(ContentType.JSON)
-                .body("message", equalTo("User @" + noPermsUsername + " is not permitted to perform requested action."))
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")))
                 .statusCode(UNAUTHORIZED.getStatusCode());
 
         boolean stopEarlyBecauseYouDoNotHaveDcmInstalled = true;
@@ -3050,7 +3050,7 @@ public class DatasetsIT {
         createLinkingDatasetResponse = UtilIT.createDatasetLink(datasetId.longValue(), dataverseAlias, apiToken2);
         createLinkingDatasetResponse.prettyPrint();
         createLinkingDatasetResponse.then().assertThat()
-                .body("message", equalTo("User @" + username2 + " is not permitted to perform requested action."))
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")))
                 .statusCode(UNAUTHORIZED.getStatusCode());
 
         // Link the dataset to the new dataverse
@@ -3064,7 +3064,7 @@ public class DatasetsIT {
         Response deleteLinkingDatasetResponse = UtilIT.deleteDatasetLink(datasetId.longValue(), dataverseAlias, apiToken2);
         deleteLinkingDatasetResponse.prettyPrint();
         deleteLinkingDatasetResponse.then().assertThat()
-                .body("message", equalTo("User @" + username2 + " is not permitted to perform requested action."))
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")))
                 .statusCode(UNAUTHORIZED.getStatusCode());
 
         // Give the user curator rights for the target dataverse to show that they can add and delete the link later

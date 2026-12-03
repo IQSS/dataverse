@@ -47,6 +47,7 @@ v6.13
       - The /api/harvest/clients/{nickName}/startHarvestingJob endpoint now responds with a 404/Not Found if the harvesting client does not exist, and 403/Forbidden if the client exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the client existed).
 
 - Several API error responses, including file restriction, access request, grant, update, and delete failures, are now generic and no longer include file names or underlying exception details.
+  - The ``DELETE /api/files/{id}`` endpoint now returns 403/Forbidden instead of 400/Bad Request when the caller does not have permission to delete the file.
 
 v6.12
 -----

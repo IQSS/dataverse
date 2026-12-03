@@ -95,7 +95,7 @@ public class MoveIT {
         moveDatasetFailGuest.prettyPrint();
         moveDatasetFailGuest.then().assertThat()
                 .statusCode(UNAUTHORIZED.getStatusCode())
-                .body("message", equalTo("User :guest is not permitted to perform requested action."));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")));
 
         Response moveDatasetFailAlreadyThere = UtilIT.moveDataset(datasetId.toString(), curatorDataverseAlias1, curatorApiToken);
         moveDatasetFailAlreadyThere.prettyPrint();
@@ -113,7 +113,7 @@ public class MoveIT {
         moveDatasetFail.prettyPrint();
         moveDatasetFail.then().assertThat()
                 .statusCode(UNAUTHORIZED.getStatusCode())
-                .body("message", equalTo("User @" + authorUsername + " is not permitted to perform requested action."));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")));
 
         Response createSuperuser = UtilIT.createRandomUser();
         createSuperuser.then().assertThat()
@@ -146,7 +146,7 @@ public class MoveIT {
         moveDatasetFailNoPermToPublishDv.prettyPrint();
         moveDatasetFailNoPermToPublishDv.then().assertThat()
                 .statusCode(UNAUTHORIZED.getStatusCode())
-                .body("message", equalTo("User @" + authorUsername + " is not permitted to perform requested action."));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")));
 
         Response moveDataset3 = UtilIT.moveDataset(datasetId.toString(), curatorDataverseAlias2, curatorApiToken);
         moveDataset3.prettyPrint();
@@ -272,7 +272,7 @@ public class MoveIT {
         thiefAttemptToStealDataset.prettyPrint();
         thiefAttemptToStealDataset.then().assertThat()
                 .statusCode(UNAUTHORIZED.getStatusCode())
-                .body("message", equalTo("User @" + thiefUsername + " is not permitted to perform requested action."));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")));
 
     }
 
