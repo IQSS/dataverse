@@ -588,6 +588,35 @@ public class FileUtilTest {
         }
     }
 
+    @Test
+    public void testCopyWithSizeLimitDoesNotWriteBytesBeyondLimit() throws IOException {
+        byte[] content = new byte[2048];
+        CountingInputStream inputStream = new CountingInputStream(content, 512);
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        long limit = 1024;
+
+        FileUtil.FileSizeLimitExceededException exception = assertThrows(
+                FileUtil.FileSizeLimitExceededException.class,
+                () -> FileUtil.copyWithSizeLimit(inputStream, outputStream, limit));
+
+        assertEquals(1536, exception.getObservedSize());
+        assertEquals(limit, exception.getMaxSize());
+        assertEquals(limit, outputStream.size());
+        assertArrayEquals(java.util.Arrays.copyOf(content, (int) limit), outputStream.toByteArray());
+    }
+
+    @Test
+    public void testCopyWithSizeLimitCopiesEntireStreamWithoutLimit() throws IOException {
+        byte[] content = new byte[2048];
+        ByteArrayInputStream inputStream = new ByteArrayInputStream(content);
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+
+        long bytesCopied = FileUtil.copyWithSizeLimit(inputStream, outputStream, null);
+
+        assertEquals(content.length, bytesCopied);
+        assertArrayEquals(content, outputStream.toByteArray());
+    }
+
     private static byte[] pngWithDimensions(int width, int height) throws IOException {
         BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
         ByteArrayOutputStream output = new ByteArrayOutputStream();

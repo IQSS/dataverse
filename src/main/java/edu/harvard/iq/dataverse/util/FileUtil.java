@@ -100,8 +100,25 @@ public class FileUtil implements java.io.Serializable  {
     private static final Set<String> ALLOWED_IMAGE_FORMATS = Set.of("png", "jpeg", "jpg");
 
     public static class FileSizeLimitExceededException extends IOException {
+        private final long maxSize;
+        private final long observedSize;
+
         public FileSizeLimitExceededException(long maxSize) {
+            this(maxSize, maxSize);
+        }
+
+        public FileSizeLimitExceededException(long maxSize, long observedSize) {
             super("File exceeds the maximum allowed size of " + maxSize + " bytes");
+            this.maxSize = maxSize;
+            this.observedSize = observedSize;
+        }
+
+        public long getMaxSize() {
+            return maxSize;
+        }
+
+        public long getObservedSize() {
+            return observedSize;
         }
     }
     
@@ -876,7 +893,7 @@ public class FileUtil implements java.io.Serializable  {
             throws IOException, FileExceedsMaxSizeException, FileExceedsStorageQuotaException {
             return saveInputStreamInTempFile(inputStream, fileSizeLimit, null);
         }
-        
+
         public static File saveInputStreamInTempFile(InputStream inputStream, Long fileSizeLimit, Long storageQuotaLimit)
             throws IOException, FileExceedsMaxSizeException, FileExceedsStorageQuotaException {
         Path tempFile = Files.createTempFile(Paths.get(getFilesTempDirectory()), "tmp", "upload");
@@ -2033,7 +2050,7 @@ public class FileUtil implements java.io.Serializable  {
             return null;
         }
         if (imageFile.length() > MAX_IMAGE_UPLOAD_SIZE_BYTES) {
-            throw new FileSizeLimitExceededException(MAX_IMAGE_UPLOAD_SIZE_BYTES);
+            throw new FileSizeLimitExceededException(MAX_IMAGE_UPLOAD_SIZE_BYTES, imageFile.length());
         }
         try (ImageInputStream imageInputStream = ImageIO.createImageInputStream(imageFile)) {
             if (imageInputStream == null) {
@@ -2071,18 +2088,32 @@ public class FileUtil implements java.io.Serializable  {
         }
     }
 
-    private static void copyWithSizeLimit(InputStream inputStream, OutputStream outputStream, long maxSize)
+    /**
+     * Copies an input stream to an output stream, throwing if the optional size limit is exceeded.
+     * The streams remain open for the caller to manage.
+     *
+     * @return the number of bytes copied
+     */
+    public static long copyWithSizeLimit(InputStream inputStream, OutputStream outputStream, Long maxSize)
             throws IOException {
+        if (maxSize != null && maxSize < 0) {
+            throw new IllegalArgumentException("Maximum file size cannot be negative");
+        }
         byte[] bytes = new byte[8192];
         long totalBytes = 0;
         int read;
         while ((read = inputStream.read(bytes)) != -1) {
-            if (read > maxSize - totalBytes) {
-                throw new FileSizeLimitExceededException(maxSize);
+            if (totalBytes > Long.MAX_VALUE - read) {
+                throw new IOException("Upload exceeds the supported file size");
+            }
+            long observedSize = totalBytes + read;
+            if (maxSize != null && observedSize > maxSize) {
+                throw new FileSizeLimitExceededException(maxSize, observedSize);
             }
             outputStream.write(bytes, 0, read);
-            totalBytes += read;
+            totalBytes = observedSize;
         }
+        return totalBytes;
     }
 
     public static boolean hasAllowedImageFileExtension(String fileName) {
