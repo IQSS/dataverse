@@ -20,6 +20,9 @@ public class SearchUtil {
         if (query == null) {
             return null;
         }
+        if (query.contains("{!")) {
+            throw new IllegalArgumentException("Solr local parameters are not allowed in search queries.");
+        }
         String[] colonParts = query.split(":");
         if (colonParts.length > 0) {
             String first = colonParts[0];

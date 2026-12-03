@@ -123,6 +123,7 @@ public class Search extends AbstractApiBean {
                 searchService = searchServiceFactory.getDefaultSearchService();
             }
             try {
+                query = SearchUtil.sanitizeQuery(query);
                 for (String filterQuery : filterQueries) {
                     SearchUtil.sanitizeFilterQuery(filterQuery);
                 }
