@@ -218,6 +218,20 @@ Dataverse installations are explicity set to "Lax" out of the box by the install
 To inspect cookie attributes like SameSite, you can use ``curl -s -I http://localhost:8080 | grep JSESSIONID``, for example, looking for the "Set-Cookie" header.
 
 
+.. _session-cookie-api-authentication:
+
+Session Cookie API Authentication
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+When a user logs into Dataverse, the browser receives a session cookie (``JSESSIONID``). The Access API -- which handles file downloads -- has always accepted this cookie to identify the user. The :ref:`dataverse.feature.api-session-auth` flag extends that behavior to the entire API, so that front-end code served by the Dataverse installation (for example, React components embedded in the JSF pages) can call any API endpoint on behalf of the logged-in user.
+
+The problem with session cookies is that the browser can send them automatically with every request to the site, even when the request is triggered by a different website. That different site can therefore trigger actions in Dataverse via API, as the logged-in user, without their knowledge -- a cross-site request forgery (CSRF) attack.
+
+The :ref:`samesite-cookie-attribute` set to ``Lax`` (the Dataverse default) already provides significant protection: it blocks cross-site requests for PUT, POST, and DELETE operations, as well as non-top-level GET requests (like AJAX calls). However, it still allows the cookie to be sent with top-level GET requests (e.g. navigations triggered by HTML links from other sites), which leaves a gap. The :ref:`dataverse.feature.api-session-auth-hardening` flag closes this gap and provides a defense-in-depth measure by checking that the request actually came from a page on the Dataverse site itself, using the ``Origin`` and ``Referer`` headers that browsers set automatically.
+
+With hardening enabled, a session-authenticated API request from another site is rejected. A request that carries no ``Origin`` or ``Referer`` header at all -- such as a bookmarked or shared link opened directly -- is treated as an anonymous (guest) request rather than being rejected outright. This means public files remain accessible from shared links, while accessing a restricted file will fail unless the request originates from the Dataverse site.
+
+
 .. _dataverse.cors:
 
 Cross-Origin Resource Sharing (CORS)
@@ -329,6 +343,8 @@ Root Dataverse Collection Permissions
 -------------------------------------
 
 The user who creates a Dataverse collection is given the "Admin" role on that Dataverse collection. The root Dataverse collection is created automatically for you by the installer and the "Admin" is the superuser account ("dataverseAdmin") we used in the :doc:`installation-main` section to confirm that we can log in. These next steps of configuring the root Dataverse collection require the "Admin" role on the root Dataverse collection, but not the much more powerful superuser attribute. In short, users with the "Admin" role are subject to the permission system. A superuser, on the other hand, completely bypasses the permission system. You can give non-superusers the "Admin" role on the root Dataverse collection if you'd like them to configure the root Dataverse collection.
+
+Additionally, instance administrators can grant the "scoped superuser" role to specific users on a per-collection or per-dataset basis. This role allows delegated administrators to perform many tasks that were previously restricted to global superusers, such as moving objects, managing PIDs, and configuring storage drivers, without granting them full superuser status.
 
 In order for non-superusers to start creating Dataverse collections or datasets, you need click "Edit" then "Permissions" and make choices about which users can add Dataverse collections or datasets within the root Dataverse collection. (There is an API endpoint for this operation as well.) Again, the user who creates a Dataverse collection will be granted the "Admin" role on that Dataverse collection. Non-superusers who are not "Admin" on the root Dataverse collection will not be able to do anything useful until the root Dataverse collection has been published.
 
@@ -2320,8 +2336,8 @@ Two settings that can be used with all current Archivers are:
 
 These must be included in the \:ArchiverSettings for the Archiver to work
  
-Archival Bags are created per dataset version. By default, if a version is republished (via the superuser-only 'Update Current Version' publication option in the UI/API), a new archival bag is not created for the version.
-If the archiver used is capable of deleting existing bags (Google, S3, and File Archivers) superusers can trigger a manual update of the archival bag, and, if the :ref:`dataverse.bagit.archive-on-version-update` flag is set to true, this will be done automatically when 'Update Current Version' is used.
+Archival Bags are created per dataset version. By default, if a version is republished (via the 'Update Current Version' publication option in the UI/API, available to a superuser account or a user with the ActAsSuperuser permission on the relevant dvobject), a new archival bag is not created for the version.
+If the archiver used is capable of deleting existing bags (Google, S3, and File Archivers) a superuser account or a user with the ActAsSuperuser permission on the relevant dvobject can trigger a manual update of the archival bag, and, if the :ref:`dataverse.bagit.archive-on-version-update` flag is set to true, this will be done automatically when 'Update Current Version' is used.
 
 .. _Duracloud Configuration:
 
@@ -2756,7 +2772,7 @@ Configure a limit to the maximum number of Datafiles that can be uploaded to a D
 Notes:
 
 - This is a default that can be overwritten in any Dataverse/Collection or Dataset.
-- A value less than 1 will be treated as no limit set.
+- A value less than 0 will be treated as no limit set.
 - Changing this value will not delete any existing files. It is only intended for preventing new files from being uploaded.
 - Superusers will not be governed by this rule.
 
@@ -3394,6 +3410,20 @@ Defaults to ``false``.
 Can also be set via any `supported MicroProfile Config API source`_, e.g. the environment variable
 ``DATAVERSE_API_ALLOW_INCOMPLETE_METADATA``. Will accept ``[tT][rR][uU][eE]|1|[oO][nN]`` as "true" expressions.
 
+.. _dataverse.api.last-api-use-interval:
+
+dataverse.api.last-api-use-interval
++++++++++++++++++++++++++++++++++++
+
+The minimum interval, in seconds, between updates of an authenticated user's "last API use time" in the database.
+Only takes effect when the :ref:`dataverse.feature.delay-lastapiuse-update` feature flag is enabled.
+With the flag enabled, the timestamp is only updated on an authenticated API call if the currently recorded value is at least this old.
+
+Defaults to ``3600`` (one hour).
+
+Can also be set via any `supported MicroProfile Config API source`_, e.g. the environment variable
+``DATAVERSE_API_LAST_API_USE_INTERVAL``.
+
 .. _dataverse.api.blocked.endpoints:
 
 dataverse.api.blocked.endpoints
@@ -3450,6 +3480,24 @@ Can also be set via any `supported MicroProfile Config API source`_, e.g. the en
 
 .. note::
    This setting will be ignored unless the :ref:`dataverse.api.blocked.policy` is set to ``unblock-key``.  Otherwise the deprecated :ref:`:BlockedApiKey` will be used
+
+.. _dataverse.api.guestbook-response-timeout-minutes:
+
+dataverse.api.guestbook-response-timeout-minutes
+++++++++++++++++++++++++++++++++++++++++++++++++
+
+This setting specifies the timeout between posting a Guestbook Response and downloading the file. The default, if not set, is 1 minute. For example:
+
+``./asadmin create-jvm-options '-Ddataverse.api.guestbook-response-timeout-minutes=1'``
+
+. _dataverse.api.guestbook-response-timeout-minutes:
+
+dataverse.api.guestbook-response-external-tool-timeout-minutes
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+This setting specifies the timeout between posting a Guestbook Response and downloading the file from an external tool. The default, if not set, is 60 minute. For example:
+
+``./asadmin create-jvm-options '-Ddataverse.api.guestbook-response-external-tool-timeout-minutes=60'``
 
 
 .. _dataverse.legacy.api-response-message-style:
@@ -4027,7 +4075,35 @@ To check the status of feature flags via API, see :ref:`list-all-feature-flags` 
 dataverse.feature.api-session-auth
 ++++++++++++++++++++++++++++++++++
 
-Enables API authentication via session cookie (JSESSIONID). **Caution: Enabling this feature flag exposes the installation to CSRF risks!** We expect this feature flag to be temporary (only used by frontend developers, see `#9063 <https://github.com/IQSS/dataverse/issues/9063>`_) and for the feature to be removed in the future.
+Enables API authentication via session cookie (``JSESSIONID``). When a user is logged into Dataverse, the browser holds a session cookie. This flag allows that cookie to authenticate API requests, so that front-end code served by the Dataverse installation -- such as React components embedded in the JSF pages -- can call the API on behalf of the logged-in user without managing a separate credential. See `#9063 <https://github.com/IQSS/dataverse/issues/9063>`_ for background.
+
+The Access API (used for file downloads) has always accepted the session cookie, so this flag does not change file download behavior. It extends session authentication to the rest of the API.
+
+**Important:** Without the companion :ref:`dataverse.feature.api-session-auth-hardening` flag, enabling this setting allows any website to force a logged-in user's browser to make API calls on Dataverse -- a cross-site request forgery (CSRF) attack. For that reason, this flag was historically recommended only for local testing. Enabling the hardening flag alongside it blocks cross-site requests, making session-based API authentication safe for production use.
+
+.. _dataverse.feature.api-session-auth-hardening:
+
+dataverse.feature.api-session-auth-hardening
+++++++++++++++++++++++++++++++++++++++++++++
+
+Adds a same-site check to API requests authenticated via session cookie (``JSESSIONID``). When enabled, the browser must prove the request originated from the same site configured in ``dataverse.siteUrl`` (same scheme, host, and port). The check uses the ``Origin`` and ``Referer`` headers, which browsers set automatically and which page scripts cannot forge -- no client-side code changes are needed.
+
+**What this means in practice:**
+
+- Requests from the Dataverse site itself work exactly as before.
+- Requests triggered by a different website are rejected with a 403 error.
+- Requests with no ``Origin`` or ``Referer`` header -- such as a bookmarked or shared link opened directly in the browser -- are treated as anonymous (guest) requests. Public files remain downloadable from shared links; restricted files will not download because the request cannot prove it came from the site.
+
+Guest sessions and private URL preview sessions are exempt from this check. Authentication via bearer token, API token, or signed URL is not affected.
+
+**When to use this flag:**
+
+- **On its own** to harden the Access API (file downloads), which has always accepted session cookies without any same-site check.
+- **Together with** :ref:`dataverse.feature.api-session-auth` to safely enable session-based API authentication in production. This is the recommended configuration when front-end code -- such as React components embedded in the JSF pages -- needs to call the full API on behalf of the logged-in user.
+
+**Configuration note:** Because every check is compared against ``dataverse.siteUrl``, confirm that this setting matches the URL users actually type into their browser. If your installation is reachable under multiple hostnames, ensure ``dataverse.siteUrl`` matches the one browsers use.
+
+See :ref:`session-cookie-api-authentication` for background on how this check works.
 
 .. _dataverse.feature.api-bearer-auth:
 
@@ -4213,6 +4289,15 @@ dataverse.feature.allow-locally-fair-data
 Allows support for Locally FAIR collections and datasets.
 When enabled, selected content can remain visible only to authorized users or groups within a Dataverse installation.
 See :ref:`locally-fair` for more information.
+
+.. _dataverse.feature.delay-lastapiuse-update:
+
+dataverse.feature.delay-lastapiuse-update
++++++++++++++++++++++++++++++++++++++++++
+
+By default, Dataverse updates an authenticated user's "last API use time" in the database after every authenticated API call.
+With this flag enabled, the timestamp is only updated if the currently recorded value is older than the interval set with :ref:`dataverse.api.last-api-use-interval` (one hour by default).
+This avoids a database update after every call from clients that make frequent API requests, at the cost of the recorded time being up to that interval out of date.
 
 .. _:ApplicationServerSettings:
 
@@ -4573,12 +4658,14 @@ If you don't want to register file-based PIDs for your entire installation::
 
 ``curl -X PUT -d 'false' http://localhost:8080/api/admin/settings/:FilePIDsEnabled``
 
+If you are using DataCite as your PID provider, resourceTypeGeneral will be "Other". See discussion at https://github.com/IQSS/dataverse/issues/5086.
+
 .. _:AllowEnablingFilePIDsPerCollection:
 
 :AllowEnablingFilePIDsPerCollection
 +++++++++++++++++++++++++++++++++++
 
-Toggles whether superusers can change the File PIDs policy per collection. By default this setting is absent and Dataverse Software assumes it to be false.
+Toggles whether a superuser account or a user with the ActAsSuperuser permission on the relevant dvobject can change the File PIDs policy per collection. By default this setting is absent and Dataverse Software assumes it to be false.
 
 For example, if this setting is true, registration of PIDs for files can be enabled in a specific collection when it is disabled instance-wide. Or it can be disabled in specific collections where it is enabled by default. See :ref:`collection-attributes-api` for details. 
 
@@ -5823,7 +5910,7 @@ For example:
 :ExternalValidationAdminOverride
 ++++++++++++++++++++++++++++++++
 
-When set to ``true``, this setting allows a superuser to publish and/or update Dataverse collections and datasets bypassing the external validation checks (specified by the settings above). In an event where an external script is reporting validation failures that appear to be in error, this option gives an admin with superuser privileges a quick way to publish the dataset or update a collection for the user. 
+When set to ``true``, this setting allows a superuser account or a user with the ActAsSuperuser permission on the relevant dvobject to publish and/or update Dataverse collections and datasets bypassing the external validation checks (specified by the settings above). In an event where an external script is reporting validation failures that appear to be in error, this option gives an admin with superuser privileges a quick way to publish the dataset or update a collection for the user.
 
 .. _:FileCategories:
 

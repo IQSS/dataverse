@@ -1,6 +1,5 @@
 package edu.harvard.iq.dataverse.api;
 
-import com.google.api.client.auth.oauth2.BearerToken;
 import com.mashape.unirest.http.Unirest;
 import com.mashape.unirest.http.exceptions.UnirestException;
 import com.mashape.unirest.request.GetRequest;
@@ -20,7 +19,10 @@ import io.restassured.path.json.JsonPath;
 import io.restassured.path.xml.XmlPath;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
-import jakarta.json.*;
+import jakarta.json.JsonArray;
+import jakarta.json.JsonArrayBuilder;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonObjectBuilder;
 import jakarta.ws.rs.core.HttpHeaders;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -35,6 +37,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,6 +48,7 @@ import java.time.LocalDateTime;
 import java.util.*;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.Collectors;
 
 import static edu.harvard.iq.dataverse.api.ApiConstants.*;
 import static edu.harvard.iq.dataverse.util.json.NullSafeJsonBuilder.jsonObjectBuilder;
@@ -865,6 +871,14 @@ public class UtilIT {
                 .header(API_TOKEN_HTTP_HEADER, apiToken)
                 .delete("/api/datasets/:persistentId/files/uploadlimit?persistentId=" + persistentId);
         return response;
+    }
+
+    static Response deleteDatasetMetadataFromJsonStr(String persistentId, String jsonString, String apiToken) {
+        return given()
+                .header(API_TOKEN_HTTP_HEADER, apiToken)
+                .body(jsonString)
+                .contentType("application/json")
+                .put("/api/datasets/:persistentId/deleteMetadata/?persistentId=" + persistentId);
     }
 
     static Response deleteDatasetMetadataViaNative(String persistentId, String pathToJsonFile, String apiToken) {
@@ -4426,6 +4440,17 @@ public class UtilIT {
         return retrieveMyDataAsJsonString(apiToken, userIdentifier, roleIds, "");
     }
 
+    /**
+     * Look up a built-in role ID by its alias.
+     * Calls /api/roles/:alias?alias=<alias> and returns the role id.
+     */
+    static Long getRoleIdByAlias(String roleAlias, String apiToken) {
+        Response response = given()
+                .header(API_TOKEN_HTTP_HEADER, apiToken)
+                .get("/api/roles/:alias?alias=" + roleAlias);
+        return JsonPath.from(response.body().asString()).getLong("data.id");
+    }
+
     static Response retrieveMyCollectionList(String apiToken, String userIdentifier) {
         RequestSpecification requestSpecification = given();
         if (apiToken != null) {
@@ -5374,6 +5399,11 @@ public class UtilIT {
         return resp;
     }
 
+    public static Response getExternalVocabularies() {
+        return given().contentType("application/json")
+                .get("/api/info/settings/externalVocabularies");
+    }
+
     static Response getUserSelectableRoles(String apiToken) {
         return given()
                 .header(API_TOKEN_HTTP_HEADER, apiToken)
@@ -5532,14 +5562,28 @@ public class UtilIT {
      */
     public static Response getFileToolUrl(String fileId, String toolId, String apiToken, JsonObject params) {
         RequestSpecification request = given()
-                .header(API_TOKEN_HTTP_HEADER, apiToken)
                 .contentType(ContentType.JSON);
-        
+        if (apiToken != null) {
+            request.header(API_TOKEN_HTTP_HEADER, apiToken);
+        }
         if (params != null) {
             request = request.body(params.toString());
         }
         
         return request.post("/api/files/" + fileId + "/externalTool/" + toolId + "/toolUrl");
+    }
+
+    public static String getToolId(String apiToken, String contentType) {
+        String toolId = null;
+        Response tools = getExternalTools(apiToken);
+        List<String> data = tools.body().path("data");
+        for (int i=0; i < data.size(); i++) {
+            if (contentType.equals(tools.body().path("data[" + i + "].contentType"))) {
+                toolId = tools.body().path("data[" + i + "].id").toString();
+                break;
+            }
+        }
+        return toolId;
     }
 
     /**
