@@ -172,7 +172,7 @@ public class PermissionServiceBean {
 
     private static final String PAGE_PARAMS  = """
                                                select * from ( @SQL@ )
-                                               where row_num BETWEEN @START AND @END
+                                               where row_num BETWEEN @START + 1 AND @END
                                                """;
 
     private static final String TOTAL_COUNT  = """

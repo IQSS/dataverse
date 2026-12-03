@@ -176,7 +176,7 @@ public class DataRetrieverApiIT {
         retrieveMyCollectionListResponse.prettyPrint();
         int count = retrieveMyCollectionListResponse.getBody().jsonPath().getInt("data.count");
         // get the second page
-        retrieveMyCollectionListResponse = UtilIT.retrieveMyCollectionList(User1ApiToken, null, offset + count + 1, 10);
+        retrieveMyCollectionListResponse = UtilIT.retrieveMyCollectionList(User1ApiToken, null, offset + count, 10);
         retrieveMyCollectionListResponse.prettyPrint();
         count = count + retrieveMyCollectionListResponse.getBody().jsonPath().getInt("data.count");
         // The count should show the list size to be User1's + Root Dataverse count
