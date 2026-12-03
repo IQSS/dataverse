@@ -1280,7 +1280,7 @@ public class DatasetsIT {
                 .put("/api/datasets/" + datasetId + "/versions/:draft");
         updateWithFiles.then().assertThat()
                 .statusCode(BAD_REQUEST.getStatusCode())
-                .body("message", contains("Only superusers can add files."));
+                .body("message", containsString(BundleUtil.getStringFromBundle("jsonparser.error.parsing.files")));
 
         JsonObjectBuilder updateWithoutFilesBuilder = JsonUtil.createObjectBuilder();
         datasetVersionJson.forEach((key, value) -> {
