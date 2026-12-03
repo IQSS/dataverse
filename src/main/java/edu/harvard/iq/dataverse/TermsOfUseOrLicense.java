@@ -8,6 +8,7 @@ package edu.harvard.iq.dataverse;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -286,6 +287,31 @@ public class TermsOfUseOrLicense implements Serializable {
         return true;
     }
 
+    public boolean equalsIgnoringIds(Object object) {
+        if (!(object instanceof TermsOfUseOrLicense)) {
+            return false;
+        }
+        TermsOfUseOrLicense other = (TermsOfUseOrLicense) object;
+        if (!Objects.equals(getTermsOfUse(), other.getTermsOfUse())
+                || !Objects.equals(getConfidentialityDeclaration(), other.getConfidentialityDeclaration())
+                || !Objects.equals(getSpecialPermissions(), other.getSpecialPermissions())
+                || !Objects.equals(getRestrictions(), other.getRestrictions())
+                || !Objects.equals(getCitationRequirements(), other.getCitationRequirements())
+                || !Objects.equals(getDepositorRequirements(), other.getDepositorRequirements())
+                || !Objects.equals(getConditions(), other.getConditions())
+                || !Objects.equals(getDisclaimer(), other.getDisclaimer())) {
+            return false;
+        }
+
+        License thisLicense = getLicense();
+        License otherLicense = other.getLicense();
+        if (thisLicense == null || otherLicense == null) {
+            return thisLicense == otherLicense;
+        }
+        return Objects.equals(thisLicense.getName(), otherLicense.getName())
+                && Objects.equals(thisLicense.getUri(), otherLicense.getUri());
+    }
+
     @Override
     public String toString() {
         return this.getClass().getCanonicalName() + "[ id=" + id + " ]";
@@ -299,4 +325,3 @@ public class TermsOfUseOrLicense implements Serializable {
         this.fileMetadataList = fileMetadataList;
     }
 }
-

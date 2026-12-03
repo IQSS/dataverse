@@ -14,17 +14,26 @@ import com.google.gson.reflect.TypeToken;
 import edu.harvard.iq.dataverse.DataFile;
 import edu.harvard.iq.dataverse.DataFile.ChecksumType;
 import edu.harvard.iq.dataverse.DataFileTag;
+import edu.harvard.iq.dataverse.DataFileServiceBean;
+import edu.harvard.iq.dataverse.DatasetVersion;
 import edu.harvard.iq.dataverse.FileMetadata;
+import edu.harvard.iq.dataverse.TermsOfUseOrLicense;
 import edu.harvard.iq.dataverse.api.Util;
 import edu.harvard.iq.dataverse.dataaccess.DataAccess;
+import edu.harvard.iq.dataverse.license.License;
+import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.util.BundleUtil;
+import edu.harvard.iq.dataverse.util.StringUtil;
 
+import jakarta.json.JsonArray;
+import jakarta.json.JsonException;
+import jakarta.json.JsonValue;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
-import java.util.ResourceBundle;
+import java.util.Set;
 import java.util.logging.Logger;
-import java.util.stream.Collectors;
 
 /**
  * This is used in conjunction with the AddReplaceFileHelper
@@ -67,6 +76,38 @@ public class OptionalFileParams {
     
     private String provFreeForm;
     public static final String PROVENANCE_FREEFORM_ATTR_NAME = "provFreeForm";
+
+    private String termsOfUse;
+    public static final String TERMS_OF_USE_ATTR_NAME = "termsOfUse";
+
+    private String confidentialityDeclaration;
+    public static final String CONFIDENTIALITY_DECLARATION_ATTR_NAME = "confidentialityDeclaration";
+
+    private String specialPermissions;
+    public static final String SPECIAL_PERMISSIONS_ATTR_NAME = "specialPermissions";
+
+    private String restrictions;
+    public static final String RESTRICTIONS_ATTR_NAME = "restrictions";
+
+    private String citationRequirements;
+    public static final String CITATION_REQUIREMENTS_ATTR_NAME = "citationRequirements";
+
+    private String depositorRequirements;
+    public static final String DEPOSITOR_REQUIREMENTS_ATTR_NAME = "depositorRequirements";
+
+    private String conditions;
+    public static final String CONDITIONS_ATTR_NAME = "conditions";
+
+    private String disclaimer;
+    public static final String DISCLAIMER_ATTR_NAME = "disclaimer";
+
+    private License license;
+    public static final String LICENSE_ATTR_NAME = "license";
+    public static final String LICENSE_NAME_ATTR_NAME = "name";
+    public static final String LICENSE_URI_ATTR_NAME = "uri";
+
+    private String licenseName;
+    private String licenseUri;
     
     private boolean restrict = false;
     public static final String RESTRICT_ATTR_NAME = "restrict";
@@ -91,7 +132,7 @@ public class OptionalFileParams {
 
     public OptionalFileParams() {
     }
-    
+
     public OptionalFileParams(String jsonData) throws DataFileTagException{
         
         if (jsonData != null){
@@ -178,6 +219,94 @@ public class OptionalFileParams {
         this.provFreeForm = provFreeForm;
     }
 
+    public String getTermsOfUse() {
+        return termsOfUse;
+    }
+
+    public void setTermsOfUse(String termsOfUse) {
+        this.termsOfUse = termsOfUse;
+    }
+
+    public String getConfidentialityDeclaration() {
+        return confidentialityDeclaration;
+    }
+
+    public void setConfidentialityDeclaration(String confidentialityDeclaration) {
+        this.confidentialityDeclaration = confidentialityDeclaration;
+    }
+
+    public String getSpecialPermissions() {
+        return specialPermissions;
+    }
+
+    public void setSpecialPermissions(String specialPermissions) {
+        this.specialPermissions = specialPermissions;
+    }
+
+    public String getRestrictions() {
+        return restrictions;
+    }
+
+    public void setRestrictions(String restrictions) {
+        this.restrictions = restrictions;
+    }
+
+    public String getCitationRequirements() {
+        return citationRequirements;
+    }
+
+    public void setCitationRequirements(String citationRequirements) {
+        this.citationRequirements = citationRequirements;
+    }
+
+    public String getDepositorRequirements() {
+        return depositorRequirements;
+    }
+
+    public void setDepositorRequirements(String depositorRequirements) {
+        this.depositorRequirements = depositorRequirements;
+    }
+
+    public String getConditions() {
+        return conditions;
+    }
+
+    public void setConditions(String conditions) {
+        this.conditions = conditions;
+    }
+
+    public String getDisclaimer() {
+        return disclaimer;
+    }
+
+    public void setDisclaimer(String disclaimer) {
+        this.disclaimer = disclaimer;
+    }
+
+    public License getLicense() {
+        return license;
+    }
+
+    public void setLicense(License license) {
+        this.license = license;
+    }
+
+    public String getLicenseName() {
+        return licenseName;
+    }
+
+    public void setLicenseName(String licenseName) {
+        this.licenseName = licenseName;
+    }
+
+    public String getLicenseUri() {
+        return licenseUri;
+    }
+
+    public void setLicenseUri(String licenseUri) {
+        this.licenseUri = licenseUri;
+    }
+
     public void setRestriction(boolean restrict){
         this.restrict = restrict;
     }
@@ -216,6 +345,50 @@ public class OptionalFileParams {
     
     public boolean hasProvFreeform() {
         return provFreeForm != null;
+    }
+
+    public boolean hasTermsOfUse() {
+        return termsOfUse != null;
+    }
+
+    public boolean hasConfidentialityDeclaration() {
+        return confidentialityDeclaration != null;
+    }
+
+    public boolean hasSpecialPermissions() {
+        return specialPermissions != null;
+    }
+
+    public boolean hasRestrictions() {
+        return restrictions != null;
+    }
+
+    public boolean hasCitationRequirements() {
+        return citationRequirements != null;
+    }
+
+    public boolean hasDepositorRequirements() {
+        return depositorRequirements != null;
+    }
+
+    public boolean hasConditions() {
+        return conditions != null;
+    }
+
+    public boolean hasDisclaimer() {
+        return disclaimer != null;
+    }
+
+    public boolean hasLicense() {
+        return license != null;
+    }
+
+    public boolean hasLicenseName() {
+        return licenseName != null;
+    }
+
+    public boolean hasLicenseUri() {
+        return licenseUri != null;
     }
 
 	public boolean hasStorageIdentifier() {
@@ -320,33 +493,25 @@ public class OptionalFileParams {
         // -------------------------------
         // get description as string
         // -------------------------------
-        if ((jsonObj.has(DESCRIPTION_ATTR_NAME)) && (!jsonObj.get(DESCRIPTION_ATTR_NAME).isJsonNull())){
-            
-            this.description = jsonObj.get(DESCRIPTION_ATTR_NAME).getAsString();
-        }       
+        this.description = getOptionalString(jsonObj, DESCRIPTION_ATTR_NAME);
 
         // -------------------------------
         // get directory label as string
         // -------------------------------
-        if ((jsonObj.has(DIRECTORY_LABEL_ATTR_NAME)) && (!jsonObj.get(DIRECTORY_LABEL_ATTR_NAME).isJsonNull())){
-
-            this.directoryLabel = jsonObj.get(DIRECTORY_LABEL_ATTR_NAME).getAsString();
-        }
+        this.directoryLabel = getOptionalString(jsonObj, DIRECTORY_LABEL_ATTR_NAME);
         
         // -------------------------------
         // get directory label as string
         // -------------------------------
-        if ((jsonObj.has(LABEL_ATTR_NAME)) && (!jsonObj.get(LABEL_ATTR_NAME).isJsonNull())){
-
-            this.label = jsonObj.get(LABEL_ATTR_NAME).getAsString();
-        }
+        this.label = getOptionalString(jsonObj, LABEL_ATTR_NAME);
         
         // -------------------------------
         // get freeform provenance as string
         // -------------------------------
-        if ((jsonObj.has(PROVENANCE_FREEFORM_ATTR_NAME)) && (!jsonObj.get(PROVENANCE_FREEFORM_ATTR_NAME).isJsonNull())){
+        this.provFreeForm = getOptionalString(jsonObj, PROVENANCE_FREEFORM_ATTR_NAME);
 
-            this.provFreeForm = jsonObj.get(PROVENANCE_FREEFORM_ATTR_NAME).getAsString();
+        if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+            loadTermsOfUseOrLicenseFields(jsonObj);
         }
         
         // -------------------------------
@@ -379,35 +544,29 @@ public class OptionalFileParams {
             }
 
         }
-        
+
         // -------------------------------
         // get file name as string
         // -------------------------------
-        if ((jsonObj.has(FILE_NAME_ATTR_NAME)) && (!jsonObj.get(FILE_NAME_ATTR_NAME).isJsonNull())){
-
-            this.fileName = jsonObj.get(FILE_NAME_ATTR_NAME).getAsString();
-        }
+        this.fileName = getOptionalString(jsonObj, FILE_NAME_ATTR_NAME);
         
         // -------------------------------
         // get mimetype as string
         // -------------------------------
-        if ((jsonObj.has(MIME_TYPE_ATTR_NAME)) && (!jsonObj.get(MIME_TYPE_ATTR_NAME).isJsonNull())){
-
-            this.mimeType = jsonObj.get(MIME_TYPE_ATTR_NAME).getAsString();
-        }
+        this.mimeType = getOptionalString(jsonObj, MIME_TYPE_ATTR_NAME);
         
         // -------------------------------
         // get md5 checkSum as string
         // -------------------------------
-        if ((jsonObj.has(LEGACY_CHECKSUM_ATTR_NAME)) && (!jsonObj.get(LEGACY_CHECKSUM_ATTR_NAME).isJsonNull())){
-
-            this.checkSumValue = jsonObj.get(LEGACY_CHECKSUM_ATTR_NAME).getAsString().toLowerCase();
+        String legacyChecksum = getOptionalString(jsonObj, LEGACY_CHECKSUM_ATTR_NAME);
+        if (legacyChecksum != null) {
+            this.checkSumValue = legacyChecksum.toLowerCase();
             this.checkSumType= ChecksumType.MD5;
         }
         // -------------------------------
         // get checkSum type and value
         // -------------------------------
-        else if ((jsonObj.has(CHECKSUM_OBJECT_NAME)) && (!jsonObj.get(CHECKSUM_OBJECT_NAME).isJsonNull())){
+        else if (jsonObj.has(CHECKSUM_OBJECT_NAME) && !jsonObj.get(CHECKSUM_OBJECT_NAME).isJsonNull()){
 
             this.checkSumValue = ((JsonObject) jsonObj.get(CHECKSUM_OBJECT_NAME)).get(CHECKSUM_OBJECT_VALUE).getAsString().toLowerCase();
             this.checkSumType = ChecksumType.fromString(((JsonObject) jsonObj.get(CHECKSUM_OBJECT_NAME)).get(CHECKSUM_OBJECT_TYPE).getAsString());
@@ -463,6 +622,29 @@ public class OptionalFileParams {
            
         }
        
+    }
+
+    private void loadTermsOfUseOrLicenseFields(JsonObject jsonObj) {
+        termsOfUse = getOptionalString(jsonObj, TERMS_OF_USE_ATTR_NAME);
+        confidentialityDeclaration = getOptionalString(jsonObj, CONFIDENTIALITY_DECLARATION_ATTR_NAME);
+        specialPermissions = getOptionalString(jsonObj, SPECIAL_PERMISSIONS_ATTR_NAME);
+        restrictions = getOptionalString(jsonObj, RESTRICTIONS_ATTR_NAME);
+        citationRequirements = getOptionalString(jsonObj, CITATION_REQUIREMENTS_ATTR_NAME);
+        depositorRequirements = getOptionalString(jsonObj, DEPOSITOR_REQUIREMENTS_ATTR_NAME);
+        conditions = getOptionalString(jsonObj, CONDITIONS_ATTR_NAME);
+        disclaimer = getOptionalString(jsonObj, DISCLAIMER_ATTR_NAME);
+
+        if (jsonObj.has(LICENSE_ATTR_NAME) && !jsonObj.get(LICENSE_ATTR_NAME).isJsonNull()) {
+            JsonObject licenseJson = jsonObj.getAsJsonObject(LICENSE_ATTR_NAME);
+            licenseName = getOptionalString(licenseJson, LICENSE_NAME_ATTR_NAME);
+            licenseUri = getOptionalString(licenseJson, LICENSE_URI_ATTR_NAME);
+        }
+    }
+
+    private static String getOptionalString(JsonObject jsonObj, String key) {
+        return jsonObj.has(key) && !jsonObj.get(key).isJsonNull()
+                ? jsonObj.get(key).getAsString()
+                : null;
     }
   
     private void addFileDataTags(List<String> potentialTags) throws DataFileTagException{
@@ -554,6 +736,143 @@ public class OptionalFileParams {
         // ---------------------------
         replaceFileDataTagsInFile(fm.getDataFile());
        
+    }
+
+    /**
+     * Validates that all files with terms of use in the request have identical custom terms of use,
+     * and that they match any other existing files in the dataset version with custom terms of use.
+     *
+     * @param files The JSON array of files to validate.
+     * @param datasetVersion The dataset version to validate against.
+     * @param fileService The DataFileServiceBean to use for validation.
+     * @return The existing TermsOfUseOrLicense object found in the dataset version that does not conflict with the new values, or null if none were found.
+     * @throws TermsOfUseOrLicenseException If there are existing conflicting terms of use or if validation fails.
+     * @throws DataFileTagException If there is an issue with data file tags.
+     */
+    public static TermsOfUseOrLicense validateMultipleTermsOfUse(JsonArray files, DatasetVersion datasetVersion,
+                                                  DataFileServiceBean fileService)
+            throws TermsOfUseOrLicenseException, DataFileTagException {
+        if (!FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+            return null;
+        }
+
+        TermsOfUseOrLicense lastTermsOfUse = null;
+        Set<Long> updatedFilesWithTermsOfUse = new HashSet<>();
+        try {
+            for (JsonValue element : files) {
+                jakarta.json.JsonObject file = element.asJsonObject();
+                OptionalFileParams params = new OptionalFileParams(file.toString());
+                params.validateTerms();
+                if (!params.hasTermsOfUse()) {
+                    continue;
+                }
+
+                TermsOfUseOrLicense terms = new TermsOfUseOrLicense();
+                terms.setTermsOfUse(params.getTermsOfUse());
+                terms.setConfidentialityDeclaration(params.getConfidentialityDeclaration());
+                terms.setSpecialPermissions(params.getSpecialPermissions());
+                terms.setRestrictions(params.getRestrictions());
+                terms.setCitationRequirements(params.getCitationRequirements());
+                terms.setDepositorRequirements(params.getDepositorRequirements());
+                terms.setConditions(params.getConditions());
+                terms.setDisclaimer(params.getDisclaimer());
+                if (lastTermsOfUse != null && !lastTermsOfUse.equalsIgnoringIds(terms)) {
+                    throw new TermsOfUseOrLicenseException(
+                            "Files with terms of use in the request must all have identical custom terms of use.");
+                }
+                lastTermsOfUse = terms;
+
+                Long dataFileId = getDataFileId(file);
+                if (dataFileId != null) {
+                    updatedFilesWithTermsOfUse.add(dataFileId);
+                }
+            }
+        } catch (IllegalStateException | IllegalArgumentException | ClassCastException | ArithmeticException ex) {
+            throw new JsonException("Invalid file parameters", ex);
+        }
+        if (lastTermsOfUse == null) {
+            return null;
+        }
+        if (datasetVersion == null) {
+            throw new TermsOfUseOrLicenseException("Unable to determine dataset version for terms of use validation.");
+        }
+        TermsOfUseOrLicense datasetTerms = datasetVersion.getDefaultTermsOfUseOrLicense();
+        if (datasetTerms != null && !StringUtil.isEmpty(datasetTerms.getTermsOfUse())) {
+            throw new TermsOfUseOrLicenseException(
+                    "The dataset version has a default terms of use. Individual files can only specify a license.");
+        }
+
+        return getNotConflictingExistingTermsOfUse(lastTermsOfUse, updatedFilesWithTermsOfUse, datasetVersion, fileService);
+    }
+
+    /**
+     * Existing files not in the request should have the same values as the new terms of use.
+     *
+     * @param newTermsOfUse The new terms of use to validate against existing terms of use outside the request.
+     * @param updatedFilesWithTermsOfUse The set of data file IDs that have terms of use in the request.
+     * @param datasetVersion The dataset version to validate against.
+     * @param fileService The DataFileServiceBean to use for validation.
+     * @return The existing TermsOfUseOrLicense object found in the dataset version, or a new object with the new/updated values.
+     * @throws TermsOfUseOrLicenseException If there are conflicting terms of use or if validation fails.
+     */
+    private static TermsOfUseOrLicense getNotConflictingExistingTermsOfUse(TermsOfUseOrLicense newTermsOfUse, Set<Long> updatedFilesWithTermsOfUse, DatasetVersion datasetVersion, DataFileServiceBean fileService)
+        throws TermsOfUseOrLicenseException {
+        if (fileService == null) {
+            // TODO this is not a validation error
+            throw new TermsOfUseOrLicenseException("Unable to validate against existing files with terms of use.");
+        }
+        TermsOfUseOrLicense existingTerms = fileService.findFirstFileCustomTerms(datasetVersion.getId());
+        if (existingTerms != null && existingTerms.equalsIgnoringIds(newTermsOfUse)) {
+            return existingTerms;
+        }
+        Long conflictingFileId = fileService.findFileWithCustomTermsOutsideDataFiles(
+                datasetVersion.getId(), updatedFilesWithTermsOfUse);
+        if (conflictingFileId != null) {
+            throw new TermsOfUseOrLicenseException(
+                    "The dataset version has a file with different terms of use: " + conflictingFileId);
+        }
+        return newTermsOfUse;
+    }
+
+    /**
+     * Get the data file ID from the JSON object. It checks for the "dataFile" object and its "id" property,
+     * as well as the "dataFileId" and "fileToReplaceId" properties in the root object.
+     *
+     * @param file The JSON object representing the file.
+     * @return The data file ID if found, or null if not found.
+     */
+    private static Long getDataFileId(jakarta.json.JsonObject file) {
+        jakarta.json.JsonObject dataFile = !file.containsKey("dataFile") || file.isNull("dataFile")
+                ? null : file.getJsonObject("dataFile");
+        if (dataFile != null && dataFile.containsKey("id") && !dataFile.isNull("id")) {
+            return dataFile.getJsonNumber("id").longValueExact();
+        }
+        for (String idProperty : List.of("dataFileId", "fileToReplaceId")) {
+            if (file.containsKey(idProperty) && !file.isNull(idProperty)) {
+                return file.getJsonNumber(idProperty).longValueExact();
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Validates that the terms of use and license fields are consistent.
+     *
+     * @throws TermsOfUseOrLicenseException If there are conflicting terms of use or license fields.
+     */
+    public void validateTerms() throws TermsOfUseOrLicenseException {
+        if (!FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+            return;
+        }
+
+        if ((hasLicenseName() || hasLicenseUri()) && hasTermsOfUse()) {
+            throw new TermsOfUseOrLicenseException("Please provide either a license or terms of use, not both.");
+        }
+        if (!hasTermsOfUse() && (hasConfidentialityDeclaration() || hasSpecialPermissions() || hasRestrictions()
+                || hasCitationRequirements() || hasDepositorRequirements() || hasConditions() || hasDisclaimer())) {
+            throw new TermsOfUseOrLicenseException(
+                    "Please provide terms of use (and no license) when providing related fields.");
+        }
     }
     
 

@@ -27,6 +27,7 @@ import edu.harvard.iq.dataverse.datasetutility.AddReplaceFileHelper;
 import edu.harvard.iq.dataverse.datasetutility.DataFileTagException;
 import edu.harvard.iq.dataverse.datasetutility.NoFilesException;
 import edu.harvard.iq.dataverse.datasetutility.OptionalFileParams;
+import edu.harvard.iq.dataverse.datasetutility.TermsOfUseOrLicenseException;
 import edu.harvard.iq.dataverse.datasetversionsummaries.DatasetVersionSummary;
 import edu.harvard.iq.dataverse.engine.command.Command;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
@@ -3283,6 +3284,18 @@ public class Datasets extends AbstractApiBean {
         OptionalFileParams optionalFileParams = null;
         msgt("(api) jsonData: " + jsonData);
 
+        TermsOfUseOrLicense sharedFileTermsOfUse = null;
+        if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+            try {
+                var builder = JsonUtil.createArrayBuilder();
+                builder.add((JsonObject) JsonUtil.getJsonValue(jsonData));
+                sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUse(builder.build(), dataset.getLatestVersion(), fileService);
+            } catch (TermsOfUseOrLicenseException | DataFileTagException ex) {
+                return error(BAD_REQUEST, ex.getMessage());
+            } catch (JsonException | com.google.gson.JsonParseException | ClassCastException ex) {
+                return error(BAD_REQUEST, BundleUtil.getStringFromBundle("file.addreplace.error.parsing"));
+            }
+        }
         try {
             optionalFileParams = new OptionalFileParams(jsonData);
         } catch (DataFileTagException ex) {
@@ -4606,6 +4619,26 @@ public class Datasets extends AbstractApiBean {
             return badRequest(BundleUtil.getStringFromBundle("datasets.api.globusuploaddisabled"));
         }
 
+        JsonObject jsonObject = null;
+        try {
+            jsonObject = JsonUtil.getJsonObject(jsonData);
+        } catch (Exception ex) {
+            logger.fine("Error parsing json: " + jsonData + " " + ex.getMessage());
+            return badRequest("Error parsing json body");
+        }
+
+        TermsOfUseOrLicense sharedFileTermsOfUse = null;
+        if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+            try {
+                JsonArray files = (JsonArray) jsonObject.get("files");
+                sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUse(files, dataset.getLatestVersion(), fileService);
+            } catch (TermsOfUseOrLicenseException | DataFileTagException ex) {
+                return error(BAD_REQUEST, ex.getMessage());
+            } catch (JsonException | com.google.gson.JsonParseException | ClassCastException ex) {
+                return error(BAD_REQUEST, BundleUtil.getStringFromBundle("file.addreplace.error.parsing"));
+            }
+        }
+
         // Check if the dataset is already locked
         // We are reusing the code and logic used by various command to determine
         // if there are any locks on the dataset that would prevent the current
@@ -4615,15 +4648,6 @@ public class Datasets extends AbstractApiBean {
             permissionService.checkEditDatasetLock(dataset, dataverseRequest, null);
         } catch (IllegalCommandException icex) {
             return error(Response.Status.FORBIDDEN, "Dataset " + datasetId + " is locked: " + icex.getLocalizedMessage());
-        }
-
-        JsonObject jsonObject = null;
-        try {
-            jsonObject = JsonUtil.getJsonObject(jsonData);
-        } catch (Exception ex) {
-            logger.fine("Error parsing json: " + jsonData + " " + ex.getMessage());
-            return badRequest("Error parsing json body");
-
         }
 
         //------------------------------------
@@ -4636,7 +4660,6 @@ public class Datasets extends AbstractApiBean {
                 );
             }
         }
-
 
         String lockInfoMessage = "Globus Upload API started ";
         DatasetLock lock = datasetService.addDatasetLock(dataset.getId(), DatasetLock.Reason.GlobusUpload,
@@ -5019,6 +5042,18 @@ public class Datasets extends AbstractApiBean {
             return wr.getResponse();
         }
 
+        TermsOfUseOrLicense sharedFileTermsOfUse = null;
+        if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+            try {
+                JsonArray files = (JsonArray) JsonUtil.getJsonValue(jsonData);
+                sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUse(files, dataset.getLatestVersion(), fileService);
+            } catch (TermsOfUseOrLicenseException | DataFileTagException ex) {
+                return error(BAD_REQUEST, ex.getMessage());
+            } catch (JsonException | com.google.gson.JsonParseException | ClassCastException ex) {
+                return error(BAD_REQUEST, BundleUtil.getStringFromBundle("file.addreplace.error.parsing"));
+            }
+        }
+
         dataset.getLocks().forEach(dl -> {
             logger.info(dl.toString());
         });
@@ -5096,12 +5131,28 @@ public class Datasets extends AbstractApiBean {
             return wr.getResponse();
         }
 
+        //------------------------------------
+        // (3) Validate the JSON data and extract existing file terms if applicable
+        // --------------------------------------
+
+        TermsOfUseOrLicense sharedFileTermsOfUse = null;
+        if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+            try {
+                JsonArray files = (JsonArray) JsonUtil.getJsonValue(jsonData);
+                sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUse(files, dataset.getLatestVersion(), fileService);
+            } catch (TermsOfUseOrLicenseException | DataFileTagException | ClassCastException ex) {
+                return error(BAD_REQUEST, ex.getMessage());
+            } catch (JsonException | com.google.gson.JsonParseException ex) {
+                return error(BAD_REQUEST, BundleUtil.getStringFromBundle("file.addreplace.error.parsing"));
+            }
+        }
+
         dataset.getLocks().forEach(dl -> {
             logger.info(dl.toString());
         });
 
         //------------------------------------
-        // (2a) Make sure dataset does not have package file
+        // (4) Make sure dataset does not have package file
         // --------------------------------------
 
         for (DatasetVersion dv : dataset.getVersions()) {
@@ -5151,6 +5202,8 @@ public class Datasets extends AbstractApiBean {
 
             // Parse the JSON array
             JsonArray jsonArray = JsonUtil.getJsonArray(jsonData);
+            TermsOfUseOrLicense sharedFileTermsOfUse =
+                    OptionalFileParams.validateMultipleTermsOfUse(jsonArray, dataset.getLatestVersion(), fileService);
 
             // Get the latest version of the dataset
             DatasetVersion latestVersion = dataset.getLatestVersion();
@@ -5272,13 +5325,16 @@ public class Datasets extends AbstractApiBean {
         } catch (JsonException ex) {
             logger.log(Level.WARNING, "Dataset metadata update: exception while parsing JSON: {0}", ex);
             return error(BAD_REQUEST, BundleUtil.getStringFromBundle("file.addreplace.error.parsing"));
-        } catch (DataFileTagException de) {
+        } catch (TermsOfUseOrLicenseException | DataFileTagException de) {
             return error(BAD_REQUEST, de.getMessage());
+        } catch (com.google.gson.JsonParseException ex) {
+            return error(BAD_REQUEST, BundleUtil.getStringFromBundle("file.addreplace.error.parsing"));
         }catch (Exception e) {
             logger.log(Level.WARNING, "Dataset metadata update: exception while processing:{0}", e);
             return error(Response.Status.INTERNAL_SERVER_ERROR, "Error updating metadata for DataFiles: " + e);
         }
     }
+
     /**
      * API to retrieve curation assignments and statuses for datasets.
      *

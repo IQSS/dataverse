@@ -272,6 +272,9 @@ public class Files extends AbstractApiBean {
                     // (2b) Load up optional params via JSON
                     //  - Will skip extra attributes which includes fileToReplaceId and forceReplace
                     optionalFileParams = new OptionalFileParams(jsonData);
+                    if(optionalFileParams.hasTermsOfUse()) {
+                        return error(BAD_REQUEST, "The 'termsOfUse' attribute is not supported in the Files API. Use Datasets API");
+                    }
                 } catch (DataFileTagException ex) {
                     return error(BAD_REQUEST, ex.getMessage());
                 }
@@ -493,6 +496,9 @@ public class Files extends AbstractApiBean {
                         // (2b) Load up optional params via JSON
                         //  - Will skip extra attributes which includes fileToReplaceId and forceReplace
                         optionalFileParams = new OptionalFileParams(jsonData);
+                        if(optionalFileParams.hasTermsOfUse()) {
+                            return error(BAD_REQUEST, "The 'termsOfUse' attribute is not supported in the Files API. Use Datasets API");
+                        }
                     } catch (DataFileTagException ex) {
                         return error(BAD_REQUEST, ex.getMessage());
                     }

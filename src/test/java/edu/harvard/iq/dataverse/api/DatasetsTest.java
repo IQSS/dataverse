@@ -1,10 +1,18 @@
 package edu.harvard.iq.dataverse.api;
 
+import edu.harvard.iq.dataverse.DataFileServiceBean;
 import edu.harvard.iq.dataverse.Dataset;
+import edu.harvard.iq.dataverse.DatasetVersion;
+import edu.harvard.iq.dataverse.PermissionServiceBean;
 import edu.harvard.iq.dataverse.GlobalId;
 import edu.harvard.iq.dataverse.api.dto.LicenseUpdateRequest;
+import edu.harvard.iq.dataverse.authorization.Permission;
+import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
+import edu.harvard.iq.dataverse.dataaccess.GlobusAccessibleStore;
+import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.pidproviders.doi.AbstractDOIProvider;
 import edu.harvard.iq.dataverse.settings.FeatureFlags;
+import edu.harvard.iq.dataverse.util.SystemConfig;
 import edu.harvard.iq.dataverse.util.testing.FeatureFlag;
 import edu.harvard.iq.dataverse.util.testing.LocalFeatureFlags;
 import jakarta.ws.rs.Path;
@@ -15,6 +23,7 @@ import org.junit.jupiter.api.Test;
 
 import java.net.URI;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -22,14 +31,96 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.never;
 
 @LocalFeatureFlags
 public class DatasetsTest {
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
+    public void testFileEndpointsRejectInvalidTermsBeforeProcessing() throws Exception {
+        Datasets datasets = spy(new Datasets());
+        Dataset dataset = mock(Dataset.class);
+        DatasetVersion version = new DatasetVersion();
+        AuthenticatedUser user = mock(AuthenticatedUser.class);
+        ContainerRequestContext context = mock(ContainerRequestContext.class);
+        DataverseRequest request = mock(DataverseRequest.class);
+        datasets.systemConfig = mock(SystemConfig.class);
+        datasets.permissionSvc = mock(PermissionServiceBean.class);
+        datasets.permissionService = mock(PermissionServiceBean.class);
+        datasets.fileService = mock(DataFileServiceBean.class);
+        when(datasets.systemConfig.isHTTPUpload()).thenReturn(true);
+        when(datasets.systemConfig.isGlobusUpload()).thenReturn(true);
+        when(dataset.getLatestVersion()).thenReturn(version);
+        when(dataset.getEffectiveStorageDriverId()).thenReturn("test");
+        doReturn(dataset).when(datasets).findDatasetOrDie("1");
+        doReturn(user).when(datasets).getRequestUser(context);
+        doReturn(user).when(datasets).getRequestAuthenticatedUserOrDie(context);
+        doReturn(request).when(datasets).createDataverseRequest(user);
+        var permissionQuery = mock(PermissionServiceBean.RequestPermissionQuery.class);
+        when(datasets.permissionSvc.requestOn(request, dataset)).thenReturn(permissionQuery);
+        when(permissionQuery.has(Permission.EditDataset)).thenReturn(true);
+
+        String invalidFile = "{\"termsOfUse\":\"Terms\",\"license\":{\"name\":\"License\"}}";
+        String invalidFiles = "[{\"description\":\"first file\",\"restrict\":true}," + invalidFile + "]";
+        assertTermsError(datasets.addFileToDataset(context, "1", invalidFile, null, null, null));
+        assertTermsError(datasets.addFilesToDataset(context, "1", invalidFiles));
+        assertTermsError(datasets.replaceFilesInDataset(context, "1", invalidFiles));
+        assertTermsError(datasets.updateMultipleFileMetadata(context, invalidFiles, "1"));
+        try (var globus = org.mockito.Mockito.mockStatic(GlobusAccessibleStore.class)) {
+            globus.when(() -> GlobusAccessibleStore.acceptsGlobusTransfers("test")).thenReturn(true);
+            assertTermsError(datasets.addGlobusFilesToDataset(
+                    context, "1", "{\"files\":" + invalidFiles + "}", null));
+        }
+        assertEquals(400, datasets.addFilesToDataset(context, "1",
+                "[{\"termsOfUse\":\"Terms\",\"dataFileId\":1.5}]").getStatus());
+        assertEquals(400, datasets.addFileToDataset(context, "1", "[]", null, null, null).getStatus());
+        assertEquals(400, datasets.addFilesToDataset(context, "1", "{}").getStatus());
+        assertEquals(400, datasets.replaceFilesInDataset(context, "1", "{}").getStatus());
+        try (var globus = org.mockito.Mockito.mockStatic(GlobusAccessibleStore.class)) {
+            globus.when(() -> GlobusAccessibleStore.acceptsGlobusTransfers("test")).thenReturn(true);
+            assertEquals(400, datasets.addGlobusFilesToDataset(context, "1", "{\"files\":{}}", null).getStatus());
+        }
+        when(datasets.fileService.findFirstFileCustomTerms(version.getId()))
+                .thenThrow(new IllegalStateException("Database unavailable"));
+        assertThrows(IllegalStateException.class, () -> datasets.addFileToDataset(context, "1",
+                "{\"termsOfUse\":\"Terms\"}", null, null, null));
+        assertThrows(IllegalStateException.class, () -> datasets.addFilesToDataset(context, "1",
+                "[{\"termsOfUse\":\"Terms\"}]"));
+        assertThrows(IllegalStateException.class, () -> datasets.replaceFilesInDataset(context, "1",
+                "[{\"termsOfUse\":\"Terms\"}]"));
+        try (var globus = org.mockito.Mockito.mockStatic(GlobusAccessibleStore.class)) {
+            globus.when(() -> GlobusAccessibleStore.acceptsGlobusTransfers("test")).thenReturn(true);
+            assertThrows(IllegalStateException.class, () -> datasets.addGlobusFilesToDataset(
+                    context, "1", "{\"files\":[{\"termsOfUse\":\"Terms\"}]}", null));
+        }
+        verify(dataset, never()).getOrCreateEditVersion();
+
+        DatasetVersion packageVersion = mock(DatasetVersion.class);
+        when(packageVersion.isHasPackageFile()).thenReturn(true);
+        when(dataset.getVersions()).thenReturn(List.of(packageVersion));
+        assertEquals(403, datasets.addFileToDataset(context, "1", invalidFile, null, null, null).getStatus());
+        assertEquals(403, datasets.addFilesToDataset(context, "1", invalidFiles).getStatus());
+        assertEquals(403, datasets.replaceFilesInDataset(context, "1", invalidFiles).getStatus());
+        try (var globus = org.mockito.Mockito.mockStatic(GlobusAccessibleStore.class)) {
+            globus.when(() -> GlobusAccessibleStore.acceptsGlobusTransfers("test")).thenReturn(true);
+            assertEquals(403, datasets.addGlobusFilesToDataset(
+                    context, "1", "{\"files\":" + invalidFiles + "}", null).getStatus());
+        }
+    }
+
+    private void assertTermsError(Response response) {
+        assertEquals(400, response.getStatus());
+        assertEquals("Please provide either a license or terms of use, not both.",
+                ((jakarta.json.JsonObject) response.getEntity()).getString("message"));
+    }
 
     @Test
     @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
