@@ -162,25 +162,29 @@ public class FileDownloadServiceBean implements java.io.Serializable {
 
             Timestamp timestamp = null;
             //Reset values
+            DatasetVersion datasetVersion = guestbookResponse == null
+                    ? null : guestbookResponse.getDatasetVersion();
 
             for (DataFile df : selectedDataFiles) {
                 //DataFile df = datafileService.findCheapAndEasy(new Long(idAsString));
                 if (df != null) {
-                    if (useCustomZipService) {
-                        if (zipServiceKey == null) {
-                            zipServiceKey = generateServiceKey();
-                        }
-                        if (timestamp == null) {
-                            timestamp = new Timestamp(new Date().getTime());
-                        }
-                        
+
+                    if (zipServiceKey == null) {
+                        zipServiceKey = generateServiceKey();
+                    }
+                    if (timestamp == null) {
+                        timestamp = new Timestamp(new Date().getTime());
+                    }
+
+
+                    if (datasetVersion != null) {
+                        addFileToCustomZipJob(zipServiceKey, df, timestamp, original,
+                                findFileMetadataForVersion(df, datasetVersion));
+                    } else {
                         addFileToCustomZipJob(zipServiceKey, df, timestamp, original);
                     }
                 }
             }
-
-        }
-        if (useCustomZipService) {
             redirectToCustomZipDownloadService(customZipDownloadUrl, zipServiceKey);
         } else {
             // Use the "normal" /api/access/datafiles/ API:
@@ -743,6 +747,17 @@ public class FileDownloadServiceBean implements java.io.Serializable {
     
     public void addFileToCustomZipJob(String key, DataFile dataFile, Timestamp timestamp, boolean orig) {
         addFileToCustomZipJob(key, dataFile, timestamp, orig, dataFile.getFileMetadata());
+    }
+
+    static FileMetadata findFileMetadataForVersion(DataFile dataFile, DatasetVersion datasetVersion) {
+        if (dataFile == null || datasetVersion == null || dataFile.getFileMetadatas() == null) {
+            return null;
+        }
+        return dataFile.getFileMetadatas().stream()
+                .filter(fileMetadata -> fileMetadata != null
+                        && datasetVersion.equals(fileMetadata.getDatasetVersion()))
+                .findFirst()
+                .orElse(null);
     }
 
     public void addFileToCustomZipJob(String key, DataFile dataFile, Timestamp timestamp, boolean orig,
