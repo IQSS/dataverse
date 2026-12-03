@@ -480,6 +480,10 @@ public class Dataverses extends AbstractApiBean {
         } catch (JsonParseException ex) {
             return error(Response.Status.BAD_REQUEST, "Error parsing dataset version: " + ex.getMessage());
         } catch (WrappedResponse ex) {
+            if (ex.getCause() instanceof JsonParseException jsonParseException
+                    && BundleUtil.getStringFromBundle("jsonparser.error.parsing.files").equals(jsonParseException.getMessage())) {
+                return badRequest(BundleUtil.getStringFromBundle("dataverses.api.create.dataset.error.scopedSuperuserFiles"));
+            }
             return ex.getResponse();
         }
     }
@@ -791,7 +795,7 @@ public class Dataverses extends AbstractApiBean {
             String message = jpe.getLocalizedMessage();
             logger.log(Level.SEVERE, "Error parsing dataset JSON. message: {0}", message);
             logger.log(Level.SEVERE, "Error parsing dataset json. Json: {0}", datasetJson);
-            throw new WrappedResponse(error(Status.BAD_REQUEST, "Error parsing Json: " + jpe.getMessage()));
+            throw new WrappedResponse(jpe, error(Status.BAD_REQUEST, "Error parsing Json: " + jpe.getMessage()));
         }
     }
 

@@ -627,7 +627,8 @@ public class DataversesIT {
         //create a dataset with files
         createDatasetResponse.prettyPrint();
         createDatasetResponse.then().assertThat()
-                .statusCode(BAD_REQUEST.getStatusCode());
+                .statusCode(BAD_REQUEST.getStatusCode())
+                .body("message", containsString(BundleUtil.getStringFromBundle("dataverses.api.create.dataset.error.scopedSuperuserFiles")));
         
         //should be ok to create a dataset without files...
         pathToJsonFile = "scripts/api/data/dataset-create-new.json";

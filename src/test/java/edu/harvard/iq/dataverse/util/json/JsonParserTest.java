@@ -1181,7 +1181,8 @@ public class JsonParserTest {
 
         // 1. parseFiles = false -> Expect Exception
         DatasetVersion dsv1 = new DatasetVersion();
-        assertThrows(JsonParseException.class, () -> sut.parseDatasetVersion(json, dsv1, false));
+        JsonParseException exception = assertThrows(JsonParseException.class, () -> sut.parseDatasetVersion(json, dsv1, false));
+        assertEquals("Files cannot be added.", exception.getMessage());
 
         // 2. parseFiles = true -> Should succeed
         DatasetVersion dsv2 = new DatasetVersion();

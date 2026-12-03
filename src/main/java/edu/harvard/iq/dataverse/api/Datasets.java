@@ -941,6 +941,9 @@ public class Datasets extends AbstractApiBean {
 
         } catch (JsonParseException ex) {
             logger.log(Level.SEVERE, "Semantic error parsing dataset version Json: " + ex.getMessage(), ex);
+            if (BundleUtil.getStringFromBundle("jsonparser.error.parsing.files").equals(ex.getMessage())) {
+                return error(Status.BAD_REQUEST, BundleUtil.getStringFromBundle("datasets.api.updateDraftVersion.error.filesNotAllowed"));
+            }
             return error( Response.Status.BAD_REQUEST, "Error parsing dataset version: " + ex.getMessage() );
 
         } catch (WrappedResponse ex) {
