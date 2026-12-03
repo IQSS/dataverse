@@ -940,8 +940,7 @@ public abstract class AbstractApiBean {
                 }
             throw new WrappedResponse(ex, illegalCommandExceptionResponse(ex));
         } catch (PermissionException ex) {
-            throw new WrappedResponse(error(Status.UNAUTHORIZED,
-                    BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")));
+            throw new WrappedResponse(permissionExceptionResponse(ex));
         } catch (InvalidFieldsCommandException ex) {
             throw new WrappedResponse(ex, badRequest(ex.getMessage(), ex.getFieldErrors()));
         } catch (InvalidCommandArgumentsException ex) {
@@ -1161,6 +1160,13 @@ public abstract class AbstractApiBean {
 
     protected Response permissionError( PermissionException pe ) {
         return permissionError(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted"));
+    }
+
+    protected Response permissionExceptionResponse(PermissionException ex) {
+        String message = ex instanceof UserFacingPermissionException
+                ? ex.getMessage()
+                : BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted");
+        return error(Status.UNAUTHORIZED, message);
     }
 
     protected Response illegalCommandExceptionResponse(IllegalCommandException ex) {

@@ -378,7 +378,9 @@ public class Users extends AbstractApiBean {
         try {
             JsonObject userJson = JsonUtil.getJsonObject(body);
             execCommand(new RegisterOIDCUserCommand(createDataverseRequest(GuestUser.get()), bearerToken.get(), jsonParser().parseUserDTO(userJson)));
-        } catch (JsonParseException | JsonParsingException e) {
+        } catch (JsonParseException e) {
+            return error(Response.Status.BAD_REQUEST, BundleUtil.getStringFromBundle("users.api.errors.invalidUserJson"));
+        } catch (JsonParsingException e) {
             return error(Response.Status.BAD_REQUEST, MessageFormat.format(BundleUtil.getStringFromBundle("users.api.errors.jsonParseToUserDTO"), e.getMessage()));
         } catch (WrappedResponse e) {
             return e.getResponse();
@@ -422,7 +424,9 @@ public class Users extends AbstractApiBean {
             AuthenticatedUser authenticatedUser = execCommand(new SignUpBuiltinUserCommand(dataverseRequest, userDTO, password, orcidUrl));
             return created("/api/admin/authenticatedUsers/" + authenticatedUser.getUserIdentifier(),
                     JsonUtil.createObjectBuilder().add("identifier", authenticatedUser.getIdentifier()));
-        } catch (JsonParseException | JsonParsingException | ClassCastException e) {
+        } catch (JsonParseException | ClassCastException e) {
+            return error(Response.Status.BAD_REQUEST, BundleUtil.getStringFromBundle("users.api.errors.invalidUserJson"));
+        } catch (JsonParsingException e) {
             return error(Response.Status.BAD_REQUEST, MessageFormat.format(BundleUtil.getStringFromBundle("users.api.errors.jsonParseToUserDTO"), e.getMessage()));
         } catch (WrappedResponse e) {
             return e.getResponse();

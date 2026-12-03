@@ -317,7 +317,6 @@ public class MoveIT {
                 .statusCode(CREATED.getStatusCode());
         String dataverse2Alias = UtilIT.getAliasFromResponse(createDataverse2);
         Integer dataverse2Id = UtilIT.getDatasetIdFromResponse(createDataverse2);
-        String dataverse2Name = JsonPath.from(createDataverse2.asString()).getString("data.name");
 
         UtilIT.publishDataverseViaNativeApi(dataverse1Alias, apiToken).then().assertThat()
                 .statusCode(OK.getStatusCode());
@@ -329,7 +328,7 @@ public class MoveIT {
         moveDatasetFailTargetDataverseNotPublished.prettyPrint();
         moveDatasetFailTargetDataverseNotPublished.then().assertThat()
                 .statusCode(FORBIDDEN.getStatusCode())
-                .body("message", equalTo("A published dataset may not be moved to an unpublished dataverse. You can retry the move after publishing " + dataverse2Name + "."));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("dashboard.move.dataset.command.error.targetDataverseUnpublishedDatasetPublished")));
 
         UtilIT.publishDataverseViaNativeApi(dataverse2Alias, apiToken).then().assertThat()
                 .statusCode(OK.getStatusCode());
