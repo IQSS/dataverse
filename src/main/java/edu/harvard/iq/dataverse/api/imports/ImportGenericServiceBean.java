@@ -91,7 +91,7 @@ public class ImportGenericServiceBean {
         }
     }
     
-    public void importXML(String xmlToParse, String foreignFormat, DatasetVersion datasetVersion) {
+    public void importXML(String xmlToParse, String foreignFormat, DatasetVersion datasetVersion) throws JsonParseException {
         
         StringReader reader = null;
         XMLStreamReader xmlr = null;        
@@ -122,8 +122,6 @@ public class ImportGenericServiceBean {
         } catch (XMLStreamException ex) {
             //Logger.getLogger("global").log(Level.SEVERE, null, ex);
             throw new EJBException("ERROR occurred while parsing XML fragment  ("+xmlToParse.substring(0, 64)+"...); ", ex);
-        } catch (JsonParseException ex) {
-            Logger.getLogger(ImportGenericServiceBean.class.getName()).log(Level.SEVERE, null, ex);
         } finally {
             try {
                 if (xmlr != null) { xmlr.close(); }
@@ -933,4 +931,3 @@ public class ImportGenericServiceBean {
     }
     
 }
-
