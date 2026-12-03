@@ -1160,6 +1160,7 @@ public class JsonParserTest {
             JsonObject themeJson = JsonUtil.createObjectBuilder().add("logo", invalidName).build();
             assertThrows(JsonParseException.class, () -> sut.parseDataverseTheme(themeJson), invalidName);
         }
+    }
 
     @Test
     public void testParseDatasetVersion_AllowFiles() throws JsonParseException {
@@ -1196,7 +1197,7 @@ public class JsonParserTest {
             assertEquals(safeName, sut.parseDataverseTheme(themeJson).getLogo());
         }
     }
-}
+
     @Test
     public void testParseGuestbook_CustomQuestions_PreservesResponses() throws JsonParseException {
         JsonObjectBuilder qBuilder = JsonUtil.createObjectBuilder();
