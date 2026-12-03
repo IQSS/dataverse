@@ -61,7 +61,7 @@ public class JSONLDUtil {
 
     private static final Logger logger = Logger.getLogger(JSONLDUtil.class.getCanonicalName());
     
-    private static final CachingDocumentLoader CACHED_LOADER = new CachingDocumentLoader(null);
+    private static final CachingDocumentLoader CACHED_LOADER = new CachingDocumentLoader();
 
     /*
      * private static Map<String, String> populateContext(JsonValue json) {
@@ -86,7 +86,7 @@ public class JSONLDUtil {
 
         DatasetVersion dsv = new DatasetVersion();
 
-        JsonObject jsonld = decontextualizeJsonLD(jsonLDBody);
+        JsonObject jsonld = decontextualizeJsonLDOrBadRequest(jsonLDBody);
         if (migrating) {
             Optional<GlobalId> maybePid = PidProvider.parse(jsonld.getString("@id"));
             if (maybePid.isPresent()) {
@@ -128,8 +128,16 @@ public class JSONLDUtil {
 
     public static DatasetVersion updateDatasetVersionMDFromJsonLD(DatasetVersion dsv, String jsonLDBody,
             MetadataBlockServiceBean metadataBlockSvc, DatasetFieldServiceBean datasetFieldSvc, boolean append, boolean migrating, LicenseServiceBean licenseSvc) {
-        JsonObject jsonld = decontextualizeJsonLD(jsonLDBody);
+        JsonObject jsonld = decontextualizeJsonLDOrBadRequest(jsonLDBody);
         return updateDatasetVersionMDFromJsonLD(dsv, jsonld, metadataBlockSvc, datasetFieldSvc, append, migrating, licenseSvc);
+    }
+
+    private static JsonObject decontextualizeJsonLDOrBadRequest(String jsonLDString) {
+        JsonObject jsonld = decontextualizeJsonLD(jsonLDString);
+        if (jsonld == null) {
+            throw new BadRequestException("Unable to process JSON-LD metadata. Remote contexts must be supported.");
+        }
+        return jsonld;
     }
 
     /**
