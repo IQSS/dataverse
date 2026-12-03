@@ -1,8 +1,6 @@
 
 package edu.harvard.iq.dataverse.api.dto;
 
-import com.google.gson.annotations.SerializedName;
-
 /**
  *
  * @author stephenkraffmiller
