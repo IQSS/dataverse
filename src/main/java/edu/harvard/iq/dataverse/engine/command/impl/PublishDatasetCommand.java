@@ -8,6 +8,7 @@ import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.workflow.Workflow;
 import edu.harvard.iq.dataverse.workflow.WorkflowContext;
@@ -225,16 +226,16 @@ public class PublishDatasetCommand extends AbstractPublishDatasetCommand<Publish
 
             // prevent publishing of 0.1 version
             if (minorRelease && getDataset().getVersions().size() == 1 && getDataset().getLatestVersion().isDraft()) {
-                throw new IllegalCommandException("Cannot publish as minor version. Re-try as major release.", this);
+                throw new UserFacingIllegalCommandException("Cannot publish as minor version. Re-try as major release.", this);
             }
 
             if (minorRelease && !getDataset().getLatestVersion().isMinorUpdate()) {
-                throw new IllegalCommandException("Cannot release as minor version. Re-try as major release.", this);
+                throw new UserFacingIllegalCommandException("Cannot release as minor version. Re-try as major release.", this);
             }
 
             List<FileMetadata> files = getDataset().getLatestVersion().getFileMetadatas();
             if ((files == null || files.isEmpty()) && getRequiresFilesToPublishOrReviewDataset(ctxt)) {
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.mayNotPublish.FilesRequired"), this);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.mayNotPublish.FilesRequired"), this);
             }
         }
     }

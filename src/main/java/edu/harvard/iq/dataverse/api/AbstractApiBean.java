@@ -926,7 +926,7 @@ public abstract class AbstractApiBean {
                 if (ex.getMessage().toLowerCase().contains("terms of use")){
                     throw new WrappedResponse(ex, conflict(BundleUtil.getStringFromBundle("dataset.message.toua.invalid")));
                 }
-            throw new WrappedResponse(ex, forbidden(BundleUtil.getStringFromBundle("abstractApiBean.error.operationNotPermitted")));
+            throw new WrappedResponse(ex, illegalCommandExceptionResponse(ex));
         } catch (PermissionException ex) {
             throw new WrappedResponse(error(Status.UNAUTHORIZED,
                     BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")));
@@ -1149,6 +1149,13 @@ public abstract class AbstractApiBean {
 
     protected Response permissionError( PermissionException pe ) {
         return permissionError(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted"));
+    }
+
+    protected Response illegalCommandExceptionResponse(IllegalCommandException ex) {
+        String message = ex instanceof UserFacingIllegalCommandException
+                ? ex.getMessage()
+                : BundleUtil.getStringFromBundle("abstractApiBean.error.operationNotPermitted");
+        return forbidden(message);
     }
 
     protected Response commandExceptionResponse(CommandException ex, Status status, String message) {

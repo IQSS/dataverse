@@ -5,6 +5,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.logging.Logger;
 
+import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.settings.JvmSettings;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
@@ -114,6 +116,27 @@ class AbstractApiBeanTest {
 
         assertEquals(403, response.getStatus());
         assertFalse(response.getEntity().toString().contains(unpublishedObjectName));
+    }
+
+    @Test
+    void testUserFacingIllegalCommandResponseShowsReviewedMessage() {
+        String message = "Cannot publish as minor version. Re-try as major release.";
+
+        Response response = sut.illegalCommandExceptionResponse(new UserFacingIllegalCommandException(message, null));
+
+        assertEquals(403, response.getStatus());
+        assertEquals(message, JsonUtil.getJsonObject(response.getEntity().toString()).getString("message"));
+    }
+
+    @Test
+    void testIllegalCommandResponseHidesFilePathInMessage() {
+        String filePath = "C:\\private\\upload\\secret.csv";
+        IllegalCommandException exception = new IllegalCommandException("Failed to process " + filePath, null);
+
+        Response response = sut.illegalCommandExceptionResponse(exception);
+
+        assertEquals(403, response.getStatus());
+        assertFalse(response.getEntity().toString().contains(filePath));
     }
     
     @Test
