@@ -24,32 +24,71 @@ v6.13
 
   - Specific endpoints with error code changes:
 
-      - The /api/admin/registerDataFiles/{alias} and /api/admin/{id}/registerDataFile endpoints now require authenticating as a superuser or someone with the ActAsSuperuser permission and will respond with a 401/Unauthenticated if the user doesn't authenticate or 403/Forbidden if the user doesn't meet the requirement.
-      - The /api/admin/validateDataFileHashValue/{fileId} endpoint now responds with a 403/Forbidden if the user is authenticated but is not a superuser or someone with the ActAsSuperuser permission.
-      - The /api/admin/computeDataFileHashValue/{fileId}/{alg} endpoint now responds with a 404/Not Found if the file does not exist, and 403/Forbidden if the file exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 401/Unauthenticated for non-superusers regardless of whether the file existed).
-      - The /api/admin/reregisterHdlToPID/{id} endpoint now responds with a 404/Not Found if the dataset does not exist, and 401/Unauthenticated if the user is not a superuser or someone with the ActAsSuperuser permission on the dataset (previously returned 401/Unauthenticated for non-superusers regardless of whether the dataset existed).
-      - The /api/admin/dataverse/{alias}/addRoleAssignmentsToChildren endpoint now responds with a 400/Bad Request if the alias is invalid, and 403/Forbidden if the dataverse exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataverse existed).
-      - The /api/admin/dataverse/{alias}/curationLabelSet (GET, PUT, DELETE) endpoints now respond with a 404/Not Found if the dataverse does not exist, and 403/Forbidden if the dataverse exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataverse existed).
-      - The /api/datasets/{id}/files/uploadlimit/{limit} endpoint now responds with a 400/Bad Request if the id doesn't match a dataset and only responds with a 403/Forbidden if the dataset exists but the user is not authenticated as a superuser or someone with the ActAsSuperuser permission.
-      - The /api/datasets/{id}/files/uploadlimit (DELETE) endpoint now responds with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
-      - The /api/datasets/{id}/storageDriver (PUT, DELETE) endpoints now respond with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
-      - The /api/datasets/{identifier}/curationLabelSet (GET, PUT, DELETE) endpoints now respond with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
-      - The /api/datasets/{id}/versions/{versionId}/archivalStatus (GET, PUT, DELETE) endpoints now respond with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
-      - The /api/datasets/{identifier}/guestbookEntryAtRequest (PUT, DELETE) endpoints now respond with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
-      - The /api/datasets/{identifier}/pidReconcile endpoint now responds with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
-      - The /api/datasets/{identifier}/pidGenerator (PUT, DELETE) endpoints now respond with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
-      - The /api/datasets/{id}/versions/{versionId}/versionNote (PUT, DELETE) endpoints now respond with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
-      - The /api/datasets/{id}/locks (DELETE) and /api/datasets/{id}/locks/{lockType} (PUT) endpoints now respond with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
-      - The /api/datasets/{id}/checksumValidationResults endpoint now responds with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
-      - The /api/dataverses/{parentIdtf}/import (POST) and /api/dataverses/{parentIdtf}/importDdi (POST) endpoints now respond with a 404/Not Found if the dataverse does not exist, and 403/Forbidden if the dataverse exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataverse existed).
-      - The /api/dataverses/{parentIdtf}/recreateDataset endpoint now responds with a 404/Not Found if the dataverse does not exist, and 403/Forbidden if the dataverse exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataverse existed).
-      - The /api/dataverses/{dataverse-alias}/links endpoint now responds with a 404/Not Found if the dataverse does not exist, and 403/Forbidden if the dataverse exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataverse existed).
-      - The /api/dataverses/{id}/storageDriver (PUT, DELETE) endpoints now respond with a 404/Not Found if the dataverse does not exist, and 403/Forbidden if the dataverse exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataverse existed).
-      - The /api/dataverses/{identifier}/locallyFairRoleAssignees (GET, PUT) and related endpoints (POST, DELETE with roleAssigneeIdentifier) now respond with a 404/Not Found if the dataverse does not exist, and 403/Forbidden if the dataverse exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataverse existed).
-      - The /api/files/{id}/reingest endpoint now responds with a 404/Not Found if the file does not exist, and 403/Forbidden if the file exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the file existed).
-      - The /api/files/{id}/extractNcml endpoint now responds with a 404/Not Found if the file does not exist, and 403/Forbidden if the file exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the file existed).
-      - The /api/harvest/clients/{nickName} (POST, PUT, DELETE) endpoints now respond with a 404/Not Found if the harvesting client does not exist, and 401/Unauthenticated if the client exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 401/Unauthenticated for non-superusers regardless of whether the client existed).
-      - The /api/harvest/clients/{nickName}/startHarvestingJob endpoint now responds with a 404/Not Found if the harvesting client does not exist, and 403/Forbidden if the client exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the client existed).
+    - The /api/admin/registerDataFiles/{alias} and /api/admin/{id}/registerDataFile endpoints now require authenticating as a superuser or someone with the ActAsSuperuser permission and will respond with a 401/Unauthenticated if the user doesn't authenticate or 403/Forbidden if the user doesn't meet the requirement.
+
+    - The /api/admin/validateDataFileHashValue/{fileId} endpoint now responds with a 403/Forbidden if the user is authenticated but is not a superuser or someone with the ActAsSuperuser permission.
+
+    - The /api/admin/computeDataFileHashValue/{fileId}/{alg} endpoint now responds with a 404/Not Found if the file does not exist, and 403/Forbidden if the file exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 401/Unauthenticated for non-superusers regardless of whether the file existed).
+
+    - The /api/admin/reregisterHdlToPID/{id} endpoint now responds with a 404/Not Found if the dataset does not exist, and 401/Unauthenticated if the user is not a superuser or someone with the ActAsSuperuser permission on the dataset (previously returned 401/Unauthenticated for non-superusers regardless of whether the dataset existed).
+
+    - The /api/admin/dataverse/{alias}/addRoleAssignmentsToChildren endpoint now responds with a 400/Bad Request if the alias is invalid, and 403/Forbidden if the dataverse exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataverse existed).
+
+    - The /api/admin/dataverse/{alias}/curationLabelSet (GET, PUT, DELETE) endpoints now respond with a 404/Not Found if the dataverse does not exist, and 403/Forbidden if the dataverse exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataverse existed).
+
+    - The /api/datasets/{id}/files/uploadlimit/{limit} endpoint now responds with a 400/Bad Request if the id doesn't match a dataset and only responds with a 403/Forbidden if the dataset exists but the user is not authenticated as a superuser or someone with the ActAsSuperuser permission.
+
+    - The /api/datasets/{id}/files/uploadlimit (DELETE) endpoint now responds with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
+
+    - The /api/datasets/{id}/storageDriver (PUT, DELETE) endpoints now respond with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
+
+    - The /api/datasets/{identifier}/curationLabelSet (GET, PUT, DELETE) endpoints now respond with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
+
+    - The /api/datasets/{id}/versions/{versionId}/archivalStatus (GET, PUT, DELETE) endpoints now respond with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
+
+    - The /api/datasets/{identifier}/guestbookEntryAtRequest (PUT, DELETE) endpoints now respond with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
+
+    - The /api/datasets/{identifier}/pidReconcile endpoint now responds with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
+
+    - The /api/datasets/{identifier}/pidGenerator (PUT, DELETE) endpoints now respond with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
+
+    - The /api/datasets/{id}/versions/{versionId}/versionNote (PUT, DELETE) endpoints now respond with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
+
+    - The /api/datasets/{id}/locks (DELETE) and /api/datasets/{id}/locks/{lockType} (PUT) endpoints now respond with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
+
+    - The /api/datasets/{id}/checksumValidationResults endpoint now responds with a 404/Not Found if the dataset does not exist, and 403/Forbidden if the dataset exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataset existed).
+
+    - The /api/dataverses/{parentIdtf}/import (POST) and /api/dataverses/{parentIdtf}/importDdi (POST) endpoints now respond with a 404/Not Found if the dataverse does not exist, and 403/Forbidden if the dataverse exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataverse existed).
+
+    - The /api/dataverses/{parentIdtf}/recreateDataset endpoint now responds with a 404/Not Found if the dataverse does not exist, and 403/Forbidden if the dataverse exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataverse existed).
+
+    - The /api/dataverses/{dataverse-alias}/links endpoint now responds with a 404/Not Found if the dataverse does not exist, and 403/Forbidden if the dataverse exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataverse existed).
+
+    - The /api/dataverses/{id}/storageDriver (PUT, DELETE) endpoints now respond with a 404/Not Found if the dataverse does not exist, and 403/Forbidden if the dataverse exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataverse existed).
+
+    - The /api/dataverses/{identifier}/locallyFairRoleAssignees (GET, PUT) and related endpoints (POST, DELETE with roleAssigneeIdentifier) now respond with a 404/Not Found if the dataverse does not exist, and 403/Forbidden if the dataverse exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the dataverse existed).
+
+    - The /api/files/{id}/reingest endpoint now responds with a 404/Not Found if the file does not exist, and 403/Forbidden if the file exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the file existed).
+
+    - The /api/files/{id}/extractNcml endpoint now responds with a 404/Not Found if the file does not exist, and 403/Forbidden if the file exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the file existed).
+
+    - The /api/harvest/clients/{nickName} (POST, PUT, DELETE) endpoints now respond with a 404/Not Found if the harvesting client does not exist, and 401/Unauthenticated if the client exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 401/Unauthenticated for non-superusers regardless of whether the client existed).
+
+    - The /api/harvest/clients/{nickName}/startHarvestingJob endpoint now responds with a 404/Not Found if the harvesting client does not exist, and 403/Forbidden if the client exists but the user is not a superuser or someone with the ActAsSuperuser permission (previously returned 403/Forbidden for non-superusers regardless of whether the client existed).
+
+- The endpoints for exporting datasets have been modified as follows:
+
+  - The /api/datasets/export?exporter={oai_datacite or Datacite}&persistentId={id} endpoints now determine "Issued" dateType by following same logic used for determining publicationYear
+
+  - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint for determining publicationYear, use logic that DataCite/Datacite export uses
+
+  - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint uses dateType "Updated" for date of latest published version only after user has published more than one version 
+
+  - The /api/datasets/export?exporter=Datacite&persistentId={id} endpoint doesn't use dateType "Available"
+
+  - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint fixes casing of creator nameIdentifier's schemeURI property and include schemeURI for all supported identifier types
+
+  - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint uses "IsSupplementTo" when user doesn't choose a relationType
 
 v6.12
 -----
