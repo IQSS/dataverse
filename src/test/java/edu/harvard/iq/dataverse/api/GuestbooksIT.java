@@ -8,11 +8,13 @@ import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import jakarta.json.JsonObject;
+import jakarta.json.JsonObjectBuilder;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 
 import static jakarta.ws.rs.core.Response.Status.OK;
+import static jakarta.ws.rs.core.Response.Status.FORBIDDEN;
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -35,6 +37,19 @@ public class GuestbooksIT {
         getGestbookResponse.then().assertThat().statusCode(OK.getStatusCode());
         JsonObject data = JsonUtil.getJsonObject(getGestbookResponse.getBody().asString());
         String guestbookAsJson = data.getJsonObject("data").toString();
+
+        Response noPermissionUserResponse = UtilIT.createRandomUser();
+        String noPermissionUserToken = UtilIT.getApiTokenFromResponse(noPermissionUserResponse);
+        JsonObject guestbookJson = data.getJsonObject("data");
+        JsonObjectBuilder unauthorizedUpdateBuilder = JsonUtil.createObjectBuilder();
+        guestbookJson.forEach((key, value) -> {
+            if (!"id".equals(key)) {
+                unauthorizedUpdateBuilder.add(key, value);
+            }
+        });
+        unauthorizedUpdateBuilder.add("id", guestbook.getId() + 1);
+        Response unauthorizedUpdate = UtilIT.updateGuestbook(guestbook.getId(), unauthorizedUpdateBuilder.build().toString(), noPermissionUserToken);
+        unauthorizedUpdate.then().assertThat().statusCode(FORBIDDEN.getStatusCode());
 
         // Test Update Guestbook
         guestbookAsJson = guestbookAsJson.replace("my test guestbook","my modified test guestbook")

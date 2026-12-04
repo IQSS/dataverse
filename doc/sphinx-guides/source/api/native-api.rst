@@ -1172,6 +1172,9 @@ The fully expanded example above (without the environment variables) looks like 
 
 You should expect an HTTP 200 ("OK") response and JSON indicating the database ID and Persistent ID (PID such as DOI or Handle) that has been assigned to your newly created dataset.
 
+.. note::
+   The API validates that no system-managed fields (such as ``id``, ``persistentId``, or ``createTime``) are provided with non-null values in the request JSON, as these are assigned by the system. Providing such fields with values will result in a ``400 Bad Request`` error.
+
 .. note:: Only a Dataverse installation account with superuser permissions is allowed to include files when creating a dataset via this API. Adding files this way only adds their file metadata to the database, you will need to manually add the physical files to the file system.
 
 .. _api-create-dataset-with-type:
@@ -1415,6 +1418,11 @@ For more about guestbooks, see :ref:`dataset-guestbooks` in the User Guide.
 
 Update a Guestbook that can be selected for a Dataset.
 You must have "EditDataverse" permission on the Dataverse collection.
+
+.. note::
+   The data sent to this endpoint represents the desired final state of the Guestbook. Any existing custom questions not included in the JSON will be removed from the database, and any associated responses to those questions will also be lost.
+
+   The API also performs strict validation on system-managed fields like ``id`` and ``createTime``. If these fields are included in the JSON, their values must match the current state of the Guestbook being updated, or a ``400 Bad Request`` error will be returned.
 
 .. code-block:: bash
 
@@ -1683,9 +1691,9 @@ The data sent to the endpoint represents the desired final state of the featured
 
 The parameters ``id``, ``content``, ``displayOrder``, and ``fileName`` must be specified as many times as the number of items we want to add or update. The order in which these parameters are repeated must match to ensure they correspond to the same featured item.
 
-The ``file`` parameter must be specified for each image we want to attach to featured items. Note that images can be shared between featured items, so ``fileName`` can have the same value in different featured items.
+The ``fileName`` values match featured items to uploaded ``file`` parts in this request; they are not paths or references to images already stored for another featured item. An uploaded image is rewritten as PNG and stored under a controlled, item-specific filename (``featured-item-<id>.png``). To use the same picture for multiple items, include its image content for each item; each item gets its own stored copy.
 
-The ``id`` parameter must be ``0`` for new items or set to the item's identifier for updates. The ``fileName`` parameter should be empty to exclude an image or match the name of a file sent in a ``file`` parameter to set a new image. ``keepFile`` must always be set to ``false``, unless it's an update to a featured item where we want to preserve the existing image, if one exists.
+The ``id`` parameter must be ``0`` for new items or set to the item's identifier for updates. The ``fileName`` parameter should be empty when no new image is uploaded for that item, or match the filename of a ``file`` part to set a new image. ``keepFile`` must always be set to ``false``, unless it's an update to a featured item where we want to preserve the existing image, if one exists.
 
 The ``type`` and ``dvObjectIdentifier`` parameters are optional. These allow you to link the featured item to a Dataverse, Dataset, or Datafile.
 The ``dvObjectIdentifier`` can be passed as the alias, id, or the persistent identifier and the ``type`` must be passed as either "dataverse", "dataset", or "datafile", depending on the type of object.
@@ -2860,6 +2868,9 @@ Now you can edit the JSON produced by the command above with a text editor of yo
 Note that you don't need to edit the top-level fields such as ``versionNumber``, ``minorVersonNumber``, ``versionState`` or any of the time stamps - these will be automatically updated as needed by the API::
 
     vi dataset-update-metadata.json
+
+.. note::
+   To round-trip a JSON object you previously downloaded, the ``files`` array must be emptied (``"files": []``) or removed. You may leave the other top-level fields in place as long as they remain unchanged. The API validates system-managed fields (like ``id``, ``releaseTime``, or ``UNF``) against the current state of the dataset version and returns a ``400 Bad Request`` error if their values do not match the existing record.
 
 Now that you've made edits to the metadata in your JSON file, you can send it to a Dataverse installation as described above.
 
@@ -6518,6 +6529,62 @@ Place this ``user-add.json`` file in your current directory and run the followin
 
 Optionally, you may use a third query parameter "sendEmailNotification=false" to explicitly disable sending an email notification to the new user.
 
+.. _sign-up-builtin-user:
+
+Sign Up as a Builtin User
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+New users can create their own builtin account without an API token or the ``:BuiltinUsersKey``.
+
+The endpoint is only available when the :ref:`dataverse.feature.api-builtin-user-signup` feature flag is enabled and :ref:`conf-allow-signup` is not set to "false". Requests are rate-limited per client IP address, see :ref:`dataverse.api.signup.rate-limit-per-hour`.
+
+.. code-block:: bash
+
+  export SERVER_URL=https://demo.dataverse.org
+
+  curl -X POST -H "Content-Type: application/json" "$SERVER_URL/api/users/signup" --data '{
+    "username": "dataverse",
+    "firstName": "Test",
+    "lastName": "Dataverse",
+    "emailAddress": "dataverse@example.edu",
+    "password": "Str0ngPassw0rd",
+    "affiliation": "Harvard University",
+    "position": "Researcher",
+    "termsAccepted": true
+  }'
+
+The fields are validated with the same rules as the "Sign Up" page: the username must be valid and not already taken, the email address must be valid and not already in use, the password must satisfy the password policy (see :ref:`:PVMinLength` and the related settings), and ``termsAccepted`` must be ``true``. ``affiliation`` and ``position`` are optional. Invalid fields are reported in a ``fieldErrors`` object in a 400 response.
+
+On success, the account is created right away with a ``201 Created`` response that includes the new user's identifier, and the user receives the standard welcome email with a link to confirm their email address. No API token is returned; the new user logs in as usual.
+
+Connecting an ORCID iD While Signing Up
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+When an ORCID OAuth2 provider is configured (see :doc:`/installation/orcid`; it may be registered with ``"enabled": false`` so it is not offered as a login option), a new user can authenticate their ORCID iD during sign-up, and it is saved to their account as an authenticated ORCID.
+
+This works with the production ORCID registry or the ORCID sandbox, whichever the configured provider uses: an installation can reuse its existing production ORCID client, as long as the redirect URL below is also registered for that client at ORCID. ORCID doesn't accept ``localhost`` redirect URLs, so a development installation using the sandbox can register ``http://127.0.0.1:8000/modern/sign-up`` instead and list it in :ref:`dataverse.api.signup.orcid-redirect-uris`.
+
+Connecting an ORCID iD takes three requests, none of which need an API token:
+
+1. Create a random ``$CODE_VERIFIER`` (43 to 128 characters from ``A-Z``, ``a-z``, ``0-9``, ``-``, ``.``, ``_`` and ``~``) and keep it on the client. ``$CODE_CHALLENGE`` is its SHA-256 hash, base64url-encoded without padding, as for the ``S256`` method of PKCE (RFC 7636). This ties the ORCID response to the client that started the flow, so a link with someone else's ``code`` and ``state`` can't be used to connect their ORCID iD.
+
+   .. code-block:: bash
+
+     export CODE_VERIFIER=$(openssl rand -base64 48 | tr '+/' '-_' | tr -d '=\n')
+     export CODE_CHALLENGE=$(printf '%s' "$CODE_VERIFIER" | openssl dgst -sha256 -binary | openssl base64 | tr '+/' '-_' | tr -d '=\n')
+
+2. ``GET $SERVER_URL/api/users/signup/orcid/authorize?redirectUri=$REDIRECT_URI&codeChallenge=$CODE_CHALLENGE`` returns an ``authorizationUrl``. Send the user's browser there. ``$REDIRECT_URI`` must be ``$SERVER_URL/modern/sign-up``, or one of the URLs listed in :ref:`dataverse.api.signup.orcid-redirect-uris` when that setting is used.
+3. After the user signs in at ORCID, ORCID redirects back to ``$REDIRECT_URI`` with ``code`` and ``state`` query parameters. Post them, with the same ``redirectUri`` and the ``codeVerifier``, to ``POST $SERVER_URL/api/users/signup/orcid``:
+
+   .. code-block:: bash
+
+     curl -X POST -H "Content-Type: application/json" "$SERVER_URL/api/users/signup/orcid" --data '{"code": "'$CODE'", "state": "'$STATE'", "redirectUri": "'$REDIRECT_URI'", "codeVerifier": "'$CODE_VERIFIER'"}'
+
+   The response contains the ORCID iD (``orcid``), any name, email, affiliation, and position the user shares on their ORCID record, which can be used to pre-fill the sign-up form, and an ``orcidToken``. It also suggests a ``username`` (the part of the primary email before the "@", or the given and family names joined with a dot) when that username is valid and not already taken. The affiliation and position come from the user's current employment on their ORCID record (the one with the latest start date); when ORCID identifies that organization with a ROR ID, it is returned as ``affiliationRor`` (for example ``https://ror.org/03vek6s52``). ``affiliationRor`` is informational for now: the sign-up request doesn't accept it yet. A 409 response means the ORCID iD is already linked to another account.
+4. Include the ``orcidToken`` in the sign-up request above. It is valid for 30 minutes.
+
+Note that this endpoint is not to be confused with ``POST /api/users/register`` (see :ref:`bearer-tokens`), which creates an account for a user who has already authenticated with an OIDC identity provider.
+
 Roles
 -----
 
@@ -8719,12 +8786,6 @@ The ``$identifier`` is the username of the requested user.
 The ``$permission`` is the permission (tied to the roles) that gives the user access to the collection.
 Passing ``$permission`` as 'any' will return the collection as long as the user has any access/permission on the collection
 
-**For filtering and pagination these query parameters can be used:**
-
-- ``searchTerm``: To filter the results.
-- ``offset``: Starting row.
-- ``limit``: Number of items to limit the output.
-
 .. code-block:: bash
 
   export SERVER_URL=https://demo.dataverse.org
@@ -8732,7 +8793,6 @@ Passing ``$permission`` as 'any' will return the collection as long as the user 
   export PERMISSION=PublishDataverse
 
   curl -H "X-Dataverse-key:$API_TOKEN" "$SERVER_URL/api/users/$USERNAME/allowedCollections/$PERMISSION"
-  curl -H "X-Dataverse-key:$API_TOKEN" "$SERVER_URL/api/users/$USERNAME/allowedCollections/$PERMISSION?limit=10&offset=0&searchTerm=bio"
 
 Show Role Assignee
 ~~~~~~~~~~~~~~~~~~
@@ -9318,7 +9378,7 @@ The fully expanded example above (without environment variables) looks like this
 - ``selected_page``: The page number of results to return (used for pagination).
 - ``per_page``: Number of results returned per page.
 - ``order``: The order in which to sort. Can either be "asc" or "desc".
-- ``fq``: A filter query (Solr syntax) to narrow the list returned. Multiple "fq" parameters can be used.
+- ``fq``: A filter query (Solr syntax) to narrow the list returned. Multiple "fq" parameters can be used. Solr local-parameter syntax beginning with ``{!`` is not supported and is rejected; ordinary fielded filters and ranges remain available.
 
 MyData Collection List
 ~~~~~~~~~~~~~~~~~~~~~~

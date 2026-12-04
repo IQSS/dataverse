@@ -1,8 +1,5 @@
 package edu.harvard.iq.dataverse.api;
 
-import com.mashape.unirest.http.Unirest;
-import com.mashape.unirest.http.exceptions.UnirestException;
-import com.mashape.unirest.request.GetRequest;
 import edu.harvard.iq.dataverse.*;
 import edu.harvard.iq.dataverse.api.datadeposit.SwordConfigurationImpl;
 import edu.harvard.iq.dataverse.mydata.MyDataFilterParams;
@@ -37,9 +34,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -48,7 +42,6 @@ import java.time.LocalDateTime;
 import java.util.*;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.stream.Collectors;
 
 import static edu.harvard.iq.dataverse.api.ApiConstants.*;
 import static edu.harvard.iq.dataverse.util.json.NullSafeJsonBuilder.jsonObjectBuilder;
@@ -363,7 +356,6 @@ public class UtilIT {
     static Integer getDatasetIdFromResponse(Response createDatasetResponse) {
         JsonPath createdDataset = JsonPath.from(createDatasetResponse.body().asString());
         int datasetId = createdDataset.getInt("data.id");
-        logger.info("Id found in create dataset response: " + datasetId);
         return datasetId;
     }
 
@@ -2965,18 +2957,13 @@ public class UtilIT {
                 .put("/api/dataverses/" + dataverseAlias + "/attribute/" + attribute + "?value=" + value);
     }
 
-    /**
-     * Deprecated as the apiToken is not used by the call.
-     */
-    @Deprecated
-    static InputStream getInputStreamFromUnirest(String url, String apiToken) {
-        GetRequest unirestOut = Unirest.get(url);
-        try {
-            InputStream unirestInputStream = unirestOut.asBinary().getBody();
-            return unirestInputStream;
-        } catch (UnirestException ex) {
-            return null;
+    static InputStream getInputStreamFromUrl(String url, String apiToken) {
+        RequestSpecification request = given();
+        if (apiToken != null) {
+            request.header(API_TOKEN_HTTP_HEADER, apiToken);
         }
+        Response response = request.get(url);
+        return response.getBody().asInputStream();
     }
 
     public static String inputStreamToDataUrlSchemeBase64Png(InputStream inputStream) {
@@ -4259,7 +4246,8 @@ public class UtilIT {
                 .header(API_TOKEN_HTTP_HEADER, apiToken)
                 .contentType("application/ld+json; charset=utf-8")
                 .body(jsonLDBody.getBytes(StandardCharsets.UTF_8))
-                .post("/api/dataverses/" + dataverseAlias +"/datasets");
+                .urlEncodingEnabled(false)
+                .post("/api/dataverses/" + dataverseAlias +"/datasets/:startmigration");
         return response;
     }
     
@@ -5098,6 +5086,13 @@ public class UtilIT {
         Response response = given()
                 .delete("/api/admin/workflows/ip-whitelist");
         return response;
+    }
+
+    static Response signUpBuiltinUser(String jsonIn) {
+        return given()
+                .body(jsonIn)
+                .contentType(ContentType.JSON)
+                .post("/api/users/signup");
     }
 
     static Response registerOidcUser(String jsonIn, String bearerToken) {

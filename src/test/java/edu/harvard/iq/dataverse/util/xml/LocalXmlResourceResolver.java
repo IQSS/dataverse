@@ -7,7 +7,7 @@ import org.w3c.dom.ls.LSInput;
 import org.w3c.dom.ls.LSResourceResolver;
 
 /**
- * A resolver that maps remote XML schemas to local resources.
+ * Test-only resolver that maps remote XML schemas to local resources.
  */
 public class LocalXmlResourceResolver implements LSResourceResolver {
 

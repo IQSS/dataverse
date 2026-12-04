@@ -911,49 +911,39 @@ public class Datasets extends AbstractApiBean {
 
         try {
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
-            Dataset ds = findDatasetOrDie(id);
+            Dataset ds = findDatasetUserCanSeeOrDie(id, req);
+            if (!permissionSvc.requestOn(req, ds).has(Permission.EditDataset)) {
+                return error(Status.FORBIDDEN, "User " + req.getUser().getIdentifier() + " is not permitted to perform requested action.");
+            }
             JsonObject json = JsonUtil.getJsonObject(jsonBody);
-            DatasetVersion incomingVersion = jsonParser().parseDatasetVersion(json);
 
-            // clear possibly stale fields from the incoming dataset version.
-            // creation and modification dates are updated by the commands.
-            incomingVersion.setId(null);
-            incomingVersion.setVersionNumber(null);
-            incomingVersion.setMinorVersionNumber(null);
-            incomingVersion.setVersionState(DatasetVersion.VersionState.DRAFT);
-            incomingVersion.setDataset(ds);
-            incomingVersion.setCreateTime(null);
-            incomingVersion.setLastUpdateTime(null);
+            // Parse EVERYTHING from JSON into a temporary object for validation and field copying.
+            DatasetVersion incomingVersion = jsonParser().parseDatasetVersion(json, null, false);
 
-            if (!incomingVersion.getFileMetadatas().isEmpty()){
-                return error( Response.Status.BAD_REQUEST, "You may not add files via this api.");
+            // To support "GET then PUT" workflows, we compare managed fields against the latest version.
+            ManagedFieldsValidator.validateManagedFields(incomingVersion, ds.getLatestVersion());
+
+            // Get existing draft version or create new one as needed
+            final DatasetVersion editVersion = ds.getOrCreateEditVersion();
+            editVersion.setDatasetFields(incomingVersion.getDatasetFields());
+            editVersion.setTermsOfUseAndAccess(incomingVersion.getTermsOfUseAndAccess());
+            editVersion.getTermsOfUseAndAccess().setDatasetVersion(editVersion);
+            
+            boolean hasValidTerms = TermsOfUseAndAccessValidator.isTOUAValid(editVersion.getTermsOfUseAndAccess(), null);
+            if (!hasValidTerms) {
+                return error(Status.CONFLICT, BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
             }
-
-            boolean updateDraft = ds.getLatestVersion().isDraft();
-
-            DatasetVersion managedVersion;
-            if (updateDraft) {
-                final DatasetVersion editVersion = ds.getOrCreateEditVersion();
-                editVersion.setDatasetFields(incomingVersion.getDatasetFields());
-                editVersion.setTermsOfUseAndAccess(incomingVersion.getTermsOfUseAndAccess());
-                editVersion.getTermsOfUseAndAccess().setDatasetVersion(editVersion);
-                boolean hasValidTerms = TermsOfUseAndAccessValidator.isTOUAValid(editVersion.getTermsOfUseAndAccess(), null);
-                if (!hasValidTerms) {
-                    return error(Status.CONFLICT, BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
-                }
-                Dataset managedDataset = execCommand(new UpdateDatasetVersionCommand(ds, req));
-                managedVersion = managedDataset.getOrCreateEditVersion();
-            } else {
-                boolean hasValidTerms = TermsOfUseAndAccessValidator.isTOUAValid(incomingVersion.getTermsOfUseAndAccess(), null);
-                if (!hasValidTerms) {
-                    return error(Status.CONFLICT, BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
-                }
-                managedVersion = execCommand(new CreateDatasetVersionCommand(req, ds, incomingVersion));
-            }
+            
+            Dataset managedDataset = execCommand(new UpdateDatasetVersionCommand(ds, req));
+            // Latest version is the draft
+            DatasetVersion managedVersion = managedDataset.getLatestVersion();
             return ok( json(managedVersion, true) );
 
         } catch (JsonParseException ex) {
             logger.log(Level.SEVERE, "Semantic error parsing dataset version Json: " + ex.getMessage(), ex);
+            if (BundleUtil.getStringFromBundle("jsonparser.error.parsing.files").equals(ex.getMessage())) {
+                return error(Status.BAD_REQUEST, BundleUtil.getStringFromBundle("datasets.api.updateDraftVersion.error.filesNotAllowed"));
+            }
             return error( Response.Status.BAD_REQUEST, "Error parsing dataset version: " + ex.getMessage() );
 
         } catch (WrappedResponse ex) {
@@ -1019,8 +1009,14 @@ public class Datasets extends AbstractApiBean {
             @DefaultValue("false") @QueryParam("replace") boolean replaceTerms) {
 
         try {
-            Dataset ds = findDatasetOrDie(id);
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
+            Dataset ds = findDatasetUserCanSeeOrDie(id, req);
+
+            // Redundant check to avoid parsing jsonld when not allowed (the command also checks permission)
+            if (!permissionSvc.requestOn(req, ds).has(Permission.EditDataset)) {
+                return error(Status.FORBIDDEN, "This API call requires EditDataset permission.");
+            }
+
             //Get draft state as of now
 
             boolean updateDraft = ds.getLatestVersion().isDraft();
@@ -2585,7 +2581,9 @@ public class Datasets extends AbstractApiBean {
         try {
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
             Dataset dataset = findDatasetUserCanSeeOrDie(idSupplied, req);
-            InputStream is = DatasetUtil.getThumbnailAsInputStream(dataset, ImageThumbConverter.DEFAULT_CARDIMAGE_SIZE);
+            boolean canViewUnpublished = permissionSvc.requestOn(req, dataset).has(Permission.ViewUnpublishedDataset);
+            InputStream is = DatasetUtil.getThumbnailAsInputStream(dataset,
+                    ImageThumbConverter.DEFAULT_CARDIMAGE_SIZE, canViewUnpublished);
             if(is == null) {
                 return notFound("Thumbnail not available");
             }
