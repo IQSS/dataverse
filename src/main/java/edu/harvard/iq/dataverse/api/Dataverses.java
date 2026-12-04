@@ -2379,14 +2379,16 @@ public class Dataverses extends AbstractApiBean {
         try {
             Template template = findTemplateOrDie(templateId);
             Dataverse dataverse = template.getDataverse();
+            DataverseRequest request = createDataverseRequest(getRequestUser(crc));
             boolean nameOnly = false;
+            String templateName = null;
             JsonObject json = JsonUtil.getJsonObject(body);
 
             /*
             You can also set a new name for your template in the json
             */
             if (json.containsKey("name") && !json.getString("name").isBlank()) {
-                template.setName(json.getString("name"));
+                templateName = json.getString("name");
                 nameOnly = true;
             }
 
@@ -2411,7 +2413,8 @@ public class Dataverses extends AbstractApiBean {
                 instructionsMap = template.getInstructionsMap();
             }
 
-            Template updated = execCommand(new UpdateTemplateFieldsCommand(template, dataverse, updatedFields, instructionsMap, replaceData, createDataverseRequest(getRequestUser(crc))));
+            Template updated = execCommand(new UpdateTemplateFieldsCommand(template, dataverse, updatedFields,
+                    instructionsMap, replaceData, templateName, request));
 
             return created("/dataverses/template/" + updated.getId(), jsonTemplate(updated));
         } catch (JsonParseException ex) {
