@@ -6,7 +6,7 @@ See the [Native API guide](https://guides.dataverse.org/en/latest/api/native-api
 
 ## Upgrade instructions
 
-Flyway migration `V6.11.0.2` adds `ix_filemetadata_tree` to keep this endpoint fast. `CREATE INDEX` blocks writes while it builds. On installations with a large `filemetadata` table, create it outside Flyway's transaction before upgrading:
+Flyway migration `V6.12.1.4` adds `ix_filemetadata_tree` to keep this endpoint fast. `CREATE INDEX` blocks writes while it builds. On installations with a large `filemetadata` table, create it outside Flyway's transaction before upgrading:
 
 ```sql
 CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_filemetadata_tree

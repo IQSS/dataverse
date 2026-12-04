@@ -26,7 +26,7 @@ import java.util.Objects;
 /**
  * One page of the folders and files directly inside a folder of a dataset
  * version. Two native queries over {@code filemetadata}, both served by the
- * covering index {@code ix_filemetadata_tree} (migration {@code V6.11.0.2}):
+ * covering index {@code ix_filemetadata_tree} (migration {@code V6.12.1.4}):
  * a {@code GROUP BY} on the first path segment for folders, then a keyset
  * scan for files. Folders sort before files; {@code nextCursor} is opaque.
  */

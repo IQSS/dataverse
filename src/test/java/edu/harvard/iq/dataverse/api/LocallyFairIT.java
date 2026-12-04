@@ -1,16 +1,22 @@
 package edu.harvard.iq.dataverse.api;
 
+import edu.harvard.iq.dataverse.Guestbook;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
+import edu.harvard.iq.dataverse.util.json.JsonParseException;
+import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import io.restassured.RestAssured;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import jakarta.json.Json;
 import jakarta.json.JsonArrayBuilder;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonObjectBuilder;
 import jakarta.ws.rs.core.Response.Status;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -19,6 +25,8 @@ import java.util.logging.Logger;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.CoreMatchers.*;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static jakarta.ws.rs.core.Response.Status.NOT_FOUND;
+import static jakarta.ws.rs.core.Response.Status.OK;
 
 /**
  * Integration tests for the Locally FAIR mechanism.
@@ -304,6 +312,153 @@ public class LocallyFairIT {
         // Verify authorized user can still see it in search
         UtilIT.search("\"" + datasetPid + "\"", authorizedUserToken).then().assertThat().statusCode(Status.OK.getStatusCode())
                 .body("data.total_count", equalTo(1));
+    }
+
+    /**
+     * Test that metadata export API enforces Locally FAIR permissions.
+     */
+    @Test
+    public void testLocallyFairMetadataExport() {
+        String superUserToken = getSuperuserToken();
+        String dvAlias = UtilIT.createRandomCollectionGetAlias(superUserToken);
+        dataverseAliases.add(dvAlias);
+
+        // Create Dataset
+        Response createDatasetResponse = UtilIT.createRandomDatasetViaNativeApi(dvAlias, superUserToken);
+        String datasetPid = UtilIT.getDatasetPersistentIdFromResponse(createDatasetResponse);
+        datasetPids.add(datasetPid);
+
+        // Publish all
+        UtilIT.publishDataverseViaNativeApi(dvAlias, superUserToken).then().assertThat().statusCode(Status.OK.getStatusCode());
+        UtilIT.publishDatasetViaNativeApi(datasetPid, "major", superUserToken).then().assertThat().statusCode(Status.OK.getStatusCode());
+
+        // Restrict Dataverse
+        Response authorizedUserResponse = UtilIT.createRandomUser();
+        String authorizedUserToken = UtilIT.getApiTokenFromResponse(authorizedUserResponse);
+        String authorizedUsername = "@" + UtilIT.getUsernameFromResponse(authorizedUserResponse);
+        usernames.add(UtilIT.getUsernameFromResponse(authorizedUserResponse));
+        addLocallyFairRoleAssignee(dvAlias, authorizedUsername, superUserToken).then().assertThat().statusCode(Status.OK.getStatusCode());
+
+        Response unauthorizedUserResponse = UtilIT.createRandomUser();
+        String unauthorizedUserToken = UtilIT.getApiTokenFromResponse(unauthorizedUserResponse);
+        usernames.add(UtilIT.getUsernameFromResponse(unauthorizedUserResponse));
+
+        // 1. Check Export - Authorized User
+        UtilIT.exportDataset(datasetPid, "dataverse_json", authorizedUserToken)
+                .then().assertThat().statusCode(Status.OK.getStatusCode());
+
+        // 2. Check Export - Unauthorized User
+        UtilIT.exportDataset(datasetPid, "dataverse_json", unauthorizedUserToken)
+                .then().assertThat().statusCode(Status.NOT_FOUND.getStatusCode());
+
+        // 3. Check Export - Anonymous User
+        UtilIT.exportDataset(datasetPid, "dataverse_json", null)
+                .then().assertThat().statusCode(Status.NOT_FOUND.getStatusCode());
+    }
+
+    @Test
+    public void testFeaturedItemsRespectLocallyFairVisibility() {
+        String superUserToken = getSuperuserToken();
+        String restrictedDvAlias = UtilIT.createRandomCollectionGetAlias(superUserToken);
+        dataverseAliases.add(restrictedDvAlias);
+        String visibleDvAlias = UtilIT.createRandomCollectionGetAlias(superUserToken);
+        dataverseAliases.add(visibleDvAlias);
+
+        Response createDatasetResponse = UtilIT.createRandomDatasetViaNativeApi(restrictedDvAlias, superUserToken);
+        String datasetPid = UtilIT.getDatasetPersistentIdFromResponse(createDatasetResponse);
+        datasetPids.add(datasetPid);
+        UtilIT.publishDataverseViaNativeApi(restrictedDvAlias, superUserToken).then().assertThat()
+                .statusCode(Status.OK.getStatusCode());
+        UtilIT.publishDatasetViaNativeApi(datasetPid, "major", superUserToken).then().assertThat()
+                .statusCode(Status.OK.getStatusCode());
+        UtilIT.publishDataverseViaNativeApi(visibleDvAlias, superUserToken).then().assertThat()
+                .statusCode(Status.OK.getStatusCode());
+
+        String imagePath = "src/test/resources/images/coffeeshop.png";
+        Response linkedItemResponse = UtilIT.createDataverseFeaturedItem(visibleDvAlias, superUserToken,
+                null, 0, imagePath, "dataset", datasetPid);
+        linkedItemResponse.then().assertThat().statusCode(Status.OK.getStatusCode());
+        long linkedItemId = JsonPath.from(linkedItemResponse.body().asString()).getLong("data.id");
+
+        Response restrictedItemResponse = UtilIT.createDataverseFeaturedItem(restrictedDvAlias, superUserToken,
+                "Restricted collection item", 0, imagePath);
+        restrictedItemResponse.then().assertThat().statusCode(Status.OK.getStatusCode());
+        long restrictedItemId = JsonPath.from(restrictedItemResponse.body().asString()).getLong("data.id");
+
+        Response editorResponse = UtilIT.createRandomUser();
+        String editorToken = UtilIT.getApiTokenFromResponse(editorResponse);
+        String editorUsername = UtilIT.getUsernameFromResponse(editorResponse);
+        usernames.add(editorUsername);
+        UtilIT.grantRoleOnDataverse(visibleDvAlias, "admin", "@" + editorUsername, superUserToken)
+                .then().assertThat().statusCode(Status.OK.getStatusCode());
+
+        Response allowedUserResponse = UtilIT.createRandomUser();
+        String allowedUsername = UtilIT.getUsernameFromResponse(allowedUserResponse);
+        usernames.add(allowedUsername);
+        addLocallyFairRoleAssignee(restrictedDvAlias, "@" + allowedUsername, superUserToken)
+                .then().assertThat().statusCode(Status.OK.getStatusCode());
+
+        UtilIT.listDataverseFeaturedItems(restrictedDvAlias, editorToken).then().assertThat()
+                .statusCode(Status.NOT_FOUND.getStatusCode());
+        UtilIT.getDataverseFeaturedItemImage(restrictedItemId, editorToken).then().assertThat()
+                .statusCode(not(equalTo(Status.OK.getStatusCode())));
+
+        UtilIT.exportDataverse(visibleDvAlias, editorToken).then().assertThat()
+                .statusCode(Status.OK.getStatusCode());
+        UtilIT.exportDataset(datasetPid, editorToken).then().assertThat()
+                .statusCode(Status.NOT_FOUND.getStatusCode());
+        UtilIT.listDataverseFeaturedItems(visibleDvAlias, editorToken).then().assertThat()
+                .statusCode(Status.NOT_FOUND.getStatusCode());
+        UtilIT.getDataverseFeaturedItemImage(linkedItemId, editorToken).then().assertThat()
+                .statusCode(not(equalTo(Status.OK.getStatusCode())));
+
+        UtilIT.createDataverseFeaturedItem(visibleDvAlias, editorToken, "New restricted link", 1, null,
+                "dataset", datasetPid).then().assertThat().statusCode(Status.NOT_FOUND.getStatusCode());
+        UtilIT.updateDataverseFeaturedItem(linkedItemId, "Updated restricted link", 1, true, null,
+                "dataset", datasetPid, editorToken).then().assertThat().statusCode(Status.NOT_FOUND.getStatusCode());
+        UtilIT.updateDataverseFeaturedItems(visibleDvAlias, List.of(linkedItemId),
+                List.of("Bulk restricted link"), List.of(0), List.of(true), List.of(""),
+                List.of("dataset"), List.of(datasetPid), editorToken).then().assertThat()
+                .statusCode(Status.NOT_FOUND.getStatusCode());
+
+        UtilIT.listDataverseFeaturedItems(visibleDvAlias, superUserToken).then().assertThat()
+                .statusCode(Status.OK.getStatusCode())
+                .body("data[0].content", equalTo(null))
+                .body("data[0].type", equalTo("dataset"))
+                .body("data[0].dvObjectIdentifier", equalTo(datasetPid));
+    }
+
+    @Test
+    public void testGuestbookUpdateHidesLocallyFairDataverseBeforeValidation() throws IOException, JsonParseException {
+        String superUserToken = getSuperuserToken();
+        String dataverseAlias = UtilIT.createRandomCollectionGetAlias(superUserToken);
+        dataverseAliases.add(dataverseAlias);
+        Response createDatasetResponse = UtilIT.createRandomDatasetViaNativeApi(dataverseAlias, superUserToken);
+        String datasetPid = UtilIT.getDatasetPersistentIdFromResponse(createDatasetResponse);
+        datasetPids.add(datasetPid);
+        Guestbook guestbook = UtilIT.createRandomGuestbook(dataverseAlias, datasetPid, superUserToken);
+
+        Response authorizedUserResponse = UtilIT.createRandomUser();
+        String authorizedUsername = UtilIT.getUsernameFromResponse(authorizedUserResponse);
+        usernames.add(authorizedUsername);
+        addLocallyFairRoleAssignee(dataverseAlias, "@" + authorizedUsername, superUserToken)
+                .then().assertThat().statusCode(OK.getStatusCode());
+        Response hiddenUserResponse = UtilIT.createRandomUser();
+        String hiddenUserToken = UtilIT.getApiTokenFromResponse(hiddenUserResponse);
+        usernames.add(UtilIT.getUsernameFromResponse(hiddenUserResponse));
+
+        Response getGuestbookResponse = UtilIT.getGuestbook(guestbook.getId(), superUserToken);
+        JsonObject guestbookJson = JsonUtil.getJsonObject(getGuestbookResponse.asString()).getJsonObject("data");
+        JsonObjectBuilder invalidUpdateBuilder = JsonUtil.createObjectBuilder();
+        guestbookJson.forEach((key, value) -> {
+            if (!"id".equals(key)) {
+                invalidUpdateBuilder.add(key, value);
+            }
+        });
+        invalidUpdateBuilder.add("id", guestbook.getId() + 1);
+
+        Response updateResponse = UtilIT.updateGuestbook(guestbook.getId(), invalidUpdateBuilder.build().toString(), hiddenUserToken);
+        updateResponse.then().assertThat().statusCode(NOT_FOUND.getStatusCode());
     }
 
     private Response listLocallyFairRoleAssignees(String dvIdtf, String apiToken) {

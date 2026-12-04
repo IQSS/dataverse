@@ -29,15 +29,13 @@ public class CreateDataverseFeaturedItemCommand extends AbstractWriteDataverseFe
         validateAndSetContent(dataverseFeaturedItem, newDataverseFeaturedItemDTO.getContent());
         dataverseFeaturedItem.setDisplayOrder(newDataverseFeaturedItemDTO.getDisplayOrder());
 
-        setFileImageIfAvailableOrNull(
-                dataverseFeaturedItem,
-                newDataverseFeaturedItemDTO.getImageFileName(),
-                newDataverseFeaturedItemDTO.getImageFileInputStream(),
-                ctxt
-        );
-
         dataverseFeaturedItem.setDataverse(dataverse);
 
-        return ctxt.dataverseFeaturedItems().save(dataverseFeaturedItem);
+        DataverseFeaturedItem savedFeaturedItem = ctxt.dataverseFeaturedItems().save(dataverseFeaturedItem);
+        if (newDataverseFeaturedItemDTO.getImageFileInputStream() != null) {
+            setFileImageIfAvailableOrNull(savedFeaturedItem, newDataverseFeaturedItemDTO.getImageFileInputStream(), ctxt);
+            savedFeaturedItem = ctxt.dataverseFeaturedItems().save(savedFeaturedItem);
+        }
+        return savedFeaturedItem;
     }
 }
