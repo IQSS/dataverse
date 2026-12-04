@@ -10,6 +10,8 @@ This API changelog is experimental and we would love feedback on its usefulness.
 v6.13
 -----
 
+- The :ref:`cleanup-storage-api` endpoint, ``/api/datasets/{id}/cleanStorage``, now requires ``PUT`` instead of ``GET``. Its ``dryrun`` parameter now defaults to ``true``, so pass ``dryrun=false`` to actually delete files.
+
 - The introduction of the new ActAsSuperuser permission, and the change to allow endpoints that were previously restricted to superuser only to also allow users who have the ActAsSuperuser permission on the relevant collection, dataset, or data file, results in changes to error codes and messages on the affected endpoints.
 
   - The /api/dataverses/{identifier}/userPermissions, /api/datasets/{id}/userpermissions, and /api/access/datafile/{id}/userPermissions endpoints now include a "canActAsSuperuser": boolean key:value indicating whether the user has this permission on the relevant object.
