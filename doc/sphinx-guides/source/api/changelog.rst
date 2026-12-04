@@ -92,6 +92,14 @@ v6.13
 
 - The Dataset Semantic Metadata API now accepts remote JSON-LD ``@context`` URLs only from Dataverse's supported, bundled context list. Other remote context URLs are rejected with a 400/Bad Request instead of fetched; inline context definitions remain supported. See :doc:`/developers/dataset-semantic-metadata-api` for the supported URLs.
 
+- ``PUT /api/datasets/{id}/versions/:draft``: Requests with nonempty ``files`` or ``fileMetadatas`` arrays now return ``Only superusers can add files.`` instead of ``You may not add files via this api.`` Empty arrays remain accepted.
+
+- Native and SWORD APIs now strictly validate system-managed fields (such as ``id``, ``releaseTime``, ``UNF``, and PID components) in ``Dataset``, ``DatasetVersion``, and ``Guestbook`` objects.
+  Providing these fields with values that differ from the current state of the object will now result in a ``400 Bad Request`` error instead of being silently ignored or allowing unauthorized changes.
+  See `#12899 <https://github.com/IQSS/dataverse/issues/12899>`_.
+
+- The Guestbook API has been fixed to ensure that existing custom questions and their associated responses are preserved when updating a guestbook by correctly reassociating existing questions by ID.
+
 - Several API error responses, including file restriction, access request, grant, update, and delete failures, are now generic and no longer include file names or underlying exception details.
   - The ``DELETE /api/files/{id}`` endpoint now returns 403/Forbidden instead of 400/Bad Request when the caller does not have permission to delete the file.
 

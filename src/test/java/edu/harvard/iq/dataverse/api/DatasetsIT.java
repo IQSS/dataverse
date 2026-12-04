@@ -388,11 +388,15 @@ public class DatasetsIT {
                 .body("data.effectiveDatasetFileCountLimit", equalTo(500))
                 .body("data.datasetFileCountLimit", equalTo(null));
 
-        // create dataset with datasetFileCountLimit = 100
-        String pathToJsonFile = "scripts/search/tests/data/dataset-finch1-fileLimit.json";
+        // create dataset and then set datasetFileCountLimit = 100 via admin API
+        String pathToJsonFile = "scripts/search/tests/data/dataset-finch1.json";
         createDatasetResponse = UtilIT.createDatasetViaNativeApi(dataverseAlias, pathToJsonFile, apiToken);
         createDatasetResponse.prettyPrint();
         Integer datasetId2 = UtilIT.getDatasetIdFromResponse(createDatasetResponse);
+        String persistentId = UtilIT.getDatasetPersistentIdFromResponse(createDatasetResponse);
+
+        Response setLimitResponse = UtilIT.updateDatasetFilesLimits(persistentId, 100, adminApiToken);
+        setLimitResponse.then().assertThat().statusCode(OK.getStatusCode());
 
         datasetAsJson = UtilIT.nativeGet(datasetId2, apiToken);
         datasetAsJson.prettyPrint();
@@ -400,7 +404,6 @@ public class DatasetsIT {
                 .statusCode(OK.getStatusCode())
                 .body("data.effectiveDatasetFileCountLimit", equalTo(100))
                 .body("data.datasetFileCountLimit", equalTo(100));
-        String persistentId = JsonPath.from(datasetAsJson.getBody().asString()).getString("data.latestVersion.datasetPersistentId");
 
         // Update dataset with datasetFileCountLimit = 1
         Response updateDatasetResponse = UtilIT.updateDatasetFilesLimits(persistentId, 1, adminApiToken);
@@ -1254,6 +1257,47 @@ public class DatasetsIT {
         unpublishedDraft.then().assertThat()
                 .statusCode(OK.getStatusCode())
                 .body("data.files.size()", equalTo(1));
+
+        JsonObject datasetVersionJson = JsonUtil.getJsonObject(unpublishedDraft.asString()).getJsonObject("data");
+        JsonObjectBuilder unauthorizedUpdateBuilder = JsonUtil.createObjectBuilder();
+        datasetVersionJson.forEach((key, value) -> {
+            if (!"id".equals(key) && !"files".equals(key) && !"fileMetadatas".equals(key)) {
+                unauthorizedUpdateBuilder.add(key, value);
+            }
+        });
+        unauthorizedUpdateBuilder.add("id", datasetVersionJson.getJsonNumber("id").longValue() + 1);
+        Response unauthorizedUpdate = given()
+                .header(API_TOKEN_HTTP_HEADER, apiTokenNoPerms)
+                .contentType(ContentType.JSON)
+                .body(unauthorizedUpdateBuilder.build().toString())
+                .put("/api/datasets/" + datasetId + "/versions/:draft");
+        unauthorizedUpdate.then().assertThat().statusCode(FORBIDDEN.getStatusCode());
+
+        Response updateWithFiles = given()
+                .header(API_TOKEN_HTTP_HEADER, apiToken)
+                .contentType(ContentType.JSON)
+                .body(datasetVersionJson.toString())
+                .put("/api/datasets/" + datasetId + "/versions/:draft");
+        updateWithFiles.then().assertThat()
+                .statusCode(BAD_REQUEST.getStatusCode())
+                .body("message", containsString(BundleUtil.getStringFromBundle("datasets.api.updateDraftVersion.error.filesNotAllowed")));
+
+        JsonObjectBuilder updateWithoutFilesBuilder = JsonUtil.createObjectBuilder();
+        datasetVersionJson.forEach((key, value) -> {
+            if (!"id".equals(key) && !"files".equals(key) && !"fileMetadatas".equals(key)) {
+                updateWithoutFilesBuilder.add(key, value);
+            }
+        });
+        JsonObject updateWithoutFilesJson = updateWithoutFilesBuilder
+                .add("files", JsonUtil.createArrayBuilder())
+                .build();
+        Response updateWithoutFiles = given()
+                .header(API_TOKEN_HTTP_HEADER, apiToken)
+                .contentType(ContentType.JSON)
+                .body(updateWithoutFilesJson.toString())
+                .put("/api/datasets/" + datasetId + "/versions/:draft");
+        updateWithoutFiles.then().assertThat()
+                .statusCode(OK.getStatusCode());
 
         unpublishedDraft = UtilIT.getDatasetVersion(datasetPid, DS_VERSION_DRAFT, apiTokenNoPerms, excludeFiles, false);
         unpublishedDraft.prettyPrint();
@@ -3959,6 +4003,14 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
         response.then().assertThat().statusCode(OK.getStatusCode());
         response.prettyPeek();
         String expectedString = getData(response.getBody().asString());
+        // Recreating only works with published datasets, so we'll mock that this was published.
+        JsonObject draftMetadata = JsonUtil.getJsonObject(expectedString);
+        expectedString = JsonUtil.createObjectBuilder(draftMetadata)
+                .add("schema:version", "1.0")
+                .add("schema:creativeWorkStatus", "RELEASED")
+                .add("schema:datePublished", LocalDate.now().toString())
+                .build()
+                .toString();
         
         // Delete the dataset via native API
         Response deleteDatasetResponse = UtilIT.deleteDatasetViaNativeApi(datasetId, apiToken);
@@ -3983,7 +4035,13 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
         JsonObject jsonLD = JSONLDUtil.decontextualizeJsonLD(jsonLDString);
 
         JsonObject expectedJsonLD = JSONLDUtil.decontextualizeJsonLD(expectedString);
-        expectedJsonLD = JsonUtil.createObjectBuilder(expectedJsonLD).remove("@id").remove("http://schema.org/dateModified")
+        expectedJsonLD = JsonUtil.createObjectBuilder(expectedJsonLD)
+                .remove("@id")
+                .remove("http://schema.org/dateModified")
+                // :startmigration treats the dataset as DRAFT again, so remove our mocks
+                .add("http://schema.org/version", "DRAFT")
+                .add("http://schema.org/creativeWorkStatus", "DRAFT")
+                .remove("http://schema.org/datePublished")
                 .build();
         // ToDo: Assert that the semantic api response is the same (everything in the
         // expected version is in the new one - deleting the @id and dateModified means

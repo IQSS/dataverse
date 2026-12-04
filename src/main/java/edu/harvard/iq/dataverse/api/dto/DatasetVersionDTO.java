@@ -14,7 +14,7 @@ public class DatasetVersionDTO {
     // FIXME: Change to versionNumberMajor and versionNumberMinor? Some partial renaming of "minor" was done.
     Long versionNumber;
     Long versionMinorNumber;
-    long id;
+    Long id;
     VersionState versionState;
     String releaseDate;
     String releaseTime;
@@ -242,11 +242,11 @@ public class DatasetVersionDTO {
         this.versionMinorNumber = minorVersionNumber;
     }
 
-    public long getId() {
+    public Long getId() {
         return id;
     }
 
-    public void setId(long id) {
+    public void setId(Long id) {
         this.id = id;
     }
 
