@@ -101,7 +101,7 @@ public class DatasetFieldValue implements Serializable {
             String sanitizedValue = !this.datasetField.getDatasetFieldType().isSanitizeHtml() ? this.getValue() :  MarkupChecker.sanitizeBasicHTML(this.getValue());    
             
                 if (!this.datasetField.getDatasetFieldType().isSanitizeHtml() && this.datasetField.getDatasetFieldType().isEscapeOutputText()){
-                    sanitizedValue = MarkupChecker.stripAllTags(sanitizedValue);
+                    sanitizedValue = MarkupChecker.plainTextWithAllTagsStripped(sanitizedValue);
                 }
             
             // replace the special values in the format (note: we replace #VALUE last since we don't
