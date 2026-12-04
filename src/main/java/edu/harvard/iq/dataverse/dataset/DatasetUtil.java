@@ -216,9 +216,13 @@ public class DatasetUtil {
         if (canViewUnpublished) {
             return true;
         }
-        // Datafile may have been created by DataFileServiceBean.findCheapAndEasy and not have filemetadatas.
-        // The only tests we can do are on the datafile itself.
-        return dataFile.isReleased() && !dataFile.isRestricted();
+        List<FileMetadata> fileMetadatas = dataFile.getFileMetadatas();
+        if (fileMetadatas == null || fileMetadatas.isEmpty()) {
+            // Datafile may have been created by DataFileServiceBean.findCheapAndEasy and not have filemetadatas.
+            // The only tests we can do are on the datafile itself.
+            return dataFile.isReleased() && !dataFile.isRestricted();
+        }
+        return !dataFile.isUnpublishedDraftFile() && !dataFile.isDeaccessioned();
     }
 
     public static DatasetThumbnail getThumbnail(Dataset dataset, int size) {

@@ -13,6 +13,7 @@ import edu.harvard.iq.dataverse.dataaccess.StorageIO;
 import edu.harvard.iq.dataverse.license.License;
 import edu.harvard.iq.dataverse.mocks.MocksFactory;
 import java.net.URI;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -120,6 +121,27 @@ public class DatasetUtilTest {
 
         assertNull(DatasetUtil.getThumbnail(dataset, ImageThumbConverter.DEFAULT_CARDIMAGE_SIZE));
         assertTrue(DatasetUtil.isThumbnailFileVisible(thumbnailFile, true));
+    }
+
+    @Test
+    public void testThumbnailFileWithoutMetadataVisibleWhenReleasedAndUnrestricted() {
+        DataFile thumbnailFile = new DataFile();
+        thumbnailFile.setPublicationDate(new Timestamp(0));
+
+        assertTrue(DatasetUtil.isThumbnailFileVisible(thumbnailFile, false));
+    }
+
+    @Test
+    public void testDeaccessionedOnlyThumbnailFileWithMetadataNotVisible() {
+        DataFile thumbnailFile = new DataFile();
+        thumbnailFile.setPublicationDate(new Timestamp(0));
+        DatasetVersion deaccessionedVersion = new DatasetVersion();
+        deaccessionedVersion.setVersionState(DatasetVersion.VersionState.DEACCESSIONED);
+        FileMetadata fileMetadata = new FileMetadata();
+        fileMetadata.setDatasetVersion(deaccessionedVersion);
+        thumbnailFile.setFileMetadatas(List.of(fileMetadata));
+
+        assertFalse(DatasetUtil.isThumbnailFileVisible(thumbnailFile, false));
     }
 
     /**
