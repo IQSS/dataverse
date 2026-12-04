@@ -3958,7 +3958,6 @@ public class FilesIT {
         createUserResponse = UtilIT.createRandomUser();
         assertEquals(200, createUserResponse.getStatusCode());
         String apiToken = UtilIT.getApiTokenFromResponse(createUserResponse);
-        String userName = UtilIT.getUsernameFromResponse(createUserResponse);
         // Create Dataverse
         String dataverseAlias = createDataverseGetAlias(ownerApiToken);
         Response publishResponse = UtilIT.publishDataverseViaNativeApi(dataverseAlias, ownerApiToken);
@@ -4306,9 +4305,9 @@ public class FilesIT {
         assertTrue(callbackResponse.prettyPrint().contains("imagePreviewText"));
     }
 
-    // add delay so the timestamps don't match
     private Response delayGetDownloadFileUrlWithGuestbookResponse(Integer fileId, String apiToken, String body) {
         try {
+            // add delay so the timestamps don't match
             Thread.sleep(1000);
         } catch (InterruptedException e) {
         }
