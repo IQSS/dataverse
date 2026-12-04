@@ -7,7 +7,6 @@ import java.util.logging.Logger;
 
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.PermissionException;
-import edu.harvard.iq.dataverse.engine.command.exception.TermsOfUseAndAccessValidationException;
 import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.UserFacingPermissionException;
 import edu.harvard.iq.dataverse.settings.FeatureFlags;
