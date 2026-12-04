@@ -62,7 +62,7 @@ public class UpdateDatasetThumbnailCommand extends AbstractCommand<DatasetThumbn
 //            throw new CommandException("Just testing what an error would look like in the GUI.", this);
 //        }
         if (userIntent == null) {
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("datasets.api.thumbnail.noChange"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("datasets.api.thumbnail.noChange"), this);
         }
         switch (userIntent) {
 

@@ -907,37 +907,37 @@ public class PermissionServiceBean {
     public void checkPublishDatasetLock(Dataset dataset, DataverseRequest dataverseRequest, Command command) throws IllegalCommandException {
         if (dataset.isLocked()) {
             if (dataset.isLockedFor(DatasetLock.Reason.Ingest)) {
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
             }
             else if (dataset.isLockedFor(DatasetLock.Reason.finalizePublication)) {
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
             }
             // TODO: Do we need to check for "Workflow"? Should the message be more specific?
             else if (dataset.isLockedFor(DatasetLock.Reason.Workflow)) {
                 if (!isMatchingWorkflowLock(dataset, dataverseRequest.getUser().getIdentifier(),
                         dataverseRequest.getWFInvocationId())) {
-                    throw new IllegalCommandException(
+                    throw new UserFacingIllegalCommandException(
                             BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
                 }
             }
             // TODO: Do we need to check for "DcmUpload"? Should the message be more specific?
             else if (dataset.isLockedFor(DatasetLock.Reason.DcmUpload)) {
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
             }
             else if (dataset.isLockedFor(DatasetLock.Reason.GlobusUpload)) {
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
             }
             else if (dataset.isLockedFor(DatasetLock.Reason.EditInProgress)) {
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
             }
             else if (dataset.isLockedFor(DatasetLock.Reason.InReview)) {
                 // The "InReview" lock is not really a lock for curators. They can still publish
                 if (!isUserAllowedOn(dataverseRequest.getUser(), new PublishDatasetCommand(dataset, dataverseRequest, true), dataset)) {
-                    throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
+                    throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
                 }
             } else {
                 //catch all for locked for some other reason
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
             }
         }
     }
@@ -947,26 +947,26 @@ public class PermissionServiceBean {
             if (dataset.isLockedFor(DatasetLock.Reason.InReview)) {
                 // The "InReview" lock is not really a lock for curators or contributors. They can still download.                
                 if (!isUserAllowedOn(dataverseRequest.getUser(), new UpdateDatasetVersionCommand(dataset, dataverseRequest), dataset)) {
-                    throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.downloadNotAllowedInReview"), command);
+                    throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.downloadNotAllowedInReview"), command);
                 }
             }
             else if (dataset.isLockedFor(DatasetLock.Reason.Ingest)) {
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.downloadNotAllowed"), command);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.downloadNotAllowed"), command);
             }
             else if (dataset.isLockedFor(DatasetLock.Reason.finalizePublication)) {
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.downloadNotAllowed"), command);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.downloadNotAllowed"), command);
             }
             // TODO: Do we need to check for "Workflow"? Should the message be more specific?
             else if (dataset.isLockedFor(DatasetLock.Reason.Workflow)) {
                 if (!isMatchingWorkflowLock(dataset, dataverseRequest.getUser().getIdentifier(),
                         dataverseRequest.getWFInvocationId())) {
-                    throw new IllegalCommandException(
+                    throw new UserFacingIllegalCommandException(
                             BundleUtil.getStringFromBundle("dataset.message.locked.downloadNotAllowed"), command);
                 }
             }
             // TODO: Do we need to check for "DcmUpload"? Should the message be more specific?
             else if (dataset.isLockedFor(DatasetLock.Reason.DcmUpload)) {
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.downloadNotAllowed"), command);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.downloadNotAllowed"), command);
             }
         }
     }

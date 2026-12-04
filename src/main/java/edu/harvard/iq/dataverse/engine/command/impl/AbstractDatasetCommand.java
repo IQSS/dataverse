@@ -193,7 +193,7 @@ public abstract class AbstractDatasetCommand<T> extends AbstractCommand<T> {
                     throw new CommandException(BundleUtil.getStringFromBundle("dataset.publish.error", pidProvider.getProviderInformation()), this);
                 }
             } else {
-                throw new IllegalCommandException("This dataset may not be published because its id registry service is not supported.", this);
+                throw new UserFacingIllegalCommandException("This dataset may not be published because its id registry service is not supported.", this);
             }
 
         }
@@ -281,7 +281,7 @@ public abstract class AbstractDatasetCommand<T> extends AbstractCommand<T> {
                 throw new CommandException(BundleUtil.getStringFromBundle("file.register.error", pidProvider.getProviderInformation()), this);
             }
         } else {
-            throw new IllegalCommandException("This datafile may not have a PID because its id registry service is not supported.", this);
+            throw new UserFacingIllegalCommandException("This datafile may not have a PID because its id registry service is not supported.", this);
         }
 
     }

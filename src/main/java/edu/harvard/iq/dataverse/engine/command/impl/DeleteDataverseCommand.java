@@ -13,7 +13,7 @@ import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissionsMap;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.search.DvObjectSolrDoc;
 import edu.harvard.iq.dataverse.search.IndexServiceBean;
 import java.util.ArrayList;
@@ -40,12 +40,12 @@ public class DeleteDataverseCommand extends AbstractVoidCommand {
     protected void executeImpl(CommandContext ctxt) throws CommandException {
         // Make sure we don't delete root
         if (doomed.getOwner() == null) {
-            throw new IllegalCommandException("Cannot delete the root dataverse", this);
+            throw new UserFacingIllegalCommandException("Cannot delete the root dataverse", this);
         }
         
         // make sure the dataverse is empty
         if (ctxt.dvObjects().hasData(doomed)) {
-            throw new IllegalCommandException("Cannot delete non-empty dataverses", this);
+            throw new UserFacingIllegalCommandException("Cannot delete non-empty dataverses", this);
         }
 
 	// if we got here, we can delete

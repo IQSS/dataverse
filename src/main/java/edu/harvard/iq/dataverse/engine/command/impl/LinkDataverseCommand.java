@@ -15,7 +15,6 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.PermissionException;
 import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.util.BundleUtil;
@@ -50,10 +49,10 @@ public class LinkDataverseCommand extends AbstractCommand<DataverseLinkingDatave
                     this, Collections.singleton(Permission.LinkDataverse), linkingDataverse);
         }
         if (linkedDataverse.equals(linkingDataverse)) {
-            throw new IllegalCommandException("Can't link a dataverse to itself", this);
+            throw new UserFacingIllegalCommandException("Can't link a dataverse to itself", this);
         }
         if (linkedDataverse.getOwners().contains(linkingDataverse)) {
-            throw new IllegalCommandException("Can't link a dataverse to its parents", this);
+            throw new UserFacingIllegalCommandException("Can't link a dataverse to its parents", this);
         }
         if (ctxt.dvLinking().alreadyLinked(linkingDataverse, linkedDataverse)) {
             throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataverse.linked.error.alreadyLinked"), this);

@@ -12,6 +12,7 @@ import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.settings.JvmSettings;
 
 import jakarta.batch.operations.JobOperator;
@@ -95,7 +96,7 @@ public class ImportFromFileSystemCommand extends AbstractCommand<JsonObject> {
             if (Strings.isNullOrEmpty(uploadFolder)) {
                 String error = "No uploadFolder specified";
                 logger.info(error);
-                throw new IllegalCommandException(error, this);
+                throw new UserFacingIllegalCommandException(error, this);
             }
 
             File uploadDirectory = new File(String.join(File.separator, JvmSettings.FILES_DIRECTORY.lookup(),
@@ -105,7 +106,7 @@ public class ImportFromFileSystemCommand extends AbstractCommand<JsonObject> {
             if (!isValidDirectory(uploadDirectory)) {
                 String error = "Upload folder is not a valid directory.";
                 logger.info(error);
-                throw new IllegalCommandException(error, this);
+                throw new UserFacingIllegalCommandException(error, this);
             }
 
             if (dataset.getVersions().size() != 1) {

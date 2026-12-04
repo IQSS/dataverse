@@ -191,7 +191,7 @@ public class PublishDatasetCommand extends AbstractPublishDatasetCommand<Publish
         }
         
         if ( ! getUser().isAuthenticated() ) {
-            throw new IllegalCommandException("Only authenticated users can release a Dataset. Please authenticate and try again.", this);
+            throw new UserFacingIllegalCommandException("Only authenticated users can release a Dataset. Please authenticate and try again.", this);
         }
         
         if (getDataset().getLatestVersion().getTermsOfUseAndAccess() == null
@@ -210,7 +210,7 @@ public class PublishDatasetCommand extends AbstractPublishDatasetCommand<Publish
         }
         
         if ( getDataset().isLockedFor(DatasetLock.Reason.FileValidationFailed)) {
-            throw new IllegalCommandException("This dataset cannot be published because some files have been found missing or corrupted. " 
+            throw new UserFacingIllegalCommandException("This dataset cannot be published because some files have been found missing or corrupted. "
                     + ". Please contact support to address this.", this);
         }
         
