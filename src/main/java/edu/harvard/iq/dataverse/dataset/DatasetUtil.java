@@ -436,7 +436,7 @@ public class DatasetUtil {
         }
     }
     
-    public static InputStream getLogoAsInputStream(Dataset dataset) {
+    public static InputStream getLogoAsInputStream(Dataset dataset, boolean canViewUnpublished) {
         if (dataset == null) {
             return null;
         }
@@ -479,6 +479,11 @@ public class DatasetUtil {
 
                     }
                 }
+            }
+            if (!isThumbnailFileVisible(thumbnailFile, canViewUnpublished)) {
+                logger.fine("Dataset (id :" + dataset.getId()
+                        + ") has a logo that is not available to the requester. Returning null.");
+                return null;
             }
             if (thumbnailFile.isRestricted()) {
                 logger.fine("Dataset (id :" + dataset.getId()

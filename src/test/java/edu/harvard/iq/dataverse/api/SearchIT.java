@@ -761,6 +761,20 @@ public class SearchIT {
         InputStream inputStream99guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
         assertThumbnailImagesEqual(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream99guest));
 
+        Response getLogoForReleasedFile = given().get("/api/datasets/" + datasetId + "/logo");
+        getLogoForReleasedFile.then().assertThat().statusCode(OK.getStatusCode());
+
+        Response switchToDraftDataFileThumbnail = UtilIT.useThumbnailFromDataFile(datasetPersistentId, dataFileId2, apiToken);
+        switchToDraftDataFileThumbnail.then().assertThat().statusCode(OK.getStatusCode());
+
+        Response getLogoForDraftFileUnauthenticated = given().get("/api/datasets/" + datasetId + "/logo");
+        getLogoForDraftFileUnauthenticated.then().assertThat().statusCode(NOT_FOUND.getStatusCode());
+
+        Response getLogoForDraftFileAsOwner = given()
+                .header(UtilIT.API_TOKEN_HTTP_HEADER, apiToken)
+                .get("/api/datasets/" + datasetId + "/logo");
+        getLogoForDraftFileAsOwner.then().assertThat().statusCode(OK.getStatusCode());
+
         Response searchResponse = UtilIT.search("id:dataset_" + datasetId, noSpecialAcessApiToken);
         searchResponse.prettyPrint();
         searchResponse.then().assertThat()
