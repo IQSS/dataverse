@@ -575,9 +575,20 @@ public class DataFile extends DvObject implements Comparable {
 
     
     public String getDerivedOriginalFileName() {
-        FileMetadata fm = getFileMetadata();
-        String filename = fm.getLabel();
-        String originalExtension = FileUtil.generateOriginalExtension(getOriginalFileFormat());
+        return getDerivedOriginalFileName(getFileMetadata().getLabel());
+    }
+
+    /*
+     * Derives the original (as deposited) file name from the given label, e.g.
+     * the label of the FileMetadata of a specific version, which may differ
+     * from the latest one.
+     */
+    public String getDerivedOriginalFileName(String filename) {
+        String originalFormat = getOriginalFileFormat();
+        if (filename == null || originalFormat == null) {
+            return filename;
+        }
+        String originalExtension = FileUtil.generateOriginalExtension(originalFormat);
         String extensionToRemove = StringUtil.substringIncludingLast(filename, ".");
         if (StringUtil.nonEmpty(extensionToRemove)) {
             return filename.replaceAll(extensionToRemove + "$", originalExtension);
@@ -609,7 +620,21 @@ public class DataFile extends DvObject implements Comparable {
     public String getFriendlyType() {
         return FileUtil.getUserFriendlyFileType(this);
     }
-    
+
+    /*
+     * The user-friendly type to display for this file: the type of the original
+     * (as deposited) file for ingested tabular files, falling back to the type
+     * of the ingested file if the original format is not known; the type of the
+     * file itself for all other files.
+     */
+    public String getFriendlyOriginalType() {
+        String originalType = getOriginalFormatLabel();
+        if (originalType == null || originalType.isEmpty() || originalType.equals("UNKNOWN")) {
+            return getFriendlyType();
+        }
+        return originalType;
+    }
+
     @Override
     public Dataset getOwner() {
         return (Dataset) super.getOwner();
@@ -1233,6 +1258,19 @@ public class DataFile extends DvObject implements Comparable {
         }
         return inDeaccessionedVersions; // since any published version would have already returned
     }
+
+    public boolean isUnpublishedDraftFile() {
+        if (this.getDraftFileMetadata() != null) {
+            for (FileMetadata fmd : getFileMetadatas()) {
+                if (fmd.getDatasetVersion().isReleased()) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
     public boolean isInDatasetVersion(DatasetVersion version) {
         for (FileMetadata fmd : getFileMetadatas()) {
             if (fmd.getDatasetVersion().equals(version)) {

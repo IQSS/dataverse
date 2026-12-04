@@ -1,9 +1,5 @@
 package edu.harvard.iq.dataverse.api;
 
-import com.google.api.client.auth.oauth2.BearerToken;
-import com.mashape.unirest.http.Unirest;
-import com.mashape.unirest.http.exceptions.UnirestException;
-import com.mashape.unirest.request.GetRequest;
 import edu.harvard.iq.dataverse.*;
 import edu.harvard.iq.dataverse.api.datadeposit.SwordConfigurationImpl;
 import edu.harvard.iq.dataverse.mydata.MyDataFilterParams;
@@ -20,7 +16,10 @@ import io.restassured.path.json.JsonPath;
 import io.restassured.path.xml.XmlPath;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
-import jakarta.json.*;
+import jakarta.json.JsonArray;
+import jakarta.json.JsonArrayBuilder;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonObjectBuilder;
 import jakarta.ws.rs.core.HttpHeaders;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -357,7 +356,6 @@ public class UtilIT {
     static Integer getDatasetIdFromResponse(Response createDatasetResponse) {
         JsonPath createdDataset = JsonPath.from(createDatasetResponse.body().asString());
         int datasetId = createdDataset.getInt("data.id");
-        logger.info("Id found in create dataset response: " + datasetId);
         return datasetId;
     }
 
@@ -865,6 +863,14 @@ public class UtilIT {
                 .header(API_TOKEN_HTTP_HEADER, apiToken)
                 .delete("/api/datasets/:persistentId/files/uploadlimit?persistentId=" + persistentId);
         return response;
+    }
+
+    static Response deleteDatasetMetadataFromJsonStr(String persistentId, String jsonString, String apiToken) {
+        return given()
+                .header(API_TOKEN_HTTP_HEADER, apiToken)
+                .body(jsonString)
+                .contentType("application/json")
+                .put("/api/datasets/:persistentId/deleteMetadata/?persistentId=" + persistentId);
     }
 
     static Response deleteDatasetMetadataViaNative(String persistentId, String pathToJsonFile, String apiToken) {
@@ -2951,18 +2957,13 @@ public class UtilIT {
                 .put("/api/dataverses/" + dataverseAlias + "/attribute/" + attribute + "?value=" + value);
     }
 
-    /**
-     * Deprecated as the apiToken is not used by the call.
-     */
-    @Deprecated
-    static InputStream getInputStreamFromUnirest(String url, String apiToken) {
-        GetRequest unirestOut = Unirest.get(url);
-        try {
-            InputStream unirestInputStream = unirestOut.asBinary().getBody();
-            return unirestInputStream;
-        } catch (UnirestException ex) {
-            return null;
+    static InputStream getInputStreamFromUrl(String url, String apiToken) {
+        RequestSpecification request = given();
+        if (apiToken != null) {
+            request.header(API_TOKEN_HTTP_HEADER, apiToken);
         }
+        Response response = request.get(url);
+        return response.getBody().asInputStream();
     }
 
     public static String inputStreamToDataUrlSchemeBase64Png(InputStream inputStream) {
@@ -4245,7 +4246,8 @@ public class UtilIT {
                 .header(API_TOKEN_HTTP_HEADER, apiToken)
                 .contentType("application/ld+json; charset=utf-8")
                 .body(jsonLDBody.getBytes(StandardCharsets.UTF_8))
-                .post("/api/dataverses/" + dataverseAlias +"/datasets");
+                .urlEncodingEnabled(false)
+                .post("/api/dataverses/" + dataverseAlias +"/datasets/:startmigration");
         return response;
     }
     
@@ -4424,6 +4426,17 @@ public class UtilIT {
 
     static Response retrieveMyDataAsJsonString(String apiToken, String userIdentifier, ArrayList<Long> roleIds) {
         return retrieveMyDataAsJsonString(apiToken, userIdentifier, roleIds, "");
+    }
+
+    /**
+     * Look up a built-in role ID by its alias.
+     * Calls /api/roles/:alias?alias=<alias> and returns the role id.
+     */
+    static Long getRoleIdByAlias(String roleAlias, String apiToken) {
+        Response response = given()
+                .header(API_TOKEN_HTTP_HEADER, apiToken)
+                .get("/api/roles/:alias?alias=" + roleAlias);
+        return JsonPath.from(response.body().asString()).getLong("data.id");
     }
 
     static Response retrieveMyCollectionList(String apiToken, String userIdentifier) {
@@ -5065,6 +5078,13 @@ public class UtilIT {
         return response;
     }
 
+    static Response signUpBuiltinUser(String jsonIn) {
+        return given()
+                .body(jsonIn)
+                .contentType(ContentType.JSON)
+                .post("/api/users/signup");
+    }
+
     static Response registerOidcUser(String jsonIn, String bearerToken) {
         return given()
                 .header(HttpHeaders.AUTHORIZATION, bearerToken)
@@ -5374,6 +5394,11 @@ public class UtilIT {
         return resp;
     }
 
+    public static Response getExternalVocabularies() {
+        return given().contentType("application/json")
+                .get("/api/info/settings/externalVocabularies");
+    }
+
     static Response getUserSelectableRoles(String apiToken) {
         return given()
                 .header(API_TOKEN_HTTP_HEADER, apiToken)
@@ -5532,14 +5557,28 @@ public class UtilIT {
      */
     public static Response getFileToolUrl(String fileId, String toolId, String apiToken, JsonObject params) {
         RequestSpecification request = given()
-                .header(API_TOKEN_HTTP_HEADER, apiToken)
                 .contentType(ContentType.JSON);
-        
+        if (apiToken != null) {
+            request.header(API_TOKEN_HTTP_HEADER, apiToken);
+        }
         if (params != null) {
             request = request.body(params.toString());
         }
         
         return request.post("/api/files/" + fileId + "/externalTool/" + toolId + "/toolUrl");
+    }
+
+    public static String getToolId(String apiToken, String contentType) {
+        String toolId = null;
+        Response tools = getExternalTools(apiToken);
+        List<String> data = tools.body().path("data");
+        for (int i=0; i < data.size(); i++) {
+            if (contentType.equals(tools.body().path("data[" + i + "].contentType"))) {
+                toolId = tools.body().path("data[" + i + "].id").toString();
+                break;
+            }
+        }
+        return toolId;
     }
 
     /**
