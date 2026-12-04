@@ -7,6 +7,7 @@ import java.util.logging.Logger;
 
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.PermissionException;
+import edu.harvard.iq.dataverse.engine.command.exception.TermsOfUseAndAccessValidationException;
 import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.UserFacingPermissionException;
 import edu.harvard.iq.dataverse.settings.FeatureFlags;
@@ -150,6 +151,28 @@ class AbstractApiBeanTest {
     @Test
     void testUserFacingIllegalCommandResponseShowsReviewedMessage() {
         String message = "Cannot publish as minor version. Re-try as major release.";
+
+        Response response = sut.illegalCommandExceptionResponse(new UserFacingIllegalCommandException(message, null));
+
+        assertEquals(403, response.getStatus());
+        assertEquals(message, JsonUtil.getJsonObject(response.getEntity().toString()).getString("message"));
+    }
+
+    @Test
+    void testTermsOfUseAndAccessValidationResponseUsesConflictMessage() {
+        String message = "Reviewed terms-of-use validation message.";
+        UserFacingIllegalCommandException exception =
+                new UserFacingIllegalCommandException(message, null);
+
+        Response response = sut.illegalCommandExceptionResponse(exception);
+
+        assertEquals(409, response.getStatus());
+        assertEquals(message, JsonUtil.getJsonObject(response.getEntity().toString()).getString("message"));
+    }
+
+    @Test
+    void testMissingLicenseOrCustomTermsMessageCanBeShownToUser() {
+        String message = "Dataset must have a valid license or Custom Terms Of Use configured before it can be published.";
 
         Response response = sut.illegalCommandExceptionResponse(new UserFacingIllegalCommandException(message, null));
 

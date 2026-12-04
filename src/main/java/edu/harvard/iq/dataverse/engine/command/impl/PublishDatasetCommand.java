@@ -197,7 +197,7 @@ public class PublishDatasetCommand extends AbstractPublishDatasetCommand<Publish
         if (getDataset().getLatestVersion().getTermsOfUseAndAccess() == null
                 || (getDataset().getLatestVersion().getTermsOfUseAndAccess().getLicense() == null 
                 && StringUtil.isEmpty(getDataset().getLatestVersion().getTermsOfUseAndAccess().getTermsOfUse()))) {
-            throw new IllegalCommandException("Dataset must have a valid license or Custom Terms Of Use configured before it can be published.", this);
+            throw new UserFacingIllegalCommandException("Dataset must have a valid license or Custom Terms Of Use configured before it can be published.", this);
         }
         
         if ( (getDataset().isLockedFor(DatasetLock.Reason.Workflow)&&!ctxt.permissions().isMatchingWorkflowLock(getDataset(),request.getUser().getIdentifier(),request.getWFInvocationId())) 

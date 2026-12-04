@@ -934,10 +934,6 @@ public abstract class AbstractApiBean {
         } catch (RateLimitCommandException ex) {
             throw new WrappedResponse(rateLimited(ex.getMessage()));
         } catch (IllegalCommandException ex) {
-            //for 8859 for api calls that try to update datasets with TOA out of compliance
-                if (ex.getMessage().toLowerCase().contains("terms of use")){
-                    throw new WrappedResponse(ex, conflict(BundleUtil.getStringFromBundle("dataset.message.toua.invalid")));
-                }
             throw new WrappedResponse(ex, illegalCommandExceptionResponse(ex));
         } catch (PermissionException ex) {
             throw new WrappedResponse(permissionExceptionResponse(ex));
@@ -1170,9 +1166,16 @@ public abstract class AbstractApiBean {
     }
 
     protected Response illegalCommandExceptionResponse(IllegalCommandException ex) {
-        String message = ex instanceof UserFacingIllegalCommandException
+        boolean userFacing = ex instanceof UserFacingIllegalCommandException;
+        String message = userFacing
                 ? ex.getMessage()
                 : BundleUtil.getStringFromBundle("abstractApiBean.error.operationNotPermitted");
+        // for 8859 for api calls that try to update datasets with TOA out of compliance
+        // and when neither terms of use fields nor license are set
+        // these have been being returned as conflicts rather than 403  
+        if (userFacing && ex.getMessage().toLowerCase().contains("terms of use")){
+            return conflict(ex.getMessage());
+        }
         return forbidden(message);
     }
 

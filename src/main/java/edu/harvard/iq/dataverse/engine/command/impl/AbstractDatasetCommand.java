@@ -14,9 +14,7 @@ import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
 import edu.harvard.iq.dataverse.engine.command.AbstractCommand;
 import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
-import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.CommandExecutionException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.*;
 import edu.harvard.iq.dataverse.pidproviders.PidProvider;
 import edu.harvard.iq.dataverse.pidproviders.PidUtil;
 import edu.harvard.iq.dataverse.pidproviders.doi.fake.FakeDOIProvider;
@@ -119,21 +117,17 @@ public abstract class AbstractDatasetCommand<T> extends AbstractCommand<T> {
                     .forEach(f -> f.setSingleValue(DatasetField.NA_VALUE));
 
             } else {
+                for (ConstraintViolation cv : constraintViolations) {
+                    if (cv.getRootBean() instanceof TermsOfUseAndAccess) {
+                        throw new UserFacingIllegalCommandException(
+                                BundleUtil.getStringFromBundle("dataset.message.toua.invalid"), this);
+                    }
+                }
+
                 // explode with a helpful message
                 String validationMessage = constraintViolations.stream()
                     .map(cv -> cv.getMessage() + " (Invalid value:" + cv.getInvalidValue() + ")")
                     .collect(joining(", ", "Validation Failed: ", "."));
-                
-                validationMessage  += constraintViolations.stream()
-                    .filter(cv -> cv.getRootBean() instanceof TermsOfUseAndAccess)
-                    .map(cv -> cv.toString());
-                
-                for (ConstraintViolation cv : constraintViolations){
-                    if (cv.getRootBean() instanceof TermsOfUseAndAccess){
-                        throw new IllegalCommandException(validationMessage,  this);
-                    }
-                }
-
                 throw new IllegalCommandException(validationMessage, this);
             }
         }
