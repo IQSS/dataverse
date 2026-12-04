@@ -27,11 +27,11 @@ public class SubmitDatasetForReviewCommand extends AbstractDatasetCommand<Datase
         validateOrDie(getDataset().getLatestVersion(), false);
 
         if (getDataset().getLatestVersion().isReleased()) {
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.submit.failure.isReleased"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.submit.failure.isReleased"), this);
         }
 
         if (getDataset().getLatestVersion().isInReview()) {
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.submit.failure.inReview"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.submit.failure.inReview"), this);
         }
 
         List<FileMetadata> files = getDataset().getLatestVersion().getFileMetadatas();
