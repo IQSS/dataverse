@@ -131,6 +131,32 @@ public class DataverseFeaturedItemsIT {
     }
 
     @Test
+    public void testBulkUpdateRejectsFeaturedItemFromAnotherDataverse() {
+        String apiToken = createUserAndGetApiToken();
+        String dataverseAlias = createDataverseAndGetAlias(apiToken);
+        String otherDataverseAlias = createDataverseAndGetAlias(apiToken);
+        Response ownItemResponse = UtilIT.createDataverseFeaturedItem(dataverseAlias, apiToken, "Own item", 0, null);
+        ownItemResponse.then().assertThat().statusCode(OK.getStatusCode());
+        Response otherItemResponse = UtilIT.createDataverseFeaturedItem(otherDataverseAlias, apiToken, "Other item", 0, null);
+        otherItemResponse.then().assertThat().statusCode(OK.getStatusCode());
+        Long otherItemId = JsonPath.from(otherItemResponse.body().asString()).getLong("data.id");
+
+        Response updateResponse = UtilIT.updateDataverseFeaturedItems(dataverseAlias,
+                Arrays.asList(otherItemId), Arrays.asList("Updated other item"), Arrays.asList(0),
+                Arrays.asList(false), Arrays.asList(""), apiToken);
+
+        updateResponse.then().assertThat().statusCode(NOT_FOUND.getStatusCode());
+        UtilIT.listDataverseFeaturedItems(dataverseAlias, apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode())
+                .body("data.size()", equalTo(1))
+                .body("data[0].content", equalTo("Own item"));
+        UtilIT.listDataverseFeaturedItems(otherDataverseAlias, apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode())
+                .body("data.size()", equalTo(1))
+                .body("data[0].content", equalTo("Other item"));
+    }
+
+    @Test
     public void testUnpublishedPublishedDatasetFeatureItem() {
         // Set up a new dataverse and dataset without publishing
         String apiToken = createUserAndGetApiToken();
@@ -289,26 +315,26 @@ public class DataverseFeaturedItemsIT {
 
         // Update featured item: keep image file
         updateFeatureItemResponse = UtilIT.updateDataverseFeaturedItem(featuredItemId, "updatedTitle1", 1, true, null, apiToken);
-        verifyUpdatedFeaturedItem(updateFeatureItemResponse, "updatedTitle1", "coffeeshop.png", 1,"custom", null, null);
+        verifyUpdatedFeaturedItem(updateFeatureItemResponse, "updatedTitle1", true, 1,"custom", null, null);
 
         // Update featured item: remove image file
         updateFeatureItemResponse = UtilIT.updateDataverseFeaturedItem(featuredItemId, "updatedTitle1", 2, false, null, apiToken);
-        verifyUpdatedFeaturedItem(updateFeatureItemResponse, "updatedTitle1", null, 2,"custom", null, null);
+        verifyUpdatedFeaturedItem(updateFeatureItemResponse, "updatedTitle1", false, 2,"custom", null, null);
 
         // Update featured item: set new image file
         updateFeatureItemResponse = UtilIT.updateDataverseFeaturedItem(featuredItemId, "updatedTitle1", 2, false, "src/test/resources/images/coffeeshop.png", apiToken);
-        verifyUpdatedFeaturedItem(updateFeatureItemResponse, "updatedTitle1", "coffeeshop.png", 2,"custom", null, null);
+        verifyUpdatedFeaturedItem(updateFeatureItemResponse, "updatedTitle1", true, 2,"custom", null, null);
 
         // Update featured item: set malicious content which should be sanitized
         String unsafeContent = "<h1 class=\"rte-heading\">A title</h1><a target=\"_blank\" class=\"rte-link\" href=\"https://test.com\">link</a>";
         String sanitizedContent = "<h1 class=\"rte-heading\">A title</h1><a target=\"_blank\" class=\"rte-link\" href=\"https://test.com\" rel=\"noopener noreferrer nofollow\">link</a>";
         updateFeatureItemResponse = UtilIT.updateDataverseFeaturedItem(featuredItemId, unsafeContent, 2, false, "src/test/resources/images/coffeeshop.png", apiToken);
-        verifyUpdatedFeaturedItem(updateFeatureItemResponse, sanitizedContent, "coffeeshop.png", 2,"custom", null, null);
+        verifyUpdatedFeaturedItem(updateFeatureItemResponse, sanitizedContent, true, 2,"custom", null, null);
 
         // Update featured item: set dataverse type
         updateFeatureItemResponse = UtilIT.updateDataverseFeaturedItem(featuredItemId, "updatedTitle2", 3, false, null, "dataverse", dataverseAlias, apiToken);
         updateFeatureItemResponse.prettyPrint();
-        verifyUpdatedFeaturedItem(updateFeatureItemResponse, null, null, 3, "dataverse", dataverseAlias, dataverseName);
+        verifyUpdatedFeaturedItem(updateFeatureItemResponse, null, false, 3, "dataverse", dataverseAlias, dataverseName);
 
         // Test mismatch between type and dvObject
         updateFeatureItemResponse = UtilIT.updateDataverseFeaturedItem(featuredItemId, "updatedTitle2", 3, false, null, "dataset", dataverseAlias, apiToken);
@@ -335,17 +361,8 @@ public class DataverseFeaturedItemsIT {
 
         Response createFeatureItemResponse = UtilIT.createDataverseFeaturedItem(dataverseAlias, apiToken, "test", 0, coffeeShopGreek);
         createFeatureItemResponse.prettyPrint();
-        /**
-         * TODO: Fix this REST Assured test. Sending unicode works fine in curl
-         * (see scripts/issues/11429/add-featured-items.sh) and we suspect we
-         * aren't sending Unicode properly through REST Assured (or Unicode
-         * isn't supported, which isn't likely). For now we assert
-         * "????????.png" but once we fix the test, "καφενείο.png" should be
-         * asserted.
-         */
-        verifyUpdatedFeaturedItem(createFeatureItemResponse, "test", "????????.png", 0,"custom", null, null);
-
         long featuredItemId = JsonPath.from(createFeatureItemResponse.body().asString()).getLong("data.id");
+        verifyUpdatedFeaturedItem(createFeatureItemResponse, "test", true, 0,"custom", null, null);
 
         // test getting /api/access/dataverseFeaturedItemImage/
         Response itemImageResponse = UtilIT.getDataverseFeaturedItemImage(featuredItemId, apiToken);
@@ -355,17 +372,15 @@ public class DataverseFeaturedItemsIT {
         // update content
         Response updateFeatureItemResponse = UtilIT.updateDataverseFeaturedItem(featuredItemId, "updatedTitle1", 1, true, null, apiToken);
         updateFeatureItemResponse.prettyPrint();
-        // TODO: Fix this REST Assured assertion too (see above).
-        // The equivalent curl command: scripts/issues/11429/update-featured-item.sh
-        verifyUpdatedFeaturedItem(updateFeatureItemResponse, "updatedTitle1", "????????.png", 1,"custom", null, null);
+        verifyUpdatedFeaturedItem(updateFeatureItemResponse, "updatedTitle1", true, 1,"custom", null, null);
 
         // remove image
         updateFeatureItemResponse = UtilIT.updateDataverseFeaturedItem(featuredItemId, "updatedTitle1", 2, false, null, apiToken);
-        verifyUpdatedFeaturedItem(updateFeatureItemResponse, "updatedTitle1", null, 2,"custom", null, null);
+        verifyUpdatedFeaturedItem(updateFeatureItemResponse, "updatedTitle1", false, 2,"custom", null, null);
 
         // add non-unicode image
         updateFeatureItemResponse = UtilIT.updateDataverseFeaturedItem(featuredItemId, "updatedTitle1", 2, false, coffeeShopEnglish, apiToken);
-        verifyUpdatedFeaturedItem(updateFeatureItemResponse, "updatedTitle1", "coffeeshop.png", 2,"custom", null, null);
+        verifyUpdatedFeaturedItem(updateFeatureItemResponse, "updatedTitle1", true, 2,"custom", null, null);
 
         updateFeatureItemResponse = UtilIT.deleteDataverseFeaturedItem(featuredItemId, apiToken);
         updateFeatureItemResponse.then().assertThat().statusCode(OK.getStatusCode());
@@ -378,12 +393,11 @@ public class DataverseFeaturedItemsIT {
 
         Response updateDataverseFeaturedItemsResponse = UtilIT.updateDataverseFeaturedItems(dataverseAlias, ids, contents, orders, keepFiles, pathsToFiles, apiToken);
         updateDataverseFeaturedItemsResponse.prettyPrint();
+        long bulkFeaturedItemId = JsonPath.from(updateDataverseFeaturedItemsResponse.body().asString()).getLong("data[0].id");
         updateDataverseFeaturedItemsResponse.then().assertThat()
                 .statusCode(OK.getStatusCode())
                 .body("data[0].content", equalTo("Greek filename"))
-                // TODO: Fix this REST Assured assertion too (see above).
-                // The equivalent curl command: scripts/issues/11429/update-featured-items.sh
-                .body("data[0].imageFileName", equalTo("????????.png"))
+                .body("data[0].imageFileName", equalTo(getFeaturedItemImageFileName(bulkFeaturedItemId)))
                 .body("data[0].imageFileUrl", containsString("/api/access/dataverseFeaturedItemImage/"))
                 .body("data[0].displayOrder", equalTo(0));
     }
@@ -406,7 +420,14 @@ public class DataverseFeaturedItemsIT {
         return createdFeaturedItem.getLong("data.id");
     }
 
-    private void verifyUpdatedFeaturedItem(Response response, String expectedContent, String expectedImageFileName, int expectedDisplayOrder, String type, String dvObject, String dvObjectDisplayName) {
+    private String getFeaturedItemImageFileName(Long featuredItemId) {
+        return "featured-item-" + featuredItemId + ".png";
+    }
+
+    private void verifyUpdatedFeaturedItem(Response response, String expectedContent, boolean hasImage, int expectedDisplayOrder, String type, String dvObject, String dvObjectDisplayName) {
+        String expectedImageFileName = hasImage
+                ? getFeaturedItemImageFileName(JsonPath.from(response.body().asString()).getLong("data.id"))
+                : null;
         response.prettyPrint();
         response.then().assertThat()
                 .body("data.content", htmlEqualTo(expectedContent))
