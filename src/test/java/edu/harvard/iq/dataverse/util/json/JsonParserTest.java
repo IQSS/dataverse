@@ -902,16 +902,24 @@ public class JsonParserTest {
         }
 
         @Override
-        public String getValueForKey( Key key /*, String defaultValue */) {
+        public String getValueForKey(Key key) {
             switch (key) {
                 case Authority:
                     return "10.5072";
                 case Protocol:
                     return "doi";
+                case MetadataLanguages:
+                    return "[{\"locale\":\"en\",\"title\":\"English\"}]";
                 default:
                     break;
             }
-             return null;
+            return null;
+        }
+
+        @Override
+        public String getValueForKey(Key key, String defaultValue) {
+            String val = getValueForKey(key);
+            return (val != null) ? val : defaultValue;
         }
 
         @Override
@@ -1096,6 +1104,9 @@ public class JsonParserTest {
         ds.setGlobalId(new GlobalId(AbstractDOIProvider.DOI_PROTOCOL,"10.5072","FK2/BYM3IW", "/", AbstractDOIProvider.DOI_RESOLVER_URL, null));
         ds.setDatasetType(foobar);
         dsv1.setDataset(ds);
+        dsv1.setId(123L);
+        dsv1.setVersionNumber(2L);
+        dsv1.setMinorVersionNumber(3L);
         dsv1.setReleaseTime(Date.from(Instant.now()));
         dsv1.setVersionState(DatasetVersion.VersionState.RELEASED);
         dsv1.setTermsOfUseAndAccess(termsOfUseAndAccess);
@@ -1107,7 +1118,37 @@ public class JsonParserTest {
             // Test output of JsonPrinter can be used as input to JsonParser
             JsonObject json = JsonPrinter.json(dsv1, false).build();
             jsonParser.parseDatasetVersion(json, dsv2);
+
+        assertEquals(dsv1.getId(), dsv2.getId());
+        assertEquals(dsv1.getVersionNumber(), dsv2.getVersionNumber());
+        assertEquals(dsv1.getMinorVersionNumber(), dsv2.getMinorVersionNumber());
             assertEquals(dsv1.getReleaseTime().toString(), dsv2.getReleaseTime().toString());
+
+        JsonObjectBuilder stringValuesBuilder = JsonUtil.createObjectBuilder();
+        json.forEach((key, value) -> {
+            if (!"id".equals(key) && !"versionMinorNumber".equals(key)) {
+                stringValuesBuilder.add(key, value);
+            }
+        });
+        stringValuesBuilder.add("id", "123");
+        stringValuesBuilder.add("versionMinorNumber", "3");
+        DatasetVersion stringValuesDsv = new DatasetVersion();
+        jsonParser.parseDatasetVersion(stringValuesBuilder.build(), stringValuesDsv);
+        assertEquals(dsv1.getId(), stringValuesDsv.getId());
+        assertEquals(dsv1.getMinorVersionNumber(), stringValuesDsv.getMinorVersionNumber());
+
+        JsonObjectBuilder legacyMinorVersionBuilder = JsonUtil.createObjectBuilder();
+        json.forEach((key, value) -> {
+            if (!"id".equals(key) && !"versionMinorNumber".equals(key)) {
+                legacyMinorVersionBuilder.add(key, value);
+            }
+        });
+        legacyMinorVersionBuilder.add("id", "123");
+        legacyMinorVersionBuilder.add("minorVersionNumber", "3");
+        DatasetVersion legacyMinorVersionDsv = new DatasetVersion();
+        jsonParser.parseDatasetVersion(legacyMinorVersionBuilder.build(), legacyMinorVersionDsv);
+        assertEquals(dsv1.getId(), legacyMinorVersionDsv.getId());
+        assertEquals(dsv1.getMinorVersionNumber(), legacyMinorVersionDsv.getMinorVersionNumber());
         }
 
     }
@@ -1122,10 +1163,124 @@ public class JsonParserTest {
     }
 
     @Test
+    public void testParseDatasetVersion_AllowFiles() throws JsonParseException {
+        JsonObjectBuilder builder = JsonUtil.createObjectBuilder();
+        JsonObjectBuilder metadataBlocks = JsonUtil.createObjectBuilder();
+        JsonObjectBuilder citation = JsonUtil.createObjectBuilder();
+        citation.add("fields", JsonUtil.createArrayBuilder());
+        metadataBlocks.add("citation", citation);
+        builder.add("metadataBlocks", metadataBlocks);
+
+        JsonArrayBuilder files = JsonUtil.createArrayBuilder();
+        files.add(JsonUtil.createObjectBuilder()
+                .add("label", "test.txt")
+                .add("dataFile", JsonUtil.createObjectBuilder()));
+        builder.add("fileMetadatas", files);
+
+        JsonObject json = builder.build();
+
+        // 1. parseFiles = false -> Expect Exception
+        DatasetVersion dsv1 = new DatasetVersion();
+        JsonParseException exception = assertThrows(JsonParseException.class, () -> sut.parseDatasetVersion(json, dsv1, false));
+        assertEquals("Files cannot be added.", exception.getMessage());
+
+        // 2. parseFiles = true -> Should succeed
+        DatasetVersion dsv2 = new DatasetVersion();
+        sut.parseDatasetVersion(json, dsv2, true);
+        assertFalse(dsv2.getFileMetadatas().isEmpty());
+        assertEquals("test.txt", dsv2.getFileMetadatas().get(0).getLabel());
+    }
+
+    @Test
     public void testParseDataverseThemeAcceptsSafeLogoFileName() throws JsonParseException {
         for (String safeName : List.of("logo-1.png", "logo..png", "logo%20name.png")) {
             JsonObject themeJson = JsonUtil.createObjectBuilder().add("logo", safeName).build();
             assertEquals(safeName, sut.parseDataverseTheme(themeJson).getLogo());
         }
+    }
+
+    @Test
+    public void testParseGuestbook_CustomQuestions_PreservesResponses() throws JsonParseException {
+        JsonObjectBuilder qBuilder = JsonUtil.createObjectBuilder();
+        qBuilder.add("id", 456);
+        qBuilder.add("question", "How are you?");
+        qBuilder.add("required", true);
+        qBuilder.add("displayOrder", 1);
+        qBuilder.add("type", "text");
+        qBuilder.add("hidden", false);
+
+        JsonObjectBuilder builder = JsonUtil.createObjectBuilder();
+        builder.add("name", "Test GB");
+        builder.add("enabled", true);
+        builder.add("emailRequired", false);
+        builder.add("nameRequired", false);
+        builder.add("institutionRequired", false);
+        builder.add("positionRequired", false);
+        builder.add("customQuestions", JsonUtil.createArrayBuilder().add(qBuilder));
+
+        JsonObject json = builder.build();
+        Guestbook gb = new Guestbook();
+        gb.setId(1L);
+        CustomQuestion cq = new CustomQuestion();
+        cq.setId(456L);
+        cq.setGuestbook(gb);
+
+        // Add a mock response
+        CustomQuestionResponse cqr = new CustomQuestionResponse();
+        cqr.setId(777L);
+        cqr.setCustomQuestion(cq);
+        cqr.setResponse("Fine");
+        cq.setCustomQuestionResponses(new ArrayList<>(List.of(cqr)));
+
+        gb.setCustomQuestions(new ArrayList<>(List.of(cq)));
+
+        // Parse
+        sut.parseGuestbook(json, gb);
+
+        // Verify that the question in the resulting guestbook still has the response
+        assertNotNull(gb.getCustomQuestions());
+        assertEquals(1, gb.getCustomQuestions().size());
+        CustomQuestion updatedCq = gb.getCustomQuestions().get(0);
+        assertEquals(456L, updatedCq.getId());
+        assertNotNull(updatedCq.getCustomQuestionResponses(), "Responses should be preserved");
+        assertEquals(1, updatedCq.getCustomQuestionResponses().size());
+        assertEquals(777L, updatedCq.getCustomQuestionResponses().get(0).getId());
+    }
+
+    @Test
+    public void testParseGuestbook_CustomQuestions_ClearsOptionsWhenEmptyArrayProvided() throws JsonParseException {
+        JsonObjectBuilder qBuilder = JsonUtil.createObjectBuilder();
+        qBuilder.add("id", 456);
+        qBuilder.add("question", "Choose an option");
+        qBuilder.add("required", false);
+        qBuilder.add("displayOrder", 1);
+        qBuilder.add("type", "radio");
+        qBuilder.add("hidden", false);
+        qBuilder.add("optionValues", JsonUtil.createArrayBuilder());
+
+        JsonObjectBuilder builder = JsonUtil.createObjectBuilder();
+        builder.add("name", "Test GB");
+        builder.add("enabled", true);
+        builder.add("emailRequired", false);
+        builder.add("nameRequired", false);
+        builder.add("institutionRequired", false);
+        builder.add("positionRequired", false);
+        builder.add("customQuestions", JsonUtil.createArrayBuilder().add(qBuilder));
+
+        Guestbook gb = new Guestbook();
+        CustomQuestion cq = new CustomQuestion();
+        cq.setId(456L);
+        CustomQuestionValue option = new CustomQuestionValue();
+        option.setValueString("Old option");
+        option.setCustomQuestion(cq);
+        cq.setCustomQuestionValues(new ArrayList<>(List.of(option)));
+        cq.setGuestbook(gb);
+        gb.setCustomQuestions(new ArrayList<>(List.of(cq)));
+
+        sut.parseGuestbook(builder.build(), gb);
+
+        CustomQuestion updatedCq = gb.getCustomQuestions().get(0);
+        assertNotNull(updatedCq.getCustomQuestionValues());
+        assertTrue(updatedCq.getCustomQuestionValues().isEmpty());
     }
 }

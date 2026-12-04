@@ -229,7 +229,7 @@ public class FileMetadata implements Serializable {
     
     public String getLabelForOriginal() {
         if(dataFile.isTabularData()) {
-            return dataFile.getDerivedOriginalFileName(this);
+            return dataFile.getDerivedOriginalFileName(label);
         } else {
             return label;
         }

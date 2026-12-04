@@ -356,7 +356,6 @@ public class UtilIT {
     static Integer getDatasetIdFromResponse(Response createDatasetResponse) {
         JsonPath createdDataset = JsonPath.from(createDatasetResponse.body().asString());
         int datasetId = createdDataset.getInt("data.id");
-        logger.info("Id found in create dataset response: " + datasetId);
         return datasetId;
     }
 
@@ -4247,7 +4246,8 @@ public class UtilIT {
                 .header(API_TOKEN_HTTP_HEADER, apiToken)
                 .contentType("application/ld+json; charset=utf-8")
                 .body(jsonLDBody.getBytes(StandardCharsets.UTF_8))
-                .post("/api/dataverses/" + dataverseAlias +"/datasets");
+                .urlEncodingEnabled(false)
+                .post("/api/dataverses/" + dataverseAlias +"/datasets/:startmigration");
         return response;
     }
     

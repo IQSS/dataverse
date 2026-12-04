@@ -698,7 +698,8 @@ public class JsonPrinter {
         Dataset dataset = dsv.getDataset();
         DataCitation citation = new DataCitation(dsv); 
         JsonObjectBuilder bld = jsonObjectBuilder()
-                .add("id", dsv.getId()).add("datasetId", dataset.getId())
+                .add("id", dsv.getId())
+                .add("datasetId", dataset.getId())
                 .add("datasetPersistentId", dataset.getGlobalId().asString())
                 .add("datasetType", dataset.getDatasetType().getName())
                 .add("storageIdentifier", dataset.getStorageIdentifier())
@@ -711,7 +712,8 @@ public class JsonPrinter {
                 .add("deaccessionLink", dsv.getDeaccessionLink())
                 .add("distributionDate", dsv.getDistributionDate())
                 .add("productionDate", dsv.getProductionDate())
-                .add("UNF", dsv.getUNF()).add("archiveTime", format(dsv.getArchiveTime()))
+                .add("UNF", dsv.getUNF())
+                .add("archiveTime", format(dsv.getArchiveTime()))
                 .add("lastUpdateTime", format(dsv.getLastUpdateTime()))
                 .add("releaseTime", format(dsv.getReleaseTime()))
                 .add("createTime", format(dsv.getCreateTime()))
