@@ -100,6 +100,10 @@ v6.13
 
 - The Guestbook API has been fixed to ensure that existing custom questions and their associated responses are preserved when updating a guestbook by correctly reassociating existing questions by ID.
 
+- The Search API (``/api/search``) now rejects Solr local-parameter syntax (expressions beginning with ``{!``) in the ``q`` and ``fq`` parameters. Ordinary fielded queries and range queries remain supported. See :doc:`search` and `#12950 <https://github.com/IQSS/dataverse/pull/12950>`_.
+
+- Metadata APIs now reject child fields that are sent as if they were top level fields (for example, ``authorName`` sent on its own rather than inside ``author``). Such requests now fail with a 400/Bad Request. This affects the native JSON APIs (dataset create and update, ``editMetadata``, ``deleteMetadata``, and the template metadata API) as well as the JSON-LD/semantic metadata API. The same check is now also applied to the children of compound fields that do not allow multiples. See :ref:`edit-dataset-metadata-api` and `#12752 <https://github.com/IQSS/dataverse/issues/12752>`_.
+
 v6.12
 -----
 
