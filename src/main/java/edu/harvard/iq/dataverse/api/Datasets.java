@@ -341,8 +341,8 @@ public class Datasets extends AbstractApiBean {
             boolean destroy = false;
 
             if (doomed.getVersions().size() == 1) {
-                if (doomed.isReleased() && (!(u instanceof AuthenticatedUser) || !u.isSuperuser())) {
-                    throw new WrappedResponse(error(Response.Status.UNAUTHORIZED, "Only superusers can delete published datasets"));
+                if (doomed.isReleased() && !permissionSvc.isSuperuserOn(u, doomed)) {
+                    throw new WrappedResponse(error(Response.Status.UNAUTHORIZED, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser")));
                 }
                 destroy = true;
             } else {
@@ -379,11 +379,11 @@ public class Datasets extends AbstractApiBean {
 
         User u = getRequestUser(crc);
         return response(req -> {
-            // first check if dataset is released, and if so, if user is a superuser
+            // first check if dataset is released, and if so, if user is a scoped superuser
             Dataset doomed = findDatasetOrDie(id);
 
-            if (doomed.isReleased() && (!(u instanceof AuthenticatedUser) || !u.isSuperuser())) {
-                throw new WrappedResponse(error(Response.Status.UNAUTHORIZED, "Destroy can only be called by superusers."));
+            if (doomed.isReleased() && !permissionSvc.isSuperuserOn(u, doomed)) {
+                throw new WrappedResponse(error(Response.Status.UNAUTHORIZED, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser")));
             }
 
             // Gather the locations of the physical files that will need to be
@@ -911,49 +911,39 @@ public class Datasets extends AbstractApiBean {
 
         try {
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
-            Dataset ds = findDatasetOrDie(id);
+            Dataset ds = findDatasetUserCanSeeOrDie(id, req);
+            if (!permissionSvc.requestOn(req, ds).has(Permission.EditDataset)) {
+                return error(Status.FORBIDDEN, "User " + req.getUser().getIdentifier() + " is not permitted to perform requested action.");
+            }
             JsonObject json = JsonUtil.getJsonObject(jsonBody);
-            DatasetVersion incomingVersion = jsonParser().parseDatasetVersion(json);
 
-            // clear possibly stale fields from the incoming dataset version.
-            // creation and modification dates are updated by the commands.
-            incomingVersion.setId(null);
-            incomingVersion.setVersionNumber(null);
-            incomingVersion.setMinorVersionNumber(null);
-            incomingVersion.setVersionState(DatasetVersion.VersionState.DRAFT);
-            incomingVersion.setDataset(ds);
-            incomingVersion.setCreateTime(null);
-            incomingVersion.setLastUpdateTime(null);
+            // Parse EVERYTHING from JSON into a temporary object for validation and field copying.
+            DatasetVersion incomingVersion = jsonParser().parseDatasetVersion(json, null, false);
 
-            if (!incomingVersion.getFileMetadatas().isEmpty()){
-                return error( Response.Status.BAD_REQUEST, "You may not add files via this api.");
+            // To support "GET then PUT" workflows, we compare managed fields against the latest version.
+            ManagedFieldsValidator.validateManagedFields(incomingVersion, ds.getLatestVersion());
+
+            // Get existing draft version or create new one as needed
+            final DatasetVersion editVersion = ds.getOrCreateEditVersion();
+            editVersion.setDatasetFields(incomingVersion.getDatasetFields());
+            editVersion.setTermsOfUseAndAccess(incomingVersion.getTermsOfUseAndAccess());
+            editVersion.getTermsOfUseAndAccess().setDatasetVersion(editVersion);
+            
+            boolean hasValidTerms = TermsOfUseAndAccessValidator.isTOUAValid(editVersion.getTermsOfUseAndAccess(), null);
+            if (!hasValidTerms) {
+                return error(Status.CONFLICT, BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
             }
-
-            boolean updateDraft = ds.getLatestVersion().isDraft();
-
-            DatasetVersion managedVersion;
-            if (updateDraft) {
-                final DatasetVersion editVersion = ds.getOrCreateEditVersion();
-                editVersion.setDatasetFields(incomingVersion.getDatasetFields());
-                editVersion.setTermsOfUseAndAccess(incomingVersion.getTermsOfUseAndAccess());
-                editVersion.getTermsOfUseAndAccess().setDatasetVersion(editVersion);
-                boolean hasValidTerms = TermsOfUseAndAccessValidator.isTOUAValid(editVersion.getTermsOfUseAndAccess(), null);
-                if (!hasValidTerms) {
-                    return error(Status.CONFLICT, BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
-                }
-                Dataset managedDataset = execCommand(new UpdateDatasetVersionCommand(ds, req));
-                managedVersion = managedDataset.getOrCreateEditVersion();
-            } else {
-                boolean hasValidTerms = TermsOfUseAndAccessValidator.isTOUAValid(incomingVersion.getTermsOfUseAndAccess(), null);
-                if (!hasValidTerms) {
-                    return error(Status.CONFLICT, BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
-                }
-                managedVersion = execCommand(new CreateDatasetVersionCommand(req, ds, incomingVersion));
-            }
+            
+            Dataset managedDataset = execCommand(new UpdateDatasetVersionCommand(ds, req));
+            // Latest version is the draft
+            DatasetVersion managedVersion = managedDataset.getLatestVersion();
             return ok( json(managedVersion, true) );
 
         } catch (JsonParseException ex) {
             logger.log(Level.SEVERE, "Semantic error parsing dataset version Json: " + ex.getMessage(), ex);
+            if (BundleUtil.getStringFromBundle("jsonparser.error.parsing.files").equals(ex.getMessage())) {
+                return error(Status.BAD_REQUEST, BundleUtil.getStringFromBundle("datasets.api.updateDraftVersion.error.filesNotAllowed"));
+            }
             return error( Response.Status.BAD_REQUEST, "Error parsing dataset version: " + ex.getMessage() );
 
         } catch (WrappedResponse ex) {
@@ -1019,8 +1009,14 @@ public class Datasets extends AbstractApiBean {
             @DefaultValue("false") @QueryParam("replace") boolean replaceTerms) {
 
         try {
-            Dataset ds = findDatasetOrDie(id);
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
+            Dataset ds = findDatasetUserCanSeeOrDie(id, req);
+
+            // Redundant check to avoid parsing jsonld when not allowed (the command also checks permission)
+            if (!permissionSvc.requestOn(req, ds).has(Permission.EditDataset)) {
+                return error(Status.FORBIDDEN, "This API call requires EditDataset permission.");
+            }
+
             //Get draft state as of now
 
             boolean updateDraft = ds.getLatestVersion().isDraft();
@@ -1365,6 +1361,8 @@ public class Datasets extends AbstractApiBean {
             }
             boolean updateCurrent=false;
             AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
+            Dataset ds = findDatasetOrDie(id);
+
             type = type.toLowerCase();
             boolean isMinor=false;
             switch (type) {
@@ -1375,17 +1373,17 @@ public class Datasets extends AbstractApiBean {
                     isMinor = false;
                     break;
                 case "updatecurrent":
-                    if (user.isSuperuser()) {
+                    if (permissionSvc.isSuperuserOn(user, ds)) {
                         updateCurrent = true;
                     } else {
-                        return error(Response.Status.FORBIDDEN, "Only superusers can update the current version");
+                        return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
                     }
                     break;
                 default:
                     return error(Response.Status.BAD_REQUEST, "Illegal 'type' parameter value '" + type + "'. It needs to be either 'major', 'minor', or 'updatecurrent'.");
             }
 
-            Dataset ds = findDatasetOrDie(id);
+
 
             boolean hasValidTerms = TermsOfUseAndAccessValidator.isTOUAValid(ds.getLatestVersion().getTermsOfUseAndAccess(), null);
             if (!hasValidTerms) {
@@ -1495,18 +1493,17 @@ public class Datasets extends AbstractApiBean {
     @Path("{id}/actions/:releasemigrated")
     @Consumes("application/ld+json, application/json-ld")
     @Operation(summary = "Publishes a migrated dataset",
-            description = "Publishes a migrated dataset using supplied JSON-LD publication metadata when the requester is a superuser.")
+            description = "Publishes a migrated dataset using supplied JSON-LD publication metadata when the requester is a scoped superuser.")
     @RequestBody(description = "JSON-LD metadata containing the migrated dataset publication date.")
     public Response publishMigratedDataset(@Context ContainerRequestContext crc,
             @RequestBody(description = "JSON-LD metadata containing the migrated dataset publication date.")
             String jsonldBody, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id, @DefaultValue("false") @Parameter(description = "Whether PID provider metadata should be updated.") @QueryParam ("updatepidatprovider") boolean contactPIDProvider) {
         try {
             AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
-            if (!user.isSuperuser()) {
-                return error(Response.Status.FORBIDDEN, "Only superusers can release migrated datasets");
-            }
-
             Dataset ds = findDatasetOrDie(id);
+            if (!permissionSvc.isSuperuserOn(user, ds)) {
+                return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
+            }
             try {
                 JsonObject metadata = JSONLDUtil.decontextualizeJsonLD(jsonldBody);
                 String pubDate = metadata.getString(JsonLDTerm.schemaOrg("datePublished").getUrl());
@@ -1658,8 +1655,8 @@ public class Datasets extends AbstractApiBean {
          * check later.
          */
 
-        if ((!authenticatedUser.isSuperuser() && (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) ) || !permissionService.userOn(authenticatedUser, dataset).has(Permission.EditDataset)) {
-            return error(Status.FORBIDDEN, "Either the files are released and user is not a superuser or user does not have EditDataset permissions");
+        if ((!permissionSvc.isSuperuserOn(authenticatedUser, dataset) && (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) ) || !permissionService.userOn(authenticatedUser, dataset).has(Permission.EditDataset)) {
+            return error(Status.FORBIDDEN, "Either the files are released and user is not a superuser or have ActAsSuperuser permission, or user does not have EditDataset permissions");
         }
 
         // check if embargoes are allowed(:MaxEmbargoDurationInMonths), gets the :MaxEmbargoDurationInMonths setting variable, if 0 or not set(null) return 400
@@ -1736,9 +1733,10 @@ public class Datasets extends AbstractApiBean {
         if (datasetFiles.containsAll(filesToEmbargo)) {
             JsonArrayBuilder restrictedFiles = JsonUtil.createArrayBuilder();
             boolean badFiles = false;
+            boolean isScopedSuperuser = permissionSvc.isSuperuserOn(authenticatedUser, dataset);
             for (DataFile datafile : filesToEmbargo) {
-                // superuser can overrule an existing embargo, even on released files
-                if (datafile.isReleased() && !authenticatedUser.isSuperuser()) {
+                // scoped superusers can overrule an existing embargo, even on released files
+                if (datafile.isReleased() && !isScopedSuperuser) {
                     restrictedFiles.add(datafile.getId());
                     badFiles = true;
                 }
@@ -1772,8 +1770,8 @@ public class Datasets extends AbstractApiBean {
                     embargoService.deleteById(emb.getId(), authenticatedUser.getIdentifier());
                 }
             }
-            //If superuser, report changes to any released files
-            if (authenticatedUser.isSuperuser()) {
+            //If scoped superuser, report changes to any released files
+            if (permissionSvc.isSuperuserOn(authenticatedUser, dataset)) {
                 String releasedFiles = filesToEmbargo.stream().filter(d -> d.isReleased())
                         .map(d -> d.getId().toString()).collect(Collectors.joining(","));
                 if (!releasedFiles.isBlank()) {
@@ -1817,11 +1815,10 @@ public class Datasets extends AbstractApiBean {
             return ex.getResponse();
         }
 
-        // client is superadmin or (client has EditDataset permission on these files and files are unreleased)
         // check if files are unreleased(DRAFT?)
         //ToDo - here and below - check the release status of files and not the dataset state (draft dataset version still can have released files)
-        if ((!authenticatedUser.isSuperuser() && (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) ) || !permissionService.userOn(authenticatedUser, dataset).has(Permission.EditDataset)) {
-            return error(Status.FORBIDDEN, "Either the files are released and user is not a superuser or user does not have EditDataset permissions");
+        if ((!permissionSvc.isSuperuserOn(authenticatedUser, dataset) && (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) ) || !permissionService.userOn(authenticatedUser, dataset).has(Permission.EditDataset)) {
+            return error(Status.FORBIDDEN, "Either the files are released and user is not a superuser or have ActAsSuperuser permission, or user does not have EditDataset permissions");
         }
 
         // check if embargoes are allowed(:MaxEmbargoDurationInMonths), gets the :MaxEmbargoDurationInMonths setting variable, if 0 or not set(null) return 400
@@ -1862,9 +1859,10 @@ public class Datasets extends AbstractApiBean {
         if (datasetFiles.containsAll(embargoFilesToUnset)) {
             JsonArrayBuilder restrictedFiles = JsonUtil.createArrayBuilder();
             boolean badFiles = false;
+            boolean isScopedSuperuser = permissionSvc.isSuperuserOn(authenticatedUser, dataset);
             for (DataFile datafile : embargoFilesToUnset) {
-                // superuser can overrule an existing embargo, even on released files
-                if (datafile.getEmbargo()==null || ((datafile.isReleased() && datafile.getEmbargo() != null) && !authenticatedUser.isSuperuser())) {
+                // scoped superusers can overrule an existing embargo, even on released files
+                if (datafile.getEmbargo()==null || ((datafile.isReleased() && datafile.getEmbargo() != null) && !isScopedSuperuser)) {
                     restrictedFiles.add(datafile.getId());
                     badFiles = true;
                 }
@@ -1940,8 +1938,8 @@ public class Datasets extends AbstractApiBean {
 
         // client is superadmin or (client has EditDataset permission on these files and files are unreleased)
         // check if files are unreleased(DRAFT?)
-        if ((!authenticatedUser.isSuperuser() && (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) ) || !permissionService.userOn(authenticatedUser, dataset).has(Permission.EditDataset)) {
-            return error(Status.FORBIDDEN, "Either the files are released and user is not a superuser or user does not have EditDataset permissions");
+        if ((!permissionSvc.isSuperuserOn(authenticatedUser, dataset) && (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) ) || !permissionService.userOn(authenticatedUser, dataset).has(Permission.EditDataset)) {
+            return error(Status.FORBIDDEN, "Either the files are released and user is not a superuser or have ActAsSuperuser permission, or user does not have EditDataset permissions");
         }
 
         // check if retentions are allowed(:MinRetentionDurationInMonths), gets the :MinRetentionDurationInMonths setting variable, if 0 or not set(null) return 400
@@ -2038,9 +2036,10 @@ public class Datasets extends AbstractApiBean {
         if (datasetFiles.containsAll(filesToRetention)) {
             JsonArrayBuilder restrictedFiles = JsonUtil.createArrayBuilder();
             boolean badFiles = false;
+            boolean isScopedSuperuser = permissionSvc.isSuperuserOn(authenticatedUser, dataset);
             for (DataFile datafile : filesToRetention) {
-                // superuser can overrule an existing retention, even on released files
-                if (datafile.isReleased() && !authenticatedUser.isSuperuser()) {
+                // scoped superusers can overrule an existing retention, even on released files
+                if (datafile.isReleased() && !isScopedSuperuser) {
                     restrictedFiles.add(datafile.getId());
                     badFiles = true;
                 }
@@ -2074,8 +2073,8 @@ public class Datasets extends AbstractApiBean {
                     retentionService.delete(ret, authenticatedUser.getIdentifier());
                 }
             }
-            //If superuser, report changes to any released files
-            if (authenticatedUser.isSuperuser()) {
+            //If scoped superuser, report changes to any released files
+            if (isScopedSuperuser) {
                 String releasedFiles = filesToRetention.stream().filter(d -> d.isReleased())
                         .map(d -> d.getId().toString()).collect(Collectors.joining(","));
                 if (!releasedFiles.isBlank()) {
@@ -2120,8 +2119,8 @@ public class Datasets extends AbstractApiBean {
         // client is superadmin or (client has EditDataset permission on these files and files are unreleased)
         // check if files are unreleased(DRAFT?)
         //ToDo - here and below - check the release status of files and not the dataset state (draft dataset version still can have released files)
-        if ((!authenticatedUser.isSuperuser() && (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) ) || !permissionService.userOn(authenticatedUser, dataset).has(Permission.EditDataset)) {
-            return error(Status.FORBIDDEN, "Either the files are released and user is not a superuser or user does not have EditDataset permissions");
+        if ((!permissionSvc.isSuperuserOn(authenticatedUser, dataset) && (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) ) || !permissionService.userOn(authenticatedUser, dataset).has(Permission.EditDataset)) {
+            return error(Status.FORBIDDEN, "Either the files are released and user is not a superuser/scoped superuser or user does not have EditDataset permissions");
         }
 
         // check if retentions are allowed(:MinRetentionDurationInMonths), gets the :MinRetentionDurationInMonths setting variable, if 0 or not set(null) return 400
@@ -2173,9 +2172,10 @@ public class Datasets extends AbstractApiBean {
         if (datasetFiles.containsAll(retentionFilesToUnset)) {
             JsonArrayBuilder restrictedFiles = JsonUtil.createArrayBuilder();
             boolean badFiles = false;
+            boolean isScopedSuperuser = permissionSvc.isSuperuserOn(authenticatedUser, dataset);
             for (DataFile datafile : retentionFilesToUnset) {
-                // superuser can overrule an existing retention, even on released files
-                if (datafile.getRetention()==null || ((datafile.isReleased() && datafile.getRetention() != null) && !authenticatedUser.isSuperuser())) {
+                // superuser/scoped superuser can overrule an existing retention, even on released files
+                if (datafile.getRetention()==null || ((datafile.isReleased() && datafile.getRetention() != null) && !isScopedSuperuser)) {
                     restrictedFiles.add(datafile.getId());
                     badFiles = true;
                 }
@@ -2222,7 +2222,7 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/files/uploadlimit/{limit}")
     @Operation(summary = "Sets dataset file upload limit",
-            description = "Sets the file count upload limit for a dataset when the requester is a superuser.")
+            description = "Sets the file count upload limit for a dataset when the requester is a scoped superuser.")
     public Response updateDatasetFilesLimits(@Context ContainerRequestContext crc,
                                                 @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id,
                                                 @Parameter(description = "Maximum number of results or configured limit value.") @PathParam("limit") int datasetFileCountLimit) {
@@ -2234,15 +2234,16 @@ public class Datasets extends AbstractApiBean {
         } catch (WrappedResponse ex) {
             return error(Status.UNAUTHORIZED, "Authentication is required.");
         }
-        if (!authenticatedUser.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
         try {
             dataset = findDatasetOrDie(id);
         } catch (WrappedResponse ex) {
             return ex.getResponse();
+        }
+
+        if (!permissionSvc.isSuperuserOn(authenticatedUser, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
 
         dataset.setDatasetFileCountLimit(datasetFileCountLimit);
@@ -2254,7 +2255,7 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/files/uploadlimit")
     @Operation(summary = "Clears dataset file upload limit",
-            description = "Removes the file count upload limit from a dataset when the requester is a superuser.")
+            description = "Removes the file count upload limit from a dataset when the requester is a scoped superuser.")
     public Response deleteDatasetFilesLimits(@Context ContainerRequestContext crc,
                                              @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id) {
         // user is authenticated
@@ -2264,15 +2265,16 @@ public class Datasets extends AbstractApiBean {
         } catch (WrappedResponse ex) {
             return error(Status.UNAUTHORIZED, "Authentication is required.");
         }
-        if (!authenticatedUser.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
         try {
             dataset = findDatasetOrDie(id);
         } catch (WrappedResponse ex) {
             return ex.getResponse();
+        }
+
+        if (!permissionSvc.isSuperuserOn(authenticatedUser, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
 
         dataset.setDatasetFileCountLimit(null);
@@ -2579,7 +2581,9 @@ public class Datasets extends AbstractApiBean {
         try {
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
             Dataset dataset = findDatasetUserCanSeeOrDie(idSupplied, req);
-            InputStream is = DatasetUtil.getThumbnailAsInputStream(dataset, ImageThumbConverter.DEFAULT_CARDIMAGE_SIZE);
+            boolean canViewUnpublished = permissionSvc.requestOn(req, dataset).has(Permission.ViewUnpublishedDataset);
+            InputStream is = DatasetUtil.getThumbnailAsInputStream(dataset,
+                    ImageThumbConverter.DEFAULT_CARDIMAGE_SIZE, canViewUnpublished);
             if(is == null) {
                 return notFound("Thumbnail not available");
             }
@@ -2722,12 +2726,12 @@ public class Datasets extends AbstractApiBean {
         } catch (WrappedResponse ex) {
             return error(Response.Status.BAD_REQUEST, "Authentication is required.");
         }
-        if (!authenticatedUser.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
         String statusMessageFromDcm = jsonFromDcm.getString("status");
         try {
             Dataset dataset = findDatasetOrDie(id);
+            if (!permissionSvc.isSuperuserOn(authenticatedUser, dataset)) {
+                return error(Response.Status.FORBIDDEN, "Superusers or scoped superusers only.");
+            }
             if ("validation passed".equals(statusMessageFromDcm)) {
                 logger.log(Level.INFO, "Checksum Validation passed for DCM.");
 
@@ -3022,7 +3026,7 @@ public class Datasets extends AbstractApiBean {
                 return error(Response.Status.NOT_FOUND,
                         "Direct upload not supported for files in this dataset: " + dataset.getId());
             }
-            if (!user.isSuperuser()) {
+            if (!permissionSvc.isSuperuserOn(user, dataset)) {
                 Integer effectiveDatasetFileCountLimit = dataset.getEffectiveDatasetFileCountLimit();
                 boolean hasFileCountLimit = dataset.isDatasetFileCountLimitSet(effectiveDatasetFileCountLimit);
                 if (hasFileCountLimit) {
@@ -3640,10 +3644,10 @@ public class Datasets extends AbstractApiBean {
         return response(req -> {
             try {
                 AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
-                if (!user.isSuperuser()) {
-                    return error(Response.Status.FORBIDDEN, "This API end point can be used by superusers only.");
-                }
                 Dataset dataset = findDatasetOrDie(id);
+                if (!permissionSvc.isSuperuserOn(user, dataset)) {
+                    return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
+                }
 
                 if (lockType == null) {
                     Set<DatasetLock.Reason> locks = new HashSet<>();
@@ -3692,10 +3696,10 @@ public class Datasets extends AbstractApiBean {
         return response(req -> {
             try {
                 AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
-                if (!user.isSuperuser()) {
-                    return error(Response.Status.FORBIDDEN, "This API end point can be used by superusers only.");
-                }
                 Dataset dataset = findDatasetOrDie(id);
+                if (!permissionSvc.isSuperuserOn(user, dataset)) {
+                    return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
+                }
                 DatasetLock lock = dataset.getLockFor(lockType);
                 if (lock != null) {
                     return error(Response.Status.FORBIDDEN, "dataset already locked with lock type " + lockType);
@@ -4011,30 +4015,29 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{identifier}/storageDriver")
     @Operation(summary = "Sets the dataset storage driver",
-            description = "Sets a dataset-specific storage driver by label when the requester is a superuser.")
+            description = "Sets a dataset-specific storage driver by label when the requester is a scoped superuser.")
     @RequestBody(description = "Storage driver label to assign to the dataset.")
     public Response setFileStore(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
             @RequestBody(description = "Storage driver label to assign to the dataset.")
             String storageDriverLabel,
             @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
 
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.BAD_REQUEST, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
-
         try {
             dataset = findDatasetOrDie(dvIdtf);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
+        }
+
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
 
         // We don't want to allow setting this to a store id that does not exist:
@@ -4057,23 +4060,22 @@ public class Datasets extends AbstractApiBean {
     public Response resetFileStore(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
             @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
 
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.BAD_REQUEST, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
-
         try {
             dataset = findDatasetOrDie(dvIdtf);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
+        }
+
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
 
         dataset.setStorageDriverId(null);
@@ -4085,28 +4087,21 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{identifier}/curationLabelSet")
     @Operation(summary = "Returns the dataset curation label set",
-            description = "Returns the effective curation label set name for a dataset when the requester is a superuser.")
+            description = "Returns the effective curation label set name for a dataset when the requester is a scoped superuser.")
     public Response getCurationLabelSet(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
             @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
-        AuthenticatedUser user = null;
-        try {
-            user = getRequestAuthenticatedUserOrDie(crc);
-            if (!user.isSuperuser()) {
-                return error(Response.Status.FORBIDDEN, "Superusers only.");
-            }
-        } catch (WrappedResponse wr) {
-            return wr.getResponse();
-        }
 
         Dataset dataset;
-
         try {
+            AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
             DataverseRequest req = createDataverseRequest(user);
             dataset = findDatasetUserCanSeeOrDie(dvIdtf, req);
+            if (!permissionSvc.isSuperuserOn(user, dataset)) {
+                return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
+            }
         } catch (WrappedResponse ex) {
             return ex.getResponse();
         }
-
         return response(req -> ok(dataset.getEffectiveCurationLabelSetName()), getRequestUser(crc));
     }
 
@@ -4114,30 +4109,29 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{identifier}/curationLabelSet")
     @Operation(summary = "Sets the dataset curation label set",
-            description = "Sets the curation label set for a dataset when the requester is a superuser.")
+            description = "Sets the curation label set for a dataset when the requester is a scoped superuser.")
     public Response setCurationLabelSet(@Context ContainerRequestContext crc,
                                         @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
                                         @Parameter(description = "Curation label set name.") @QueryParam("name") String curationLabelSet,
                                         @Context UriInfo uriInfo,
                                         @Context HttpHeaders headers) throws WrappedResponse {
 
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.UNAUTHORIZED, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
-
         try {
             dataset = findDatasetOrDie(dvIdtf);
         } catch (WrappedResponse ex) {
             return ex.getResponse();
+        }
+
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
         if (SystemConfig.CURATIONLABELSDISABLED.equals(curationLabelSet) || SystemConfig.DEFAULTCURATIONLABELSET.equals(curationLabelSet)) {
             dataset.setCurationLabelSetName(curationLabelSet);
@@ -4164,23 +4158,22 @@ public class Datasets extends AbstractApiBean {
     public Response resetCurationLabelSet(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
             @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
 
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.BAD_REQUEST, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
-
         try {
             dataset = findDatasetOrDie(dvIdtf);
         } catch (WrappedResponse ex) {
             return ex.getResponse();
+        }
+
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
 
         dataset.setCurationLabelSetName(SystemConfig.DEFAULTCURATIONLABELSET);
@@ -5385,7 +5378,7 @@ public class Datasets extends AbstractApiBean {
     @Produces(MediaType.APPLICATION_JSON)
     @Path("/{id}/{version}/archivalStatus")
     @Operation(summary = "Returns archival status for a dataset version",
-            description = "Returns stored archival status information for a dataset version when the requester is a superuser.")
+            description = "Returns stored archival status information for a dataset version when the requester is a scoped superuser.")
     public Response getDatasetVersionArchivalStatus(@Context ContainerRequestContext crc,
                                                     @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
                                                     @Parameter(description = "Dataset version selector.") @PathParam("version") String versionNumber,
@@ -5394,13 +5387,13 @@ public class Datasets extends AbstractApiBean {
 
         try {
             AuthenticatedUser au = getRequestAuthenticatedUserOrDie(crc);
-            if (!au.isSuperuser()) {
-                return error(Response.Status.FORBIDDEN, "Superusers only.");
-            }
             DataverseRequest req = createDataverseRequest(au);
-            DatasetVersion dsv = getDatasetVersionOrDie(req, versionNumber, findDatasetUserCanSeeOrDie(datasetId, req), uriInfo,
+            Dataset ds = findDatasetUserCanSeeOrDie(datasetId, req);
+            if (!permissionSvc.isSuperuserOn(au, ds)) {
+                return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
+            }
+            DatasetVersion dsv = getDatasetVersionOrDie(req, versionNumber, ds, uriInfo,
                     headers, true);
-
             if (dsv.getArchivalCopyLocation() == null) {
                 return error(Status.NOT_FOUND, "This dataset version has not been archived");
             } else {
@@ -5417,7 +5410,7 @@ public class Datasets extends AbstractApiBean {
     @Consumes(MediaType.APPLICATION_JSON)
     @Path("/{id}/{version}/archivalStatus")
     @Operation(summary = "Sets dataset version archival status",
-            description = "Sets the archival status payload for a dataset version when the requester is a superuser.")
+            description = "Sets the archival status payload for a dataset version when the requester is a scoped superuser.")
     @RequestBody(description = "JSON archival status payload to store for the dataset version.")
     public Response setDatasetVersionArchivalStatus(@Context ContainerRequestContext crc,
                                                     @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
@@ -5430,9 +5423,9 @@ public class Datasets extends AbstractApiBean {
         logger.fine(newStatus);
         try {
             AuthenticatedUser au = getRequestAuthenticatedUserOrDie(crc);
-
-            if (!au.isSuperuser()) {
-                return error(Response.Status.FORBIDDEN, "Superusers only.");
+            Dataset dataset = findDatasetOrDie(datasetId);
+            if (!permissionSvc.isSuperuserOn(au, dataset)) {
+                return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
             }
 
             //Verify we have valid json after removing any HTML tags (the status gets displayed in the UI, so we want plain text).
@@ -5444,7 +5437,7 @@ public class Datasets extends AbstractApiBean {
                         || status.equals(DatasetVersion.ARCHIVAL_STATUS_SUCCESS)) {
 
                     DataverseRequest req = createDataverseRequest(au);
-                    DatasetVersion dsv = getDatasetVersionOrDie(req, versionNumber, findDatasetOrDie(datasetId),
+                    DatasetVersion dsv = getDatasetVersionOrDie(req, versionNumber, dataset,
                             uriInfo, headers, true);
 
                     if (dsv == null) {
@@ -5479,7 +5472,7 @@ public class Datasets extends AbstractApiBean {
     @Produces(MediaType.APPLICATION_JSON)
     @Path("/{id}/{version}/archivalStatus")
     @Operation(summary = "Deletes archival status for a dataset version",
-            description = "Removes stored archival status information from a dataset version when the requester is a superuser.")
+            description = "Removes stored archival status information from a dataset version when the requester is a scoped superuser.")
     public Response deleteDatasetVersionArchivalStatus(@Context ContainerRequestContext crc,
                                                        @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
                                                        @Parameter(description = "Dataset version selector.") @PathParam("version") String versionNumber,
@@ -5488,12 +5481,12 @@ public class Datasets extends AbstractApiBean {
 
         try {
             AuthenticatedUser au = getRequestAuthenticatedUserOrDie(crc);
-            if (!au.isSuperuser()) {
-                return error(Response.Status.FORBIDDEN, "Superusers only.");
+            Dataset ds = findDatasetOrDie(datasetId);
+            if (!permissionSvc.isSuperuserOn(au, ds)) {
+                return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
             }
-
             DataverseRequest req = createDataverseRequest(au);
-            DatasetVersion dsv = getDatasetVersionOrDie(req, versionNumber, findDatasetOrDie(datasetId), uriInfo,
+            DatasetVersion dsv = getDatasetVersionOrDie(req, versionNumber, ds, uriInfo,
                     headers, true);
             if (dsv == null) {
                 return error(Status.NOT_FOUND, "Dataset version not found");
@@ -5922,30 +5915,29 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @AuthRequired
     @Path("{identifier}/guestbookEntryAtRequest")
     @Operation(summary = "Sets the dataset guestbook-entry policy",
-            description = "Sets whether a dataset requires guestbook entry at request time when the requester is a superuser.")
+            description = "Sets whether a dataset requires guestbook entry at request time when the requester is a scoped superuser.")
     @RequestBody(description = "Boolean guestbook-entry-at-request value to store for the dataset.")
     public Response setguestbookEntryAtRequest(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
                                                @RequestBody(description = "Boolean guestbook-entry-at-request value to store for the dataset.")
                                                boolean gbAtRequest,
                                                @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
 
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.BAD_REQUEST, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
-
         try {
             dataset = findDatasetOrDie(dvIdtf);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
+        }
+
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
         Optional<Boolean> gbAtRequestOpt = JvmSettings.GUESTBOOK_AT_REQUEST.lookupOptional(Boolean.class);
         if (!gbAtRequestOpt.isPresent()) {
@@ -5965,23 +5957,22 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     public Response resetGuestbookEntryAtRequest(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
                                                  @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
 
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.BAD_REQUEST, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
-
         try {
             dataset = findDatasetOrDie(dvIdtf);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
+        }
+
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
 
         dataset.setGuestbookEntryAtRequest(DvObjectContainer.UNDEFINED_CODE);
@@ -6010,6 +6001,7 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
         jsonObjectBuilder.add("canPublishDataset", permissionService.userOn(requestUser, dataset).has(Permission.PublishDataset));
         jsonObjectBuilder.add("canManageDatasetPermissions", permissionService.userOn(requestUser, dataset).has(Permission.ManageDatasetPermissions));
         jsonObjectBuilder.add("canDeleteDatasetDraft", permissionService.userOn(requestUser, dataset).has(Permission.DeleteDatasetDraft));
+        jsonObjectBuilder.add("canActAsSuperuser", permissionService.userOn(requestUser, dataset).has(Permission.ActAsSuperuser));
         return ok(jsonObjectBuilder);
     }
 
@@ -6034,26 +6026,22 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @AuthRequired
     @Path("{identifier}/pidReconcile")
     @Operation(summary = "Reconciles a dataset persistent identifier",
-            description = "Reconciles a dataset persistent identifier with its effective PID provider when the requester is a superuser.")
+            description = "Reconciles a dataset persistent identifier with its effective PID provider when the requester is a scoped superuser.")
     public Response reconcilePid(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String datasetId) throws WrappedResponse {
-
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.UNAUTHORIZED, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
-
         Dataset dataset;
-        PidProvider pidProvider;
         try {
             dataset = findDatasetOrDie(datasetId);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
+        }
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
         return response(req -> {
             execCommand(new ReconcileDatasetPidCommand(req, dataset, dataset.getEffectivePidGenerator()));
@@ -6096,29 +6084,28 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @AuthRequired
     @Path("{identifier}/pidGenerator")
     @Operation(summary = "Sets the dataset PID generator",
-            description = "Sets a managed PID generator for a dataset when the requester is a superuser.")
+            description = "Sets a managed PID generator for a dataset when the requester is a scoped superuser.")
     @RequestBody(description = "Managed PID generator id to assign to the dataset.")
     public Response setPidGenerator(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String datasetId,
             @RequestBody(description = "Managed PID generator id to assign to the dataset.")
             String generatorId, @Context HttpHeaders headers) throws WrappedResponse {
 
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.UNAUTHORIZED, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
-
         try {
             dataset = findDatasetOrDie(datasetId);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
+        }
+
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
         if (PidUtil.getManagedProviderIds().contains(generatorId)) {
             dataset.setPidGeneratorId(generatorId);
@@ -6138,23 +6125,22 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     public Response resetPidGenerator(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
             @Context HttpHeaders headers) throws WrappedResponse {
 
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.BAD_REQUEST, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
-
         try {
             dataset = findDatasetOrDie(dvIdtf);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
+        }
+
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
 
         dataset.setPidGenerator(null);
@@ -6616,7 +6602,7 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @AuthRequired
     @Path("{id}/versions/{versionId}/versionNote")
     @Operation(summary = "Store a dataset version note",
-            description = "Adds or replaces the note on a draft or superuser-selected published dataset version.")
+            description = "Adds or replaces the note on a draft or scoped-superuser-selected published dataset version.")
     public Response addVersionNote(@Context ContainerRequestContext crc,
             @Parameter(description = "Dataset id or persistent identifier.", required = true)
             @PathParam("id") String datasetId,
@@ -6631,12 +6617,12 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
         if (!DS_VERSION_DRAFT.equals(versionId)) {
             try {
                 AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
-
-                if (!user.isSuperuser()) {
-                    return forbidden(BundleUtil.getStringFromBundle("datasets.api.addVersionNote.forbidden"));
+                Dataset ds = findDatasetOrDie(datasetId);
+                if (!permissionSvc.isSuperuserOn(user, ds)) {
+                    return forbidden(BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
                 }
                 return response(req -> {
-                    DatasetVersion datasetVersion = getDatasetVersionOrDie(req, versionId, findDatasetOrDie(datasetId), uriInfo, headers);
+                    DatasetVersion datasetVersion = getDatasetVersionOrDie(req, versionId, ds, uriInfo, headers);
                     datasetVersion.setVersionNote(note);
                     execCommand(new UpdatePublishedDatasetVersionCommand(req, datasetVersion));
                     return ok("Note added to version " + datasetVersion.getFriendlyVersionNumber());
@@ -6658,7 +6644,7 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @AuthRequired
     @Path("{id}/versions/{versionId}/versionNote")
     @Operation(summary = "Clear a dataset version note",
-            description = "Deletes the note from a draft or superuser-selected published dataset version.")
+            description = "Deletes the note from a draft or scoped-superuser-selected published dataset version.")
     public Response deleteVersionNote(@Context ContainerRequestContext crc,
             @Parameter(description = "Dataset id or persistent identifier.", required = true)
             @PathParam("id") String datasetId,
@@ -6670,8 +6656,9 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
         }
         if (!DS_VERSION_DRAFT.equals(versionId)) {
             AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
-            if (!user.isSuperuser()) {
-                return forbidden(BundleUtil.getStringFromBundle("datasets.api.addVersionNote.forbidden"));
+            Dataset ds = findDatasetOrDie(datasetId);
+            if (!permissionSvc.isSuperuserOn(user, ds)) {
+                return forbidden(BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
             }
         }
         return response(req -> {

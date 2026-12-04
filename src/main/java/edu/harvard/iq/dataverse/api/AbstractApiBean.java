@@ -390,6 +390,18 @@ public abstract class AbstractApiBean {
         return dataverse;
     }
 
+    protected DvObject findDvoUserCanSeeOrDie(String dvIdtf, String type, boolean testForReleased, DataverseRequest req) throws WrappedResponse {
+        DvObject dvObject = findDvoByIdAndTypeOrDie(dvIdtf, type, testForReleased);
+        ensureDvoUserCanSeeOrDie(dvObject, req);
+        return dvObject;
+    }
+
+    protected void ensureDvoUserCanSeeOrDie(DvObject dvObject, DataverseRequest req) throws WrappedResponse {
+        if (dvObject != null && dvObject.isLocallyFAIR() && !permissionSvc.hasLocallyFAIRAccess(req, dvObject)) {
+            throw new WrappedResponse(error(Response.Status.NOT_FOUND, "The associated dataverse object is not visible."));
+        }
+    }
+
     protected Template findTemplateOrDie(Long templateId) throws WrappedResponse {
 
         Template template = templateSvc.find(templateId);
@@ -788,7 +800,7 @@ public abstract class AbstractApiBean {
      */
     protected Response getRoleAssignmentHistoryResponse(DvObject dvObject, AuthenticatedUser authenticatedUser, boolean forFiles, HttpHeaders headers) {
         // Check if the user has permission to manage permissions for this object
-        if (!permissionSvc.userOn(authenticatedUser, dvObject).has(Permission.ManageDatasetPermissions)) {
+        if (!(permissionSvc.isSuperuserOn(authenticatedUser, dvObject) || permissionSvc.userOn(authenticatedUser, dvObject).has(Permission.ManageDatasetPermissions))) {
             return error(Status.FORBIDDEN, "You do not have permission to view the role assignment history for this " + dvObject.getClass().getSimpleName().toLowerCase());
         }
 

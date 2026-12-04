@@ -388,11 +388,15 @@ public class DatasetsIT {
                 .body("data.effectiveDatasetFileCountLimit", equalTo(500))
                 .body("data.datasetFileCountLimit", equalTo(null));
 
-        // create dataset with datasetFileCountLimit = 100
-        String pathToJsonFile = "scripts/search/tests/data/dataset-finch1-fileLimit.json";
+        // create dataset and then set datasetFileCountLimit = 100 via admin API
+        String pathToJsonFile = "scripts/search/tests/data/dataset-finch1.json";
         createDatasetResponse = UtilIT.createDatasetViaNativeApi(dataverseAlias, pathToJsonFile, apiToken);
         createDatasetResponse.prettyPrint();
         Integer datasetId2 = UtilIT.getDatasetIdFromResponse(createDatasetResponse);
+        String persistentId = UtilIT.getDatasetPersistentIdFromResponse(createDatasetResponse);
+
+        Response setLimitResponse = UtilIT.updateDatasetFilesLimits(persistentId, 100, adminApiToken);
+        setLimitResponse.then().assertThat().statusCode(OK.getStatusCode());
 
         datasetAsJson = UtilIT.nativeGet(datasetId2, apiToken);
         datasetAsJson.prettyPrint();
@@ -400,7 +404,6 @@ public class DatasetsIT {
                 .statusCode(OK.getStatusCode())
                 .body("data.effectiveDatasetFileCountLimit", equalTo(100))
                 .body("data.datasetFileCountLimit", equalTo(100));
-        String persistentId = JsonPath.from(datasetAsJson.getBody().asString()).getString("data.latestVersion.datasetPersistentId");
 
         // Update dataset with datasetFileCountLimit = 1
         Response updateDatasetResponse = UtilIT.updateDatasetFilesLimits(persistentId, 1, adminApiToken);
@@ -1255,6 +1258,47 @@ public class DatasetsIT {
                 .statusCode(OK.getStatusCode())
                 .body("data.files.size()", equalTo(1));
 
+        JsonObject datasetVersionJson = JsonUtil.getJsonObject(unpublishedDraft.asString()).getJsonObject("data");
+        JsonObjectBuilder unauthorizedUpdateBuilder = JsonUtil.createObjectBuilder();
+        datasetVersionJson.forEach((key, value) -> {
+            if (!"id".equals(key) && !"files".equals(key) && !"fileMetadatas".equals(key)) {
+                unauthorizedUpdateBuilder.add(key, value);
+            }
+        });
+        unauthorizedUpdateBuilder.add("id", datasetVersionJson.getJsonNumber("id").longValue() + 1);
+        Response unauthorizedUpdate = given()
+                .header(API_TOKEN_HTTP_HEADER, apiTokenNoPerms)
+                .contentType(ContentType.JSON)
+                .body(unauthorizedUpdateBuilder.build().toString())
+                .put("/api/datasets/" + datasetId + "/versions/:draft");
+        unauthorizedUpdate.then().assertThat().statusCode(FORBIDDEN.getStatusCode());
+
+        Response updateWithFiles = given()
+                .header(API_TOKEN_HTTP_HEADER, apiToken)
+                .contentType(ContentType.JSON)
+                .body(datasetVersionJson.toString())
+                .put("/api/datasets/" + datasetId + "/versions/:draft");
+        updateWithFiles.then().assertThat()
+                .statusCode(BAD_REQUEST.getStatusCode())
+                .body("message", containsString(BundleUtil.getStringFromBundle("datasets.api.updateDraftVersion.error.filesNotAllowed")));
+
+        JsonObjectBuilder updateWithoutFilesBuilder = JsonUtil.createObjectBuilder();
+        datasetVersionJson.forEach((key, value) -> {
+            if (!"id".equals(key) && !"files".equals(key) && !"fileMetadatas".equals(key)) {
+                updateWithoutFilesBuilder.add(key, value);
+            }
+        });
+        JsonObject updateWithoutFilesJson = updateWithoutFilesBuilder
+                .add("files", JsonUtil.createArrayBuilder())
+                .build();
+        Response updateWithoutFiles = given()
+                .header(API_TOKEN_HTTP_HEADER, apiToken)
+                .contentType(ContentType.JSON)
+                .body(updateWithoutFilesJson.toString())
+                .put("/api/datasets/" + datasetId + "/versions/:draft");
+        updateWithoutFiles.then().assertThat()
+                .statusCode(OK.getStatusCode());
+
         unpublishedDraft = UtilIT.getDatasetVersion(datasetPid, DS_VERSION_DRAFT, apiTokenNoPerms, excludeFiles, false);
         unpublishedDraft.prettyPrint();
         unpublishedDraft.then().assertThat()
@@ -1720,10 +1764,34 @@ public class DatasetsIT {
         Response exportDatasetAsDdi = UtilIT.exportDataset(datasetPersistentId, "ddi", apiToken);
         exportDatasetAsDdi.prettyPrint();
         exportDatasetAsDdi.then().assertThat()
+                .statusCode(OK.getStatusCode());       
+        
+
+        assertEquals(null, XmlPath.from(exportDatasetAsDdi.body().asString()).getString("codeBook.stdyDscr.stdyInfo.contact.@email"));
+        assertEquals(datasetPersistentId, XmlPath.from(exportDatasetAsDdi.body().asString()).getString("codeBook.docDscr.citation.titlStmt.IDNo"));
+
+        Response exportDatasetAsOpenAIRE = UtilIT.exportDataset(datasetPersistentId, "oai_datacite", apiToken);
+        System.out.print("$$$$$$$$$$$$$$$$$$$$$");
+        exportDatasetAsOpenAIRE.prettyPrint();
+         System.out.print("$$$$$$$$$$$$$$$$$$$$$");
+      exportDatasetAsOpenAIRE.then().assertThat()
+            .statusCode(OK.getStatusCode());
+        
+        assertEquals(null, XmlPath.from(exportDatasetAsDdi.body().asString()).getString("codeBook.stdyDscr.stdyInfo.contact.@email"));
+        assertEquals(datasetPersistentId, XmlPath.from(exportDatasetAsDdi.body().asString()).getString("codeBook.docDscr.citation.titlStmt.IDNo"));
+
+        Response exportDatasetAsDataCite = UtilIT.exportDataset(datasetPersistentId, "Datacite", apiToken);
+
+        exportDatasetAsDataCite.prettyPrint();
+
+        exportDatasetAsDataCite.prettyPrint();
+        exportDatasetAsDataCite.then().assertThat()
                 .statusCode(OK.getStatusCode());
 
         assertEquals(null, XmlPath.from(exportDatasetAsDdi.body().asString()).getString("codeBook.stdyDscr.stdyInfo.contact.@email"));
         assertEquals(datasetPersistentId, XmlPath.from(exportDatasetAsDdi.body().asString()).getString("codeBook.docDscr.citation.titlStmt.IDNo"));
+
+
 
         Response reexportAllFormats = UtilIT.reexportDatasetAllFormats(datasetPersistentId);
         reexportAllFormats.prettyPrint();
@@ -3760,6 +3828,12 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
         createDatasetResponse.prettyPrint();
         Integer datasetId = UtilIT.getDatasetIdFromResponse(createDatasetResponse);
 
+        Response unauthorizedUser = UtilIT.createRandomUser();
+        String unauthorizedApiToken = UtilIT.getApiTokenFromResponse(unauthorizedUser);
+        Response unauthorizedMetadataUpdate = UtilIT.updateDatasetJsonLDMetadata(datasetId, unauthorizedApiToken,
+                "not valid JSON-LD", true);
+        unauthorizedMetadataUpdate.then().assertThat().statusCode(FORBIDDEN.getStatusCode());
+
         // Get the metadata with the semantic api
         Response response = UtilIT.getDatasetJsonLDMetadata(datasetId, apiToken);
         response.then().assertThat().statusCode(OK.getStatusCode());
@@ -3929,6 +4003,14 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
         response.then().assertThat().statusCode(OK.getStatusCode());
         response.prettyPeek();
         String expectedString = getData(response.getBody().asString());
+        // Recreating only works with published datasets, so we'll mock that this was published.
+        JsonObject draftMetadata = JsonUtil.getJsonObject(expectedString);
+        expectedString = JsonUtil.createObjectBuilder(draftMetadata)
+                .add("schema:version", "1.0")
+                .add("schema:creativeWorkStatus", "RELEASED")
+                .add("schema:datePublished", LocalDate.now().toString())
+                .build()
+                .toString();
         
         // Delete the dataset via native API
         Response deleteDatasetResponse = UtilIT.deleteDatasetViaNativeApi(datasetId, apiToken);
@@ -3953,7 +4035,13 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
         JsonObject jsonLD = JSONLDUtil.decontextualizeJsonLD(jsonLDString);
 
         JsonObject expectedJsonLD = JSONLDUtil.decontextualizeJsonLD(expectedString);
-        expectedJsonLD = JsonUtil.createObjectBuilder(expectedJsonLD).remove("@id").remove("http://schema.org/dateModified")
+        expectedJsonLD = JsonUtil.createObjectBuilder(expectedJsonLD)
+                .remove("@id")
+                .remove("http://schema.org/dateModified")
+                // :startmigration treats the dataset as DRAFT again, so remove our mocks
+                .add("http://schema.org/version", "DRAFT")
+                .add("http://schema.org/creativeWorkStatus", "DRAFT")
+                .remove("http://schema.org/datePublished")
                 .build();
         // ToDo: Assert that the semantic api response is the same (everything in the
         // expected version is in the new one - deleting the @id and dateModified means
@@ -5093,7 +5181,7 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
                 .statusCode(OK.getStatusCode())
                 .body("resource.dates.date[0].@dateType", CoreMatchers.equalTo("Submitted"))
                 .body("resource.dates.date[0]", CoreMatchers.equalTo("1999-12-31"))
-                .body("resource.dates.date[1].@dateType", CoreMatchers.equalTo("Available"))
+//                .body("resource.dates.date[1].@dateType", CoreMatchers.equalTo("Available")) Removed per 12360
                 .body("resource.dates.date[1]", CoreMatchers.equalTo(today))
                 .body("resource.version", equalTo("1.0"));
 
@@ -5138,7 +5226,8 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
                 .statusCode(OK.getStatusCode())
                 .body("resource.dates.date[0].@dateType", CoreMatchers.equalTo("Submitted"))
                 .body("resource.dates.date[0]", CoreMatchers.equalTo("1999-12-31"))
-                .body("resource.dates.date[1].@dateType", CoreMatchers.equalTo("Updated"))
+                // per 12294 version 1.0 is Available
+                .body("resource.dates.date[1].@dateType", CoreMatchers.equalTo("Available"))
                 .body("resource.dates.date[1]", CoreMatchers.equalTo(today))
                 .body("resource.publicationYear", CoreMatchers.equalTo(currentYear));
 
@@ -5229,20 +5318,24 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
         exportDataciteV10NotDeaccessioned.prettyPrint();
         exportDataciteV10NotDeaccessioned.then().assertThat()
                 .statusCode(OK.getStatusCode())
-                .body("resource.dates.date[0].@dateType", CoreMatchers.equalTo("Submitted"))
-                .body("resource.dates.date[0]", CoreMatchers.equalTo("1999-12-31"))
-                .body("resource.dates.date[1].@dateType", CoreMatchers.equalTo("Available"))
-                .body("resource.dates.date[1]", CoreMatchers.equalTo(today))
+                //Per 12361 citation date should be type "Issued" citation date as calculated by dataset citation
+                .body("resource.dates.date[0].@dateType", CoreMatchers.equalTo("Issued"))
+                .body("resource.dates.date[0]", CoreMatchers.equalTo(today))
+                //per 12360 not using available
+                //.body("resource.dates.date[1].@dateType", CoreMatchers.equalTo("Available"))
+                .body("resource.dates.date[1]", CoreMatchers.equalTo("1999-12-31"))
                 .body("resource.version", equalTo("1.0"));
 
         Response exportDataciteLatestPublishedNotDeaccessioned = UtilIT.exportDataset(datasetPid, "Datacite", false, DS_VERSION_LATEST_PUBLISHED, apiToken);
         exportDataciteLatestPublishedNotDeaccessioned.prettyPrint();
         exportDataciteLatestPublishedNotDeaccessioned.then().assertThat()
                 .statusCode(OK.getStatusCode())
-                .body("resource.dates.date[0].@dateType", CoreMatchers.equalTo("Submitted"))
-                .body("resource.dates.date[0]", CoreMatchers.equalTo("1999-12-31"))
-                .body("resource.dates.date[1].@dateType", CoreMatchers.equalTo("Available"))
-                .body("resource.dates.date[1]", CoreMatchers.equalTo(today))
+                //Per 12361 citation date should be type "Issued" citation date as calculated by dataset citation
+                .body("resource.dates.date[0].@dateType", CoreMatchers.equalTo("Issued"))
+                .body("resource.dates.date[0]", CoreMatchers.equalTo(today))
+                //per 12360 not using available
+                //.body("resource.dates.date[1].@dateType", CoreMatchers.equalTo("Available"))
+                .body("resource.dates.date[1]", CoreMatchers.equalTo("1999-12-31"))
                 .body("resource.version", equalTo("1.0"));
 
         Response deaccessionV10 = UtilIT.deaccessionDataset(datasetPid, "1.0", "retracted", null, apiToken);

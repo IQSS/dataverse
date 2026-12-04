@@ -26,6 +26,9 @@ public class UpdateDatasetThumbnailCommandTest {
     private Dataset dataset;
     private Long unfindableFile = 1l;
     private Long thumbnailUnexpectedlyAbsent = 2l;
+    private Long thumbnailWithoutOwner = 3l;
+    private Long thumbnailOwnedByAnotherDataset = 4l;
+    private Long deaccessionedThumbnail = 5l;
 
     public UpdateDatasetThumbnailCommandTest() {
     }
@@ -41,6 +44,7 @@ public class UpdateDatasetThumbnailCommandTest {
     @BeforeEach
     public void setUp() {
         dataset = new Dataset();
+        dataset.setId(1L);
         testEngine = new TestDataverseEngine(new TestCommandContext() {
 
             @Override
@@ -52,7 +56,26 @@ public class UpdateDatasetThumbnailCommandTest {
                         if (object == unfindableFile) {
                             return null;
                         } else if (object == thumbnailUnexpectedlyAbsent) {
+                            DataFile dataFile = new DataFile();
+                            dataFile.setOwner(dataset);
+                            return dataFile;
+                        } else if (object == thumbnailWithoutOwner) {
                             return new DataFile();
+                        } else if (object == thumbnailOwnedByAnotherDataset) {
+                            DataFile dataFile = new DataFile();
+                            Dataset anotherDataset = new Dataset();
+                            anotherDataset.setId(2L);
+                            dataFile.setOwner(anotherDataset);
+                            return dataFile;
+                        } else if (object == deaccessionedThumbnail) {
+                            DataFile dataFile = new DataFile() {
+                                @Override
+                                public boolean isDeaccessioned() {
+                                    return true;
+                                }
+                            };
+                            dataFile.setOwner(dataset);
+                            return dataFile;
                         } else {
                             return null;
                         }
@@ -163,6 +186,45 @@ public class UpdateDatasetThumbnailCommandTest {
         }
         assertEquals(expected, actual);
         assertNull(datasetThumbnail);
+    }
+
+    @Test
+    public void testSetDatasetFileAsThumbnailWithoutOwner() {
+        String expected = BundleUtil.getStringFromBundle("datasets.api.thumbnail.fileNotOwnedByDataset");
+        String actual = null;
+        try {
+            testEngine.submit(new UpdateDatasetThumbnailCommand(null, dataset,
+                    UpdateDatasetThumbnailCommand.UserIntent.setDatasetFileAsThumbnail, thumbnailWithoutOwner, null));
+        } catch (CommandException ex) {
+            actual = ex.getMessage();
+        }
+        assertEquals(expected, actual);
+    }
+
+    @Test
+    public void testSetDatasetFileAsThumbnailOwnedByAnotherDataset() {
+        String expected = BundleUtil.getStringFromBundle("datasets.api.thumbnail.fileNotOwnedByDataset");
+        String actual = null;
+        try {
+            testEngine.submit(new UpdateDatasetThumbnailCommand(null, dataset,
+                    UpdateDatasetThumbnailCommand.UserIntent.setDatasetFileAsThumbnail, thumbnailOwnedByAnotherDataset, null));
+        } catch (CommandException ex) {
+            actual = ex.getMessage();
+        }
+        assertEquals(expected, actual);
+    }
+
+    @Test
+    public void testSetDeaccessionedFileAsThumbnail() {
+        String expected = BundleUtil.getStringFromBundle("datasets.api.thumbnail.fileDeaccessioned");
+        String actual = null;
+        try {
+            testEngine.submit(new UpdateDatasetThumbnailCommand(null, dataset,
+                    UpdateDatasetThumbnailCommand.UserIntent.setDatasetFileAsThumbnail, deaccessionedThumbnail, null));
+        } catch (CommandException ex) {
+            actual = ex.getMessage();
+        }
+        assertEquals(expected, actual);
     }
 
 }

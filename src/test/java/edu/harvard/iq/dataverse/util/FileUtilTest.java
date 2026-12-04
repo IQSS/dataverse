@@ -4,17 +4,28 @@ import edu.harvard.iq.dataverse.*;
 import edu.harvard.iq.dataverse.license.License;
 import edu.harvard.iq.dataverse.util.FileUtil.FileCitationExtension;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
+import java.util.zip.CRC32;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -417,5 +428,227 @@ public class FileUtilTest {
         assertEquals("with_space", FileUtil.sanitizeFileName("with space"));
         assertEquals("withcomma", FileUtil.sanitizeFileName("with,comma"));
         assertEquals("with.txt", FileUtil.sanitizeFileName("with,\\?:;,.txt"));
+    }
+
+    @Test
+    public void testResolveSafeChildPath() {
+        assertEquals(Path.of("images", "photo.png").toAbsolutePath().normalize(),
+                FileUtil.resolveSafeChildPath(Path.of("images"), "photo.png"));
+        assertEquals(Path.of("images", "logo..png").toAbsolutePath().normalize(),
+                FileUtil.resolveSafeChildPath(Path.of("images"), "logo..png"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"../outside.png", "..\\outside.png", "../../logos/poc.jsp", "C:\\outside.png", "/outside.png", "..", ".",
+            "%2e", "%2E", "%2e%2e", "%2E%2e", ".%2e", "%2e."})
+    public void testResolveSafeChildPathRejectsUnsafeNames(String fileName) {
+        assertThrows(IllegalArgumentException.class, () -> FileUtil.resolveSafeChildPath(Path.of("images"), fileName));
+    }
+
+    @Test
+    public void testAllowedImageFileExtensions() {
+        assertTrue(FileUtil.hasAllowedImageFileExtension("photo.png"));
+        assertTrue(FileUtil.hasAllowedImageFileExtension("photo.JPG"));
+        assertFalse(FileUtil.hasAllowedImageFileExtension("photo.jsp"));
+        assertFalse(FileUtil.hasAllowedImageFileExtension("../photo.png"));
+    }
+
+    @Test
+    public void testSaveImageAsRandomPngFileRewritesImageWithRandomName(@TempDir Path tempDir) throws IOException {
+        BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        ByteArrayOutputStream uploadedBytes = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(image, "png", uploadedBytes));
+        uploadedBytes.write("<html>untrusted trailing content</html>".getBytes(StandardCharsets.UTF_8));
+
+        Path savedImage = FileUtil.saveImageAsRandomPngFile(new ByteArrayInputStream(uploadedBytes.toByteArray()), tempDir);
+
+        assertTrue(savedImage.getFileName().toString().matches("[0-9a-f-]{36}\\.png"));
+        assertEquals(tempDir.toAbsolutePath().normalize(), savedImage.getParent());
+        assertFalse(java.util.Arrays.equals(uploadedBytes.toByteArray(), Files.readAllBytes(savedImage)));
+        assertFalse(new String(Files.readAllBytes(savedImage), StandardCharsets.ISO_8859_1)
+                .contains("untrusted trailing content"));
+        assertNotNull(ImageIO.read(savedImage.toFile()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"header", "footer", "main"})
+    public void testSaveImageAsRandomPngFileUsesRolePrefix(String rolePrefix, @TempDir Path tempDir) throws IOException {
+        BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        ByteArrayOutputStream uploadedBytes = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(image, "png", uploadedBytes));
+
+        Path savedImage = FileUtil.saveImageAsRandomPngFile(
+                new ByteArrayInputStream(uploadedBytes.toByteArray()), tempDir, rolePrefix);
+
+        assertTrue(savedImage.getFileName().toString().matches(rolePrefix + "-[0-9a-f-]{36}\\.png"));
+        assertNotNull(ImageIO.read(savedImage.toFile()));
+    }
+
+    @Test
+    public void testSaveImageAsPngFileUsesControlledName(@TempDir Path tempDir) throws IOException {
+        BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        ByteArrayOutputStream uploadedBytes = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(image, "png", uploadedBytes));
+
+        Path savedImage = FileUtil.saveImageAsPngFile(
+                new ByteArrayInputStream(uploadedBytes.toByteArray()), tempDir, "featured-item-123.png");
+
+        assertEquals("featured-item-123.png", savedImage.getFileName().toString());
+        assertNotNull(ImageIO.read(savedImage.toFile()));
+    }
+
+    @ParameterizedTest
+    @MethodSource("oversizedImageDimensions")
+    public void testSaveImageAsPngFileRejectsDimensionsBeforeDecoding(int width, int height, @TempDir Path tempDir)
+            throws IOException {
+        IOException exception = assertThrows(IOException.class, () -> FileUtil.saveImageAsPngFile(
+                new ByteArrayInputStream(pngWithDimensions(width, height)), tempDir, "oversized.png"));
+
+        assertEquals("Image dimensions exceed supported limits", exception.getMessage());
+        try (var files = Files.list(tempDir)) {
+            assertEquals(0, files.count());
+        }
+    }
+
+    static Stream<Arguments> oversizedImageDimensions() {
+        return Stream.of(Arguments.of(8193, 1), Arguments.of(2900, 2900));
+    }
+
+    @Test
+    public void testSaveImageAsPngFileRejectsOversizedInputBeforeParsing(@TempDir Path tempDir) {
+        byte[] oversizedUpload = new byte[10 * 1024 * 1024 + 1];
+
+        IOException exception = assertThrows(IOException.class, () -> FileUtil.saveImageAsPngFile(
+                new ByteArrayInputStream(oversizedUpload), tempDir, "oversized.png"));
+
+        assertEquals("Image upload exceeds the maximum allowed size", exception.getMessage());
+        try (var files = Files.list(tempDir)) {
+            assertEquals(0, files.count());
+        } catch (IOException e) {
+            fail(e);
+        }
+    }
+
+    @Test
+    public void testSaveImageAsRandomPngFileHonorsCallerByteLimit(@TempDir Path tempDir) {
+        IOException exception = assertThrows(IOException.class, () -> FileUtil.saveImageAsRandomPngFile(
+                new ByteArrayInputStream(new byte[4]), tempDir, "main", 3));
+
+        assertEquals("Image upload exceeds the maximum allowed size", exception.getMessage());
+        try (var files = Files.list(tempDir)) {
+            assertEquals(0, files.count());
+        } catch (IOException e) {
+            fail(e);
+        }
+    }
+
+    @Test
+    public void testInputStreamToFileEnforcesLimitWhileCopying() {
+        CountingInputStream inputStream = new CountingInputStream(new byte[1000], 4);
+
+        assertThrows(FileUtil.FileSizeLimitExceededException.class,
+                () -> FileUtil.inputStreamToFile(inputStream, 10));
+
+        assertTrue(inputStream.getBytesRead() < 1000);
+    }
+
+    @Test
+    public void testReadImageWithLimitsRejectsOversizedDimensionsBeforeDecoding(@TempDir Path tempDir)
+            throws IOException {
+        Path stagedImage = tempDir.resolve("oversized.png");
+        Files.write(stagedImage, pngWithDimensions(2900, 2900));
+
+        IOException exception = assertThrows(IOException.class,
+                () -> FileUtil.readImageWithLimits(stagedImage.toFile()));
+
+        assertEquals("Image dimensions exceed supported limits", exception.getMessage());
+    }
+
+    @Test
+    public void testSaveImageAsRandomPngFileConvertsJpegToPng(@TempDir Path tempDir) throws IOException {
+        BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream uploadedBytes = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(image, "jpeg", uploadedBytes));
+
+        Path savedImage = FileUtil.saveImageAsRandomPngFile(new ByteArrayInputStream(uploadedBytes.toByteArray()), tempDir);
+
+        assertTrue(savedImage.getFileName().toString().matches("[0-9a-f-]{36}\\.png"));
+        assertEquals(tempDir.toAbsolutePath().normalize(), savedImage.getParent());
+        assertFalse(java.util.Arrays.equals(uploadedBytes.toByteArray(), Files.readAllBytes(savedImage)));
+        assertNotNull(ImageIO.read(savedImage.toFile()));
+    }
+
+    @Test
+    public void testSaveImageAsRandomFileRejectsInvalidImage(@TempDir Path tempDir) throws IOException {
+        assertThrows(IOException.class, () -> FileUtil.saveImageAsRandomPngFile(
+                new ByteArrayInputStream("not an image".getBytes(StandardCharsets.UTF_8)), tempDir));
+
+        try (var files = Files.list(tempDir)) {
+            assertEquals(0, files.count());
+        }
+    }
+
+    @Test
+    public void testCopyWithSizeLimitDoesNotWriteBytesBeyondLimit() throws IOException {
+        byte[] content = new byte[2048];
+        CountingInputStream inputStream = new CountingInputStream(content, 512);
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        long limit = 1024;
+
+        FileUtil.FileSizeLimitExceededException exception = assertThrows(
+                FileUtil.FileSizeLimitExceededException.class,
+                () -> FileUtil.copyWithSizeLimit(inputStream, outputStream, limit));
+
+        assertEquals(1536, exception.getObservedSize());
+        assertEquals(limit, exception.getMaxSize());
+        assertEquals(limit, outputStream.size());
+        assertArrayEquals(java.util.Arrays.copyOf(content, (int) limit), outputStream.toByteArray());
+    }
+
+    @Test
+    public void testCopyWithSizeLimitCopiesEntireStreamWithoutLimit() throws IOException {
+        byte[] content = new byte[2048];
+        ByteArrayInputStream inputStream = new ByteArrayInputStream(content);
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+
+        long bytesCopied = FileUtil.copyWithSizeLimit(inputStream, outputStream, null);
+
+        assertEquals(content.length, bytesCopied);
+        assertArrayEquals(content, outputStream.toByteArray());
+    }
+
+    private static byte[] pngWithDimensions(int width, int height) throws IOException {
+        BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        assertTrue(ImageIO.write(image, "png", output));
+        byte[] png = output.toByteArray();
+        ByteBuffer.wrap(png).putInt(16, width).putInt(20, height);
+        CRC32 crc32 = new CRC32();
+        crc32.update(png, 12, 17);
+        ByteBuffer.wrap(png).putInt(29, (int) crc32.getValue());
+        return png;
+    }
+
+    private static class CountingInputStream extends ByteArrayInputStream {
+        private final int maxReadSize;
+        private int bytesRead;
+
+        private CountingInputStream(byte[] content, int maxReadSize) {
+            super(content);
+            this.maxReadSize = maxReadSize;
+        }
+
+        @Override
+        public synchronized int read(byte[] bytes, int offset, int length) {
+            int read = super.read(bytes, offset, Math.min(length, maxReadSize));
+            if (read > 0) {
+                bytesRead += read;
+            }
+            return read;
+        }
+
+        private int getBytesRead() {
+            return bytesRead;
+        }
     }
 }

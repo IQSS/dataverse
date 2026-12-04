@@ -1,9 +1,5 @@
 package edu.harvard.iq.dataverse.api;
 
-import com.google.api.client.auth.oauth2.BearerToken;
-import com.mashape.unirest.http.Unirest;
-import com.mashape.unirest.http.exceptions.UnirestException;
-import com.mashape.unirest.request.GetRequest;
 import edu.harvard.iq.dataverse.*;
 import edu.harvard.iq.dataverse.api.datadeposit.SwordConfigurationImpl;
 import edu.harvard.iq.dataverse.mydata.MyDataFilterParams;
@@ -20,7 +16,10 @@ import io.restassured.path.json.JsonPath;
 import io.restassured.path.xml.XmlPath;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
-import jakarta.json.*;
+import jakarta.json.JsonArray;
+import jakarta.json.JsonArrayBuilder;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonObjectBuilder;
 import jakarta.ws.rs.core.HttpHeaders;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -35,9 +34,6 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,7 +42,6 @@ import java.time.LocalDateTime;
 import java.util.*;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.stream.Collectors;
 
 import static edu.harvard.iq.dataverse.api.ApiConstants.*;
 import static edu.harvard.iq.dataverse.util.json.NullSafeJsonBuilder.jsonObjectBuilder;
@@ -361,7 +356,6 @@ public class UtilIT {
     static Integer getDatasetIdFromResponse(Response createDatasetResponse) {
         JsonPath createdDataset = JsonPath.from(createDatasetResponse.body().asString());
         int datasetId = createdDataset.getInt("data.id");
-        logger.info("Id found in create dataset response: " + datasetId);
         return datasetId;
     }
 
@@ -2963,18 +2957,13 @@ public class UtilIT {
                 .put("/api/dataverses/" + dataverseAlias + "/attribute/" + attribute + "?value=" + value);
     }
 
-    /**
-     * Deprecated as the apiToken is not used by the call.
-     */
-    @Deprecated
-    static InputStream getInputStreamFromUnirest(String url, String apiToken) {
-        GetRequest unirestOut = Unirest.get(url);
-        try {
-            InputStream unirestInputStream = unirestOut.asBinary().getBody();
-            return unirestInputStream;
-        } catch (UnirestException ex) {
-            return null;
+    static InputStream getInputStreamFromUrl(String url, String apiToken) {
+        RequestSpecification request = given();
+        if (apiToken != null) {
+            request.header(API_TOKEN_HTTP_HEADER, apiToken);
         }
+        Response response = request.get(url);
+        return response.getBody().asInputStream();
     }
 
     public static String inputStreamToDataUrlSchemeBase64Png(InputStream inputStream) {
@@ -4257,7 +4246,8 @@ public class UtilIT {
                 .header(API_TOKEN_HTTP_HEADER, apiToken)
                 .contentType("application/ld+json; charset=utf-8")
                 .body(jsonLDBody.getBytes(StandardCharsets.UTF_8))
-                .post("/api/dataverses/" + dataverseAlias +"/datasets");
+                .urlEncodingEnabled(false)
+                .post("/api/dataverses/" + dataverseAlias +"/datasets/:startmigration");
         return response;
     }
     
@@ -4436,6 +4426,17 @@ public class UtilIT {
 
     static Response retrieveMyDataAsJsonString(String apiToken, String userIdentifier, ArrayList<Long> roleIds) {
         return retrieveMyDataAsJsonString(apiToken, userIdentifier, roleIds, "");
+    }
+
+    /**
+     * Look up a built-in role ID by its alias.
+     * Calls /api/roles/:alias?alias=<alias> and returns the role id.
+     */
+    static Long getRoleIdByAlias(String roleAlias, String apiToken) {
+        Response response = given()
+                .header(API_TOKEN_HTTP_HEADER, apiToken)
+                .get("/api/roles/:alias?alias=" + roleAlias);
+        return JsonPath.from(response.body().asString()).getLong("data.id");
     }
 
     static Response retrieveMyCollectionList(String apiToken, String userIdentifier) {
@@ -5077,6 +5078,13 @@ public class UtilIT {
         return response;
     }
 
+    static Response signUpBuiltinUser(String jsonIn) {
+        return given()
+                .body(jsonIn)
+                .contentType(ContentType.JSON)
+                .post("/api/users/signup");
+    }
+
     static Response registerOidcUser(String jsonIn, String bearerToken) {
         return given()
                 .header(HttpHeaders.AUTHORIZATION, bearerToken)
@@ -5384,6 +5392,11 @@ public class UtilIT {
                 .get("/api/info/settings/customization/" + fileType);
 
         return resp;
+    }
+
+    public static Response getExternalVocabularies() {
+        return given().contentType("application/json")
+                .get("/api/info/settings/externalVocabularies");
     }
 
     static Response getUserSelectableRoles(String apiToken) {

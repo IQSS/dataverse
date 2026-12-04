@@ -597,11 +597,11 @@
                                                         </th>
                                                         <td>#{FilePage.file.friendlyOriginalFileSize}</td>
                                                     </tr>
-                                                    <tr id="fileTypeBlock" jsf:rendered="#{!(empty FilePage.file.friendlyType)}">
+                                                    <tr id="fileTypeBlock" jsf:rendered="#{!(empty FilePage.file.friendlyOriginalType)}">
                                                         <th scope="row">
                                                             #{bundle['file.metadataTab.fileMetadata.type.label']}
                                                         </th>
-                                                        <td>#{FilePage.file.friendlyType}</td>
+                                                        <td>#{FilePage.file.friendlyOriginalType}</td>
                                                     </tr>
                                                     <tr id="fileVariablesBlock" jsf:rendered="#{!(empty FilePage.file.dataTable.varQuantity)}">
                                                         <th scope="row">

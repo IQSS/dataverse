@@ -797,8 +797,8 @@ public final class DatasetVersionDifference {
         String value2;
 
         // filename:
-        value1 = fm1.getLabel();
-        value2 = fm2.getLabel();
+        value1 = fm1.getLabelForOriginal();
+        value2 = fm2.getLabelForOriginal();
 
         if (value1 == null || value1.isEmpty() || value1.equals(" ")) {
             value1 = "";
@@ -812,8 +812,8 @@ public final class DatasetVersionDifference {
         }
 
         // file type:
-        value1 = fm1.getDataFile().getFriendlyType();
-        value2 = fm2.getDataFile().getFriendlyType();
+        value1 = fm1.getDataFile().getFriendlyOriginalType();
+        value2 = fm2.getDataFile().getFriendlyOriginalType();
 
         if (value1 == null || value1.isEmpty() || value1.equals(" ")) {
             value1 = "";
@@ -901,8 +901,8 @@ public final class DatasetVersionDifference {
 
                 return fdi;
             }
-            fdi.setFileName1(fm1.getLabel());
-            fdi.setFileType1(fm1.getDataFile().getFriendlyType());
+            fdi.setFileName1(fm1.getLabelForOriginal());
+            fdi.setFileType1(fm1.getDataFile().getFriendlyOriginalType());
             //fdi.setFileSize1(FileUtil. (new File(fm1.getDataFile().getFileSystemLocation()).length()));
 
             // deprecated: fdi.setFileCat1(fm1.getCategory());
@@ -918,8 +918,8 @@ public final class DatasetVersionDifference {
         } else if (fm1 == null) {
             fdi.setFile1Empty(true);
 
-            fdi.setFileName2(fm2.getLabel());
-            fdi.setFileType2(fm2.getDataFile().getFriendlyType());
+            fdi.setFileName2(fm2.getLabelForOriginal());
+            fdi.setFileType2(fm2.getDataFile().getFriendlyOriginalType());
             
             //fdi.setFileSize2(FileUtil.byteCountToDisplaySize(new File(fm2.getStudyFile().getFileSystemLocation()).length()));
             // deprecated: fdi.setFileCat2(fm2.getCategory());
@@ -939,8 +939,8 @@ public final class DatasetVersionDifference {
             String value2;
 
             // filename:
-            value1 = fm1.getLabel();
-            value2 = fm2.getLabel();
+            value1 = fm1.getLabelForOriginal();
+            value2 = fm2.getLabelForOriginal();
 
             if (value1 == null || value1.isEmpty() || value1.equals(" ")) {
                 value1 = "";
