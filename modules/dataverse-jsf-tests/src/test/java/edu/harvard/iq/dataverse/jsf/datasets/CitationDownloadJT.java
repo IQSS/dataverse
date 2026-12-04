@@ -11,9 +11,9 @@ import com.microsoft.playwright.options.LoadState;
 import edu.harvard.iq.dataverse.jsf.support.JsfFixtures;
 import edu.harvard.iq.dataverse.jsf.support.JsfTest;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import org.junit.jupiter.api.DisplayName;
 
 public class CitationDownloadJT {
@@ -62,8 +62,10 @@ public class CitationDownloadJT {
     private static String downloadCitation(Page page, String entryId) {
         openCiteMenu(page, entryId);
         Download download = page.waitForDownload(() -> page.locator("[id=\"datasetForm:" + entryId + "\"]").click());
-        try {
-            return Files.readString(download.path(), StandardCharsets.UTF_8);
+        // Read it through the stream: download.path() is unavailable when the browser is
+        // remote (CI connects to a browser server, see BrowserSession).
+        try (InputStream content = download.createReadStream()) {
+            return new String(content.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
