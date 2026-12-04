@@ -1421,7 +1421,7 @@ You must have "EditDataverse" permission on the Dataverse collection.
 
 .. note::
    The data sent to this endpoint represents the desired final state of the Guestbook. Any existing custom questions not included in the JSON will be removed from the database, and any associated responses to those questions will also be lost.
-   
+
    The API also performs strict validation on system-managed fields like ``id`` and ``createTime``. If these fields are included in the JSON, their values must match the current state of the Guestbook being updated, or a ``400 Bad Request`` error will be returned.
 
 .. code-block:: bash
@@ -9386,6 +9386,12 @@ MyData Collection List
 The MyData Collection List API is used to get a list of the collections an authenticated user can create a Dataset in.
 Param userIdentifier={userName} is used by a superuser to get the collections for a specific user.
 
+**For filtering and pagination these query parameters can be used:**
+
+- ``searchTerm``: To filter the results.
+- ``offset``: Starting row.
+- ``limit``: Number of items to limit the output.
+
 A curl example listing collections:
 
 .. code-block:: bash
@@ -9395,3 +9401,5 @@ A curl example listing collections:
 
   curl -H "X-Dataverse-key:$API_TOKEN" "$SERVER_URL/api/mydata/retrieve/collectionList"
   curl -H "X-Dataverse-key:$API_TOKEN" "$SERVER_URL/api/mydata/retrieve/collectionList?userIdentifier=anotherUser"
+  curl -H "X-Dataverse-key:$API_TOKEN" "$SERVER_URL/api/mydata/retrieve/collectionList?userIdentifier=anotherUser&limit=10&offset=11&searchTerm=bio"
+
