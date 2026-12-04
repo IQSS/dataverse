@@ -628,7 +628,7 @@
                                 <div>
                                     <h:outputText value='#{highlight.displayName}: '/>
                                     <o:importFunctions type="edu.harvard.iq.dataverse.util.MarkupChecker" />
-                                    <h:outputText value="#{covcConf.isEmpty() ? snippet: MarkupChecker:stripAllTags(snippet)}" escape="false">
+                                    <h:outputText value="#{snippet}" escape="false">
                                         <c:if test="#{!cvocConf.isEmpty()}">
                                             <f:passThroughAttribute name="lang" value="#{DatasetPage.getFieldLanguage(cvocConf.get(datasetFieldServiceBean.findByName(highlight.solrField.nameSearchable).id).getString('languages'))}" />
                                             <f:passThroughAttribute name="data-cvoc-service-url" value="#{cvocConf.get(datasetFieldServiceBean.findByName(highlight.solrField.nameSearchable).id).getString('cvoc-url','')}" />

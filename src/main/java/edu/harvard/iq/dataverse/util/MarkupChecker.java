@@ -2,8 +2,9 @@ package edu.harvard.iq.dataverse.util;
 
 import org.apache.commons.text.StringEscapeUtils;
 import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.safety.Cleaner;
 import org.jsoup.safety.Safelist;
-import org.jsoup.parser.Parser;
 
 /**
  * Provides utility methods for sanitizing and processing HTML content.
@@ -16,6 +17,8 @@ import org.jsoup.parser.Parser;
  * @author rmp553
  */
 public class MarkupChecker {
+
+    private static final Cleaner TEXT_ONLY_CLEANER = new Cleaner(Safelist.none());
 
     /**
      * Sanitizes the provided HTML content using a customizable configuration.
@@ -84,40 +87,20 @@ public class MarkupChecker {
         return sanitizeHTML(unsafe, true, true);
     }
 
-    private static final int MAX_ENTITY_DEPTH = 10;
-
     /**
      * Removes all HTML tags from the provided content, leaving only plain text.
      *
      * @param unsafe the HTML content to process; may contain HTML tags.
      * @return the plain text content with all HTML tags removed, or {@code null} if the input is {@code null}.
+     *         The result is plain text, not HTML-escaped output; callers rendering it as HTML must escape it.
      */
     public static String stripAllTags(String unsafe) {
         if (unsafe == null) {
             return null;
         }
 
-        String decoded = unsafe;
-        boolean stable = false;
-
-        for (int i = 0; i < MAX_ENTITY_DEPTH; i++) {
-            String next = Parser.unescapeEntities(decoded, false);
-
-            if (next.equals(decoded)) {
-                stable = true;
-                break;
-            }
-
-            decoded = next;
-        }
-
-        if (!stable) {
-            throw new IllegalArgumentException("Excessively nested HTML entities");
-        }
-
-        Document parsed = Jsoup.parseBodyFragment(decoded);
-        Document cleaned = new Cleaner(Safelist.none()).clean(parsed);
-        return cleaned.body().text();
+        Document parsed = Jsoup.parseBodyFragment(unsafe);
+        return TEXT_ONLY_CLEANER.clean(parsed).body().text();
     }
 
     /**

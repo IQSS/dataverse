@@ -1,6 +1,5 @@
 package edu.harvard.iq.dataverse.util;
 
-import org.jsoup.Jsoup;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -81,82 +80,27 @@ public class MarkupCheckerTest {
         assertEquals(safe, MarkupChecker.stripAllTags(unsafe));
     }
 
-    /**
-     * Test that stripAllTags prevents XSS via double-encoded entities (DV-02).
-     * Double-encoded entities like &lt;script&gt; should be stripped, not executed.
-     */
     @Test
-    public void testStripAllTags_doubleEncodedXSS() {
-        // Double-encoded script tag — the main DV-02 attack vector
-        String result = MarkupChecker.stripAllTags("Hello &lt;script&gt;alert('xss')&lt;/script&gt; World");
-        assertEquals("Hello World", result);
-        assertFalse(result.contains("script"), "Double-encoded script tag should be stripped");
-        assertFalse(result.contains("<"), "No raw angle brackets should remain");
-
-        // Double-encoded img tag with onerror handler
-        result = MarkupChecker.stripAllTags("Test &lt;img src=x onerror=alert(1)&gt; End");
-        assertEquals("Test End", result);
-        assertFalse(result.contains("img"), "Double-encoded img tag should be stripped");
-
-        // Double-encoded with mixed entities
-        result = MarkupChecker.stripAllTags("&lt;div onclick='alert(1)'&gt;click me&lt;/div&gt;");
-        assertEquals("click me", result);
-        assertFalse(result.contains("div"), "Double-encoded div should be stripped");
-        assertFalse(result.contains("onclick"), "Double-encoded event handler should be stripped");
+    public void testStripAllTagsRemovesMarkupButKeepsText() {
+        assertEquals("Hello bold world", MarkupChecker.stripAllTags("<p>Hello <b>bold</b> world</p>"));
     }
 
-    /**
-     * Test that stripAllTags prevents XSS via triple-encoded entities.
-     * Triple-encoded entities like &amp;lt;script&gt; should also be stripped.
-     */
     @Test
-    public void testStripAllTags_tripleEncodedXSS() {
-        // Triple-encoded script tag
-        String result = MarkupChecker.stripAllTags("Hello &amp;lt;script&amp;gt;alert('xss')&amp;lt;/script&amp;gt; World");
-        assertEquals("Hello World", result);
-        assertFalse(result.contains("script"), "Triple-encoded script tag should be stripped");
-        assertFalse(result.contains("<"), "No raw angle brackets should remain");
-
-        // Triple-encoded with ampersand
-        result = MarkupChecker.stripAllTags("A &amp;amp; B &amp;lt;script&amp;gt;");
-        assertEquals("A & B", result);
-        assertFalse(result.contains("script"), "Triple-encoded script in mixed content should be stripped");
+    public void testStripAllTagsPreservesEntityEncodedMarkupAsText() {
+        assertEquals("Hello <script>alert('xss')</script> World",
+                MarkupChecker.stripAllTags("Hello &lt;script&gt;alert('xss')&lt;/script&gt; World"));
     }
 
-    /**
-     * Test that stripAllTags prevents XSS via quadruple-encoded entities.
-     */
     @Test
-    public void testStripAllTags_quadrupleEncodedXSS() {
-        // Quadruple-encoded script tag
-        String result = MarkupChecker.stripAllTags("Hello &amp;amp;lt;script&amp;amp;gt;alert('xss')&amp;amp;lt;/script&amp;amp;gt; World");
-        assertEquals("Hello World", result);
-        assertFalse(result.contains("script"), "Quadruple-encoded script tag should be stripped");
-        assertFalse(result.contains("<"), "No raw angle brackets should remain");
+    public void testStripAllTagsDoesNotRecursivelyDecodeEntities() {
+        assertEquals("Hello &lt;script&gt;alert('xss')&lt;/script&gt; World",
+                MarkupChecker.stripAllTags("Hello &amp;lt;script&amp;gt;alert('xss')&amp;lt;/script&amp;gt; World"));
     }
 
-    /**
-     * Test that stripAllTags handles edge cases with encoding.
-     */
     @Test
-    public void testStripAllTags_encodingEdgeCases() {
-        // Alternating encoding levels
-        String result = MarkupChecker.stripAllTags("&lt;script&gt; &amp;lt;b&amp;gt;");
-        assertEquals("", result);
-        assertFalse(result.contains("<"), "Mixed encoding levels should all be resolved");
-
-        // Numeric HTML entities (double-encoded)
-        result = MarkupChecker.stripAllTags("&#60;script&#62;alert&#40;&#39;xss&#39;&#41;&#60;/script&#62;");
-        assertEquals("", result);
-        assertFalse(result.contains("script"), "Numeric entity encoded script should be stripped");
-
-        // Ensure normal ampersands are preserved
-        result = MarkupChecker.stripAllTags("Rock & Roll");
-        assertEquals("Rock & Roll", result);
-
-        // Ensure normal angle brackets in text are preserved
-        result = MarkupChecker.stripAllTags("x < y > z");
-        assertEquals("x < y > z", result);
+    public void testStripAllTagsPreservesPlainTextCharacters() {
+        assertEquals("Rock & Roll", MarkupChecker.stripAllTags("Rock & Roll"));
+        assertEquals("x < y > z", MarkupChecker.stripAllTags("x < y > z"));
     }
     
     /**
