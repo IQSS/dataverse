@@ -2603,7 +2603,8 @@ public class Datasets extends AbstractApiBean {
         try {
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
             Dataset dataset = findDatasetUserCanSeeOrDie(idSupplied, req);
-            InputStream is = DatasetUtil.getLogoAsInputStream(dataset);
+            boolean canViewUnpublished = permissionSvc.requestOn(req, dataset).has(Permission.ViewUnpublishedDataset);
+            InputStream is = DatasetUtil.getLogoAsInputStream(dataset, canViewUnpublished);
             if (is == null) {
                 return notFound("Logo not available");
             }

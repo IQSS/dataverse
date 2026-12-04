@@ -7,15 +7,24 @@ import edu.harvard.iq.dataverse.DatasetFieldType;
 import edu.harvard.iq.dataverse.DatasetVersion;
 import edu.harvard.iq.dataverse.FileMetadata;
 import edu.harvard.iq.dataverse.DatasetFieldType.FieldType;
+import edu.harvard.iq.dataverse.dataaccess.DataAccess;
 import edu.harvard.iq.dataverse.dataaccess.ImageThumbConverter;
+import edu.harvard.iq.dataverse.dataaccess.StorageIO;
 import edu.harvard.iq.dataverse.license.License;
 import edu.harvard.iq.dataverse.mocks.MocksFactory;
 import java.net.URI;
+import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 public class DatasetUtilTest {
 
@@ -83,6 +92,23 @@ public class DatasetUtilTest {
     }
 
     @Test
+    public void testGetLogoDoesNotReturnUnpublishedDraftFileToPublicRequester() {
+        Dataset dataset = mock(Dataset.class);
+        DataFile thumbnailFile = mock(DataFile.class);
+        StorageIO<Dataset> datasetStorageIO = mock(StorageIO.class);
+        when(dataset.getThumbnailFile()).thenReturn(thumbnailFile);
+        when(thumbnailFile.isUnpublishedDraftFile()).thenReturn(true);
+
+        try (MockedStatic<DataAccess> dataAccess = mockStatic(DataAccess.class)) {
+            dataAccess.when(() -> DataAccess.getStorageIO(dataset)).thenReturn(datasetStorageIO);
+
+            assertNull(DatasetUtil.getLogoAsInputStream(dataset, false));
+
+            verify(thumbnailFile, never()).isPreviewImageFail();
+        }
+    }
+
+    @Test
     public void testGetThumbnailDeaccessionedFileNotVisibleByDefault() {
         Dataset dataset = new Dataset();
         DataFile thumbnailFile = new DataFile() {
@@ -95,6 +121,27 @@ public class DatasetUtilTest {
 
         assertNull(DatasetUtil.getThumbnail(dataset, ImageThumbConverter.DEFAULT_CARDIMAGE_SIZE));
         assertTrue(DatasetUtil.isThumbnailFileVisible(thumbnailFile, true));
+    }
+
+    @Test
+    public void testThumbnailFileWithoutMetadataVisibleWhenReleasedAndUnrestricted() {
+        DataFile thumbnailFile = new DataFile();
+        thumbnailFile.setPublicationDate(new Timestamp(0));
+
+        assertTrue(DatasetUtil.isThumbnailFileVisible(thumbnailFile, false));
+    }
+
+    @Test
+    public void testDeaccessionedOnlyThumbnailFileWithMetadataNotVisible() {
+        DataFile thumbnailFile = new DataFile();
+        thumbnailFile.setPublicationDate(new Timestamp(0));
+        DatasetVersion deaccessionedVersion = new DatasetVersion();
+        deaccessionedVersion.setVersionState(DatasetVersion.VersionState.DEACCESSIONED);
+        FileMetadata fileMetadata = new FileMetadata();
+        fileMetadata.setDatasetVersion(deaccessionedVersion);
+        thumbnailFile.setFileMetadatas(List.of(fileMetadata));
+
+        assertFalse(DatasetUtil.isThumbnailFileVisible(thumbnailFile, false));
     }
 
     /**
