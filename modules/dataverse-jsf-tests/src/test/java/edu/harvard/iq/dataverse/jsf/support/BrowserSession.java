@@ -70,7 +70,7 @@ final class BrowserSession implements ExtensionContext.Store.CloseableResource {
                 // slowMo goes to the server as a launch option, where it delays input actions
                 // (click, fill, ...) just as launch() does. ConnectOptions.setSlowMo would instead
                 // delay every message on the connection, assertions and trace/video transfers
-                // included, which made the suite 3-4 times slower.
+                // included.
                 browser = type.connect(wsEndpoint, new BrowserType.ConnectOptions()
                         .setHeaders(Map.of("x-playwright-launch-options",
                                 "{\"headless\":true,\"slowMo\":" + JsfTestConfig.slowMo() + "}")));
