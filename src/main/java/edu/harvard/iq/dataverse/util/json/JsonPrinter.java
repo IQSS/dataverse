@@ -718,7 +718,8 @@ public class JsonPrinter {
                 .add("releaseTime", format(dsv.getReleaseTime()))
                 .add("createTime", format(dsv.getCreateTime()))
                 .add("alternativePersistentId", dataset.getAlternativePersistentIdentifier())
-                .add("publicationDate", citation.getYear())
+                .add("publicationDate", dataset.getPublicationDateFormattedYYYYMMDD())
+                .add("citationYear", citation.getYear())
                 .add("citationDate", dataset.getCitationDateFormattedYYYYMMDD())
                 .add("versionNote", dsv.getVersionNote())
                 .add("siteUrl", dsv.getDataverseSiteUrl());             
