@@ -159,7 +159,7 @@ class AbstractApiBeanTest {
 
     @Test
     void testTermsOfUseAndAccessValidationResponseUsesConflictMessage() {
-        String message = "Reviewed terms-of-use validation message.";
+        String message = "Reviewed terms of use validation message.";
         UserFacingIllegalCommandException exception =
                 new UserFacingIllegalCommandException(message, null);
 
@@ -175,7 +175,7 @@ class AbstractApiBeanTest {
 
         Response response = sut.illegalCommandExceptionResponse(new UserFacingIllegalCommandException(message, null));
 
-        assertEquals(403, response.getStatus());
+        assertEquals(409, response.getStatus());
         assertEquals(message, JsonUtil.getJsonObject(response.getEntity().toString()).getString("message"));
     }
 
