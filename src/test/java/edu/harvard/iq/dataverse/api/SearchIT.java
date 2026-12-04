@@ -2489,8 +2489,8 @@ public class SearchIT {
         String dataverseAlias = UtilIT.getAliasFromResponse(createDataverseResponse);
 
         String searchTerm = "highlightxss" + UUID.randomUUID().toString().replace("-", "");
-        String title = "Title <script>alert(1)</script> </span><img src=x onerror=alert(2)> " + searchTerm;
-        String description = "Description <img src=x onerror=alert(3) " + searchTerm + " continues";
+        String title = "Title <b>Bob</b> <script>alert(1)</script> </span><img src=x onerror=alert(2)> " + searchTerm;
+        String description = "Description <i>formatted</i> " + searchTerm + " continues";
         Response createDatasetResponse = UtilIT.createDataset(dataverseAlias,
                 datasetWithSearchText(title, description), apiToken);
         createDatasetResponse.then().assertThat().statusCode(CREATED.getStatusCode());
@@ -2516,13 +2516,15 @@ public class SearchIT {
                 .findFirst()
                 .orElse(null);
         assertNotNull(result, "Expected the published dataset search result");
+        assertTrue(result.text().contains("<b>Bob</b>"),
+                "Title markup should remain visible as text in the highlighted snippet");
         assertTrue(result.text().contains("<script>alert(1)</script>"),
                 "Script markup should remain visible as text");
         assertTrue(result.text().contains("</span><img src=x onerror=alert(2)>"),
                 "Injected highlight-closing markup should remain visible as text");
-        assertTrue(result.text().contains("<img src=x onerror=alert(3)"),
-                "An incomplete tag near the highlight should remain visible as text");
-        assertTrue(result.select("script, img[src=x][onerror]").isEmpty(),
+        assertTrue(result.text().contains("Description formatted " + searchTerm + " continues"),
+                "The description highlight should use plain text with its HTML formatting removed");
+        assertTrue(result.select("script, img, b, i").isEmpty(),
                 "User-supplied markup must not become active elements in the result");
         org.jsoup.select.Elements matchSpans = result.select(".search-term-match");
         org.jsoup.nodes.Element titleMatch = matchSpans.stream()
@@ -2540,10 +2542,10 @@ public class SearchIT {
         assertEquals(searchTerm, descriptionMatch.text());
         assertTrue(result.html().contains("&lt;script&gt;alert(1)&lt;/script&gt;"),
                 "The rendered snippet should HTML-encode user-supplied script markup");
+        assertTrue(result.html().contains("&lt;b&gt;Bob&lt;/b&gt;"),
+                "The rendered snippet should HTML-encode user-supplied formatting markup");
         assertTrue(result.html().contains("&lt;/span&gt;&lt;img src=x onerror=alert(2)&gt;"),
                 "The rendered snippet should HTML-encode markup that attempts to close the match span");
-        assertTrue(result.html().contains("&lt;img src=x onerror=alert(3)"),
-                "The rendered snippet should HTML-encode incomplete markup at a fragment boundary");
     }
 
     // The keyword term URIs are external vocabulary terms. The retrieval URI points to a closed port, so no
