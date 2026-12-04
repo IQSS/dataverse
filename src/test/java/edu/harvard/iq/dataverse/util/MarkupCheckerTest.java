@@ -66,7 +66,7 @@ public class MarkupCheckerTest {
     }
 
     /**
-     * Test of stripAllTags method, of class MarkupChecker.
+     * Test of plainTextWithAllTagsStripped method, of class MarkupChecker.
      */
     @ParameterizedTest
     @CsvSource(value = {
@@ -76,35 +76,35 @@ public class MarkupCheckerTest {
         "<p>Johnson & Johnson</p>, Johnson & Johnson",
         "Johnson && Johnson <&>&, Johnson && Johnson <&>&"
     }, nullValues = {"NULL"})
-    public void testStripAllTags(String unsafe, String safe) {
-        assertEquals(safe, MarkupChecker.stripAllTags(unsafe));
+    public void testPlainTextWithAllTagsStripped(String unsafe, String safe) {
+        assertEquals(safe, MarkupChecker.plainTextWithAllTagsStripped(unsafe));
     }
 
     @Test
-    public void testStripAllTagsRemovesMarkupButKeepsText() {
-        assertEquals("Hello bold world", MarkupChecker.stripAllTags("<p>Hello <b>bold</b> world</p>"));
+    public void testPlainTextWithAllTagsStrippedRemovesMarkupButKeepsText() {
+        assertEquals("Hello bold world", MarkupChecker.plainTextWithAllTagsStripped("<p>Hello <b>bold</b> world</p>"));
     }
 
     @Test
-    public void testStripAllTagsPreservesEntityEncodedMarkupAsText() {
+    public void testPlainTextWithAllTagsStrippedPreservesEntityEncodedMarkupAsText() {
         assertEquals("Hello <script>alert('xss')</script> World",
-                MarkupChecker.stripAllTags("Hello &lt;script&gt;alert('xss')&lt;/script&gt; World"));
+                MarkupChecker.plainTextWithAllTagsStripped("Hello &lt;script&gt;alert('xss')&lt;/script&gt; World"));
     }
 
     @Test
-    public void testStripAllTagsDoesNotRecursivelyDecodeEntities() {
+    public void testPlainTextWithAllTagsStrippedDoesNotRecursivelyDecodeEntities() {
         assertEquals("Hello &lt;script&gt;alert('xss')&lt;/script&gt; World",
-                MarkupChecker.stripAllTags("Hello &amp;lt;script&amp;gt;alert('xss')&amp;lt;/script&amp;gt; World"));
+                MarkupChecker.plainTextWithAllTagsStripped("Hello &amp;lt;script&amp;gt;alert('xss')&amp;lt;/script&amp;gt; World"));
     }
 
     @Test
-    public void testStripAllTagsPreservesPlainTextCharacters() {
-        assertEquals("Rock & Roll", MarkupChecker.stripAllTags("Rock & Roll"));
-        assertEquals("x < y > z", MarkupChecker.stripAllTags("x < y > z"));
+    public void testPlainTextWithAllTagsStrippedPreservesPlainTextCharacters() {
+        assertEquals("Rock & Roll", MarkupChecker.plainTextWithAllTagsStripped("Rock & Roll"));
+        assertEquals("x < y > z", MarkupChecker.plainTextWithAllTagsStripped("x < y > z"));
     }
     
     /**
-     * Test of stripAllTags method, of class MarkupChecker.
+     * Test of plainTextWithAllTagsStripped method, of class MarkupChecker.
      */
     @Test
     public void testEscapeHtml() {

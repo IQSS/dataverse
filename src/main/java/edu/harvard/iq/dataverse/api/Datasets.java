@@ -5429,7 +5429,7 @@ public class Datasets extends AbstractApiBean {
             }
 
             //Verify we have valid json after removing any HTML tags (the status gets displayed in the UI, so we want plain text).
-            JsonObject update= JsonUtil.getJsonObject(MarkupChecker.stripAllTags(newStatus));
+            JsonObject update= JsonUtil.getJsonObject(MarkupChecker.plainTextWithAllTagsStripped(newStatus));
 
             if (update.containsKey(DatasetVersion.ARCHIVAL_STATUS) && update.containsKey(DatasetVersion.ARCHIVAL_STATUS_MESSAGE)) {
                 String status = update.getString(DatasetVersion.ARCHIVAL_STATUS);

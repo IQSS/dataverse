@@ -94,7 +94,7 @@ public class MarkupChecker {
      * @return the plain text content with all HTML tags removed, or {@code null} if the input is {@code null}.
      *         The result is plain text, not HTML-escaped output; callers rendering it as HTML must escape it.
      */
-    public static String stripAllTags(String unsafe) {
+    public static String plainTextWithAllTagsStripped(String unsafe) {
         if (unsafe == null) {
             return null;
         }
