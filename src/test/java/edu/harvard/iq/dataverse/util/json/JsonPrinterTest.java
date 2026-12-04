@@ -509,6 +509,43 @@ public class JsonPrinterTest {
     }
 
     @Test
+    public void testDatasetVersionPublicationDateOmittedForNeverPublishedDraft() {
+        Dataset dataset = createDataset(42);
+        DatasetType datasetType = new DatasetType();
+        datasetType.setName("dataset");
+        dataset.setDatasetType(datasetType);
+        dataset.setPublicationDate(null);
+        dataset.getLatestVersion().setVersionState(DatasetVersion.VersionState.DRAFT);
+        Dataverse dv = new Dataverse();
+        dv.setId(41L);
+        dataset.setOwner(dv);
+        try (MockedStatic<BrandingUtil> mockedBranding = Mockito.mockStatic(BrandingUtil.class)) {
+            mockedBranding.when(BrandingUtil::getInstallationBrandName).thenReturn("Root");
+            var jsob = JsonPrinter.json(dataset.getLatestVersion(), false, false).build();
+
+            assertFalse(jsob.containsKey("publicationDate"));
+            assertTrue(jsob.containsKey("citationYear"));
+        }
+    }
+
+    @Test
+    public void testDatasetVersionPublicationDateIsFullDateWhenPublished() {
+        Dataset dataset = createDataset(42);
+        DatasetType datasetType = new DatasetType();
+        datasetType.setName("dataset");
+        dataset.setDatasetType(datasetType);
+        Dataverse dv = new Dataverse();
+        dv.setId(41L);
+        dataset.setOwner(dv);
+        try (MockedStatic<BrandingUtil> mockedBranding = Mockito.mockStatic(BrandingUtil.class)) {
+            mockedBranding.when(BrandingUtil::getInstallationBrandName).thenReturn("Root");
+            var jsob = JsonPrinter.json(dataset.getLatestVersion(), false, false).build();
+
+            assertEquals(dataset.getPublicationDateFormattedYYYYMMDD(), jsob.getString("publicationDate"));
+        }
+    }
+
+    @Test
     public void testDatasetWithGuestbook() {
         
         /*
