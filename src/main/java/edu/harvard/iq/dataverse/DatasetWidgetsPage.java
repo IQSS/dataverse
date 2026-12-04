@@ -81,7 +81,9 @@ public class DatasetWidgetsPage implements java.io.Serializable {
         // Use lazy thumbnail candidates to defer expensive base64 generation
         // until the thumbnail selection dialog is actually opened.
         datasetThumbnails = DatasetUtil.getThumbnailCandidates(dataset, false, ImageThumbConverter.DEFAULT_DATASETLOGO_SIZE);
-        datasetThumbnail = dataset.getDatasetThumbnail(ImageThumbConverter.DEFAULT_DATASETLOGO_SIZE);
+        // If we can edit (due to permission check above) assume we can view unpublished and should see a non-public thumbnail 
+        datasetThumbnail = dataset.getDatasetThumbnail(
+                ImageThumbConverter.DEFAULT_DATASETLOGO_SIZE, true);
         if (datasetThumbnail != null) {
             DataFile dataFile = datasetThumbnail.getDataFile();
             if (dataFile != null) {
