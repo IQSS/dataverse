@@ -348,7 +348,9 @@ public class DataFileServiceBean implements java.io.Serializable {
                 "OR LOWER(df.contentType) = 'application/pdf' " +
                 "OR LOWER(df.contentType) = 'application/zipped-shapefile') " +
                 "AND df.restricted = false " +
-                "AND (df.previewImageFail IS NULL OR df.previewImageFail = false)";
+                "AND (df.previewImageFail IS NULL OR df.previewImageFail = false) " +
+                // Same order as DatasetVersion.fileMetadatas (@OrderBy("label, id")).
+                "ORDER BY fm.label, fm.id";
         return em.createQuery(jpql, FileMetadata.class)
                 .setParameter("datasetVersionId", datasetVersionId)
                 .getResultList();
