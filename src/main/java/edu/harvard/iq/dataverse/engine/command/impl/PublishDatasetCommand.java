@@ -103,7 +103,7 @@ public class PublishDatasetCommand extends AbstractPublishDatasetCommand<Publish
             
                 if (!result) {
                     String rejectionMessage = ctxt.systemConfig().getDatasetValidationFailureMsg();
-                    throw new IllegalCommandException(rejectionMessage, this);
+                    throw new UserFacingIllegalCommandException(rejectionMessage, this);
                 }
             } 
         }

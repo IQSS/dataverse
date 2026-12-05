@@ -66,7 +66,7 @@ public class UpdateDataverseCommand extends AbstractWriteDataverseCommand {
 
                 if (!result) {
                     String rejectionMessage = ctxt.systemConfig().getDataverseUpdateValidationFailureMsg();
-                    throw new IllegalCommandException(rejectionMessage, this);
+                    throw new UserFacingIllegalCommandException(rejectionMessage, this);
                 }
             }
         }
