@@ -10,18 +10,55 @@ runs:
   steps:
 
     # ---------------------------
-    # INSTALL BROWSER SYSTEM LIBRARIES
+    # START THE BROWSER SERVER
     # ---------------------------
-    # Only this browser's OS libraries, through Playwright's Java CLI. The suite downloads
-    # the browser itself when its run starts.
-    - name: Install browser system libraries (${{ inputs.browser }})
+    # The browser runs in Microsoft's Playwright image, which ships the browsers and their
+    # OS libraries, so the runner installs nothing from apt (that took 8 minutes on a good
+    # day and 40 on a slow mirror). The tests still run on the runner with mvn verify and
+    # connect to the server through PLAYWRIGHT_WS_ENDPOINT (see BrowserSession). Host
+    # networking lets the browser reach Dataverse at BASE_URL. The image and server must
+    # match the client's playwright.version exactly, so it is read from the pom.
+    # Its own step, so the job's step timings show what the image pull costs.
+    - name: Pull Playwright image
       shell: bash
-      run: >-
-        mvn -B -q test-compile exec:java
-        -Dexec.mainClass=com.microsoft.playwright.CLI
-        -Dexec.classpathScope=test
-        -Dexec.args="install-deps ${{ inputs.browser }}"
-      working-directory: modules/dataverse-jsf-tests
+      run: |
+        set -euo pipefail
+        PW_VERSION=$(sed -n 's:.*<playwright.version>\(.*\)</playwright.version>.*:\1:p' modules/dataverse-jsf-tests/pom.xml)
+        if [ -z "$PW_VERSION" ]; then
+          echo "::error::Could not read playwright.version from modules/dataverse-jsf-tests/pom.xml"
+          exit 1
+        fi
+        PW_IMAGE="mcr.microsoft.com/playwright:v${PW_VERSION}-noble"
+        echo "PW_VERSION=$PW_VERSION" >> "$GITHUB_ENV"
+        echo "PW_IMAGE=$PW_IMAGE" >> "$GITHUB_ENV"
+        # Fail fast rather than eat the job's hour if the registry is slow.
+        timeout 600 docker pull -q "$PW_IMAGE"
+
+    - name: Start Playwright browser server
+      shell: bash
+      run: |
+        set -euo pipefail
+        docker run -d --name playwright-server --network host --ipc=host --init \
+          --user pwuser --workdir /home/pwuser \
+          "$PW_IMAGE" \
+          /bin/sh -c "npx -y playwright@${PW_VERSION} run-server --port 3000 --host 127.0.0.1"
+        # Wait until it answers (any HTTP status means it is listening), up to 5 minutes.
+        for i in $(seq 1 150); do
+          if [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/ || true)" != "000" ]; then
+            echo "Browser server is up after about $((i * 2))s"
+            echo "PLAYWRIGHT_WS_ENDPOINT=ws://127.0.0.1:3000/" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          if [ "$(docker inspect -f '{{.State.Running}}' playwright-server)" != "true" ]; then
+            echo "::error::Playwright browser server exited"
+            docker logs playwright-server
+            exit 1
+          fi
+          sleep 2
+        done
+        echo "::error::Playwright browser server did not start within 5 minutes"
+        docker logs playwright-server
+        exit 1
 
     # ---------------------------
     # RUN THE JSF TESTS
@@ -32,6 +69,12 @@ runs:
       shell: bash
       run: mvn -B verify -Ddataverse.test.jsf.browser=${{ inputs.browser }}
       working-directory: modules/dataverse-jsf-tests
+
+    # The browser's own log, for when the browser crashed or the connection dropped.
+    - name: Show Playwright browser server log
+      if: failure()
+      shell: bash
+      run: docker logs playwright-server || true
 
     # ---------------------------
     # UPLOAD TEST RESULTS
