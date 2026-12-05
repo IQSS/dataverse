@@ -54,7 +54,7 @@ public class ImportFromFileSystemCommandTest {
 
         JsonObject response = command.execute(Mockito.mock(CommandContext.class));
 
-        assertEquals("Filesystem import failed.", response.getString("message"));
+        assertEquals("Import mode: UPDATE is not currently supported.", response.getString("message"));
     }
 
     private Dataset createDatasetWithDirectory() throws Exception {
