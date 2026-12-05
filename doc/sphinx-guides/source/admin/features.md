@@ -210,7 +210,7 @@ Embed listings of data in external websites.
 ```{grid-item-card} Support for FAIR Data Principles
 Findable, Accessible, Interoperable, Reusable.
 +++
-[More information.](https://web.archive.org/web/20191206043258/https://scholar.harvard.edu/mercecrosas/presentations/fair-guiding-principles-implementation-dataverse)
+{ref}`More information.<fair-principles>`
 ```
 
 ```{grid-item-card} Versioning

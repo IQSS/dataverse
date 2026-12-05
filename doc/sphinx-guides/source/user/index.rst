@@ -21,6 +21,7 @@ User Guide
    dataverse-management
    dataset-management
    tabulardataingest/index
+   fair-principles
    appendix
 
 .. |what-is-dataverse| image:: ./img/what-is-dataverse.svg
