@@ -11,7 +11,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.settings.JvmSettings;
 
 import jakarta.batch.operations.JobOperator;
@@ -27,6 +27,7 @@ import java.util.logging.Logger;
 
 import static edu.harvard.iq.dataverse.util.json.NullSafeJsonBuilder.jsonObjectBuilder;
 
+@Deprecated
 @RequiredPermissions(Permission.EditDataset)
 public class ImportFromFileSystemCommand extends AbstractCommand<JsonObject> {
 
@@ -65,12 +66,12 @@ public class ImportFromFileSystemCommand extends AbstractCommand<JsonObject> {
             if (!mode.equalsIgnoreCase("MERGE") && !mode.equalsIgnoreCase("REPLACE")) {
                 String error = "Import mode: " + mode + " is not currently supported.";
                 logger.info(error);
-                throw new IllegalCommandException(error, this);
+                throw new UserFacingIllegalCommandException(error, this);
             }
             if (!fileMode.equals(FileRecordWriter.FILE_MODE_INDIVIDUAL_FILES) && !fileMode.equals(FileRecordWriter.FILE_MODE_PACKAGE_FILE)) {
                 String error = "File import mode: " + fileMode + " is not supported.";
                 logger.info(error);
-                throw new IllegalCommandException(error, this);
+                throw new UserFacingIllegalCommandException(error, this);
             }
             
             File directory = new File(
@@ -87,15 +88,15 @@ public class ImportFromFileSystemCommand extends AbstractCommand<JsonObject> {
             //       needs to be used to name the storage directory, instead of the main/current
             //       persistent identifier above.
             if (!isValidDirectory(directory)) {
-                String error = "Dataset directory is invalid. " + directory;
+                String error = "Dataset directory is invalid.";
                 logger.info(error);
-                throw new IllegalCommandException(error, this);
+                throw new UserFacingIllegalCommandException(error, this);
             }
 
             if (Strings.isNullOrEmpty(uploadFolder)) {
                 String error = "No uploadFolder specified";
                 logger.info(error);
-                throw new IllegalCommandException(error, this);
+                throw new UserFacingIllegalCommandException(error, this);
             }
 
             File uploadDirectory = new File(String.join(File.separator, JvmSettings.FILES_DIRECTORY.lookup(),
@@ -105,19 +106,19 @@ public class ImportFromFileSystemCommand extends AbstractCommand<JsonObject> {
             if (!isValidDirectory(uploadDirectory)) {
                 String error = "Upload folder is not a valid directory.";
                 logger.info(error);
-                throw new IllegalCommandException(error, this);
+                throw new UserFacingIllegalCommandException(error, this);
             }
 
             if (dataset.getVersions().size() != 1) {
-                String error = "Error creating FilesystemImportJob with dataset with ID: " + dataset.getId() + " - Dataset has more than one version.";
+                String error = "Error creating FilesystemImportJob - Dataset has more than one version.";
                 logger.info(error);
-                throw new IllegalCommandException(error, this);
+                throw new UserFacingIllegalCommandException(error, this);
             }
 
             if (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) {
-                String error = "Error creating FilesystemImportJob with dataset with ID: " + dataset.getId() + " - Dataset isn't in DRAFT mode.";
+                String error = "Error creating FilesystemImportJob with dataset - Dataset isn't in DRAFT mode.";
                 logger.info(error);
-                throw new IllegalCommandException(error, this);
+                throw new UserFacingIllegalCommandException(error, this);
             }
 
             try {
@@ -143,13 +144,15 @@ public class ImportFromFileSystemCommand extends AbstractCommand<JsonObject> {
                 }
 
             } catch (JobStartException | JobSecurityException ex) {
-                String error = "Error creating FilesystemImportJob with dataset with ID: " + dataset.getId() + " - " + ex.getMessage();
-                logger.info(error);
-                throw new IllegalCommandException(error, this);
+                throw new CommandException("Unable to start filesystem import job.", ex, this);
             }
 
+        } catch (UserFacingIllegalCommandException e) {
+            bld.add("message", e.getMessage());
+            return bld.build();
         } catch (Exception e) {
-            bld.add("message", "Import Exception - " + e.getMessage());
+            logger.log(Level.SEVERE, "Filesystem import failed.", e);
+            bld.add("message", "Filesystem import failed.");
             return bld.build();
         }
     }

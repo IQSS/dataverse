@@ -5,6 +5,7 @@ import io.restassured.RestAssured;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import edu.harvard.iq.dataverse.authorization.DataverseRole;
+import edu.harvard.iq.dataverse.util.BundleUtil;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -680,7 +681,7 @@ public class DeleteUsersIT {
         failToRemoveRole.prettyPrint();
         failToRemoveRole.then().assertThat()
                 .statusCode(UNAUTHORIZED.getStatusCode())
-                .body("message", equalTo("User @" + curator2Username + " is not permitted to perform requested action."));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")));
 
         Response removeRolesFromAuthor2 = UtilIT.deleteUserRoles(author2Username, superuserApiToken);
         removeRolesFromAuthor2.prettyPrint();
