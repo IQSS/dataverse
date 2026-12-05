@@ -11,6 +11,7 @@ import static edu.harvard.iq.dataverse.dataaccess.DataAccess.getStorageIO;
 import edu.harvard.iq.dataverse.dataaccess.InputStreamIO;
 import edu.harvard.iq.dataverse.dataaccess.StorageIO;
 import edu.harvard.iq.dataverse.dataaccess.ImageThumbConverter;
+import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.FileUtil;
 import edu.harvard.iq.dataverse.util.ListSplitUtil;
@@ -89,21 +90,27 @@ public class DatasetUtil {
             }
 	    IOUtils.closeQuietly(in);
         }
-        for (FileMetadata fileMetadata : dataset.getLatestVersion().getFileMetadatas()) {
+        // Use database-level filtering to get only thumbnail-candidate files (images, PDFs)
+        // instead of iterating through all files in the dataset.
+        // Fall back to iterating all files if CDI is not available (e.g., unit tests).
+        List<FileMetadata> candidateFileMetadatas;
+        try {
+            DataFileServiceBean dataFileService = CDI.current().select(DataFileServiceBean.class).get();
+            candidateFileMetadatas = dataFileService.findThumbnailCandidateFileMetadatasByDatasetVersionId(dataset.getLatestVersion().getId());
+        } catch (IllegalStateException ex) {
+            // CDI not available (e.g., unit tests) - fall back to iterating all files
+            candidateFileMetadatas = dataset.getLatestVersion().getFileMetadatas();
+        }
+        for (FileMetadata fileMetadata : candidateFileMetadatas) {
             DataFile dataFile = fileMetadata.getDataFile();
 
             if (dataFile != null && FileUtil.isThumbnailSupported(dataFile)
-                    && ImageThumbConverter.isThumbnailAvailable(dataFile)
                     && !dataFile.isRestricted()
                     && !FileUtil.isActivelyEmbargoed(dataFile)
                     && !FileUtil.isRetentionExpired(dataFile)) {
-                String imageSourceBase64 = null;
-                imageSourceBase64 = ImageThumbConverter.getImageThumbnailAsBase64(dataFile, size);
-
-                if (imageSourceBase64 != null) {
-                    DatasetThumbnail datasetThumbnail = new DatasetThumbnail(imageSourceBase64, dataFile);
-                    thumbnails.add(datasetThumbnail);
-                }
+                // Create lazy thumbnail with the requested size — base64 will be generated on first access
+                DatasetThumbnail datasetThumbnail = new DatasetThumbnail(dataFile, size);
+                thumbnails.add(datasetThumbnail);
             }
         }
         return thumbnails;
@@ -123,7 +130,7 @@ public class DatasetUtil {
     }
 
     public static DatasetThumbnail getThumbnail(Dataset dataset, DatasetVersion datasetVersion, int size, boolean canViewUnpublished) {
-        if (dataset == null) {
+        if (dataset == null || dataset.getStorageIdentifier()==null) {
             return null;
         }
 
@@ -131,14 +138,14 @@ public class DatasetUtil {
             // Size 0 will fail (and set the failure flag) and should never be sent
             logger.warning("getThumbnail called with size 0");
             return null;
-        }        
+        }
         StorageIO<Dataset> dataAccess = null;
                 
         try{
             dataAccess = DataAccess.getStorageIO(dataset);
         }
-        catch(IOException ioex){
-            logger.warning("getThumbnail(): Failed to initialize dataset StorageIO for " + dataset.getStorageIdentifier() + " (" + ioex.getMessage() + ")");
+        catch(IOException | RuntimeException ex){
+            logger.warning("getThumbnail(): Failed to initialize dataset StorageIO for " + dataset.getStorageIdentifier() + " (" + ex.getMessage() + ")");
         }
         
         InputStream in = null;
@@ -209,8 +216,13 @@ public class DatasetUtil {
         if (canViewUnpublished) {
             return true;
         }
-        return dataFile.getFileMetadatas() != null && !dataFile.getFileMetadatas().isEmpty()
-                && !dataFile.isUnpublishedDraftFile() && !dataFile.isDeaccessioned();
+        List<FileMetadata> fileMetadatas = dataFile.getFileMetadatas();
+        if (fileMetadatas == null || fileMetadatas.isEmpty()) {
+            // Datafile may have been created by DataFileServiceBean.findCheapAndEasy and not have filemetadatas.
+            // The only tests we can do are on the datafile itself.
+            return dataFile.isReleased() && !dataFile.isRestricted();
+        }
+        return !dataFile.isUnpublishedDraftFile() && !dataFile.isDeaccessioned();
     }
 
     public static DatasetThumbnail getThumbnail(Dataset dataset, int size) {
@@ -242,18 +254,6 @@ public class DatasetUtil {
             return false;
         }
         return true;
-                
-        //TODO: Is this required? 
-//        File originalFile = new File(dataset.getFileSystemDirectory().toString(), datasetLogoFilenameFinal);
-//        boolean originalFileDeleted = originalFile.delete();
-//        File thumb48 = new File(dataset.getFileSystemDirectory().toString(), File.separator + datasetLogoThumbnail + thumb48addedByImageThumbConverter);
-//        boolean thumb48Deleted = thumb48.delete();
-//        if (originalFileDeleted && thumb48Deleted) {
-//            return true;
-//        } else {
-//            logger.info("One of the files wasn't deleted. Original deleted: " + originalFileDeleted + ". thumb48 deleted: " + thumb48Deleted + ".");
-//            return false;
-//        }
     }
 
     /**
@@ -267,8 +267,8 @@ public class DatasetUtil {
         if (dataset == null) {
             return null;
         }
-
-        if (dataset.isUseGenericThumbnail()) {
+        // The FeatureFlag check should be redundant since useGenericThumbnail is set true in the Dataset constructor if the flag is set. If that ever changes, this will keep the check enforced.
+        if (dataset.isUseGenericThumbnail() || FeatureFlags.DISABLE_DATASET_THUMBNAIL_AUTOSELECT.enabled()) {
             logger.fine("Bypassing logic to find a thumbnail because a generic icon for the dataset is desired.");
             return null;
         }
@@ -285,14 +285,25 @@ public class DatasetUtil {
             return null; 
         }
 
-        for (FileMetadata fmd : datasetVersion.getFileMetadatas()) {
+        // Use database-level filtering to get only thumbnail-candidate files (images, PDFs)
+        // instead of iterating through all files in the dataset.
+        // Fall back to iterating all files if CDI is not available (e.g., unit tests).
+        List<FileMetadata> candidateFileMetadatas;
+        try {
+            DataFileServiceBean dataFileService = CDI.current().select(DataFileServiceBean.class).get();
+            candidateFileMetadatas = dataFileService.findThumbnailCandidateFileMetadatasByDatasetVersionId(datasetVersion.getId());
+        } catch (IllegalStateException ex) {
+            // CDI not available (e.g., unit tests) - fall back to iterating all files
+            candidateFileMetadatas = datasetVersion.getFileMetadatas();
+        }
+        for (FileMetadata fmd : candidateFileMetadatas) {
             DataFile testFile = fmd.getDataFile();
             // We don't want to use a restricted image file as the dedicated thumbnail:
             if (!testFile.isRestricted() && !FileUtil.isActivelyEmbargoed(testFile) && !FileUtil.isRetentionExpired(testFile) || FileUtil.isThumbnailSupported(testFile) && ImageThumbConverter.isThumbnailAvailable(testFile, ImageThumbConverter.DEFAULT_DATASETLOGO_SIZE)) {
                 return testFile;
             }
         }
-        logger.fine("In attemptToAutomaticallySelectThumbnailFromDataFiles and interated through all the files but couldn't find a thumbnail.");
+        logger.fine("In attemptToAutomaticallySelectThumbnailFromDataFiles and iterated through all candidate files but couldn't find a thumbnail.");
         return null;
     }
 
@@ -344,7 +355,7 @@ public class DatasetUtil {
             dest = fos.getChannel();
             dest.transferFrom(src, 0, src.size());
         } catch (IOException ex) {
-        	IOUtils.closeQuietly(inputStream);
+            IOUtils.closeQuietly(inputStream);
             logger.severe("Error occurred during transfer using FileChannels: " + ex.getMessage());
             return null;
         }
@@ -430,7 +441,7 @@ public class DatasetUtil {
         }
     }
     
-    public static InputStream getLogoAsInputStream(Dataset dataset) {
+    public static InputStream getLogoAsInputStream(Dataset dataset, boolean canViewUnpublished) {
         if (dataset == null) {
             return null;
         }
@@ -473,6 +484,11 @@ public class DatasetUtil {
 
                     }
                 }
+            }
+            if (!isThumbnailFileVisible(thumbnailFile, canViewUnpublished)) {
+                logger.fine("Dataset (id :" + dataset.getId()
+                        + ") has a logo that is not available to the requester. Returning null.");
+                return null;
             }
             if (thumbnailFile.isRestricted()) {
                 logger.fine("Dataset (id :" + dataset.getId()

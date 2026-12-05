@@ -618,8 +618,9 @@ public class SearchIT {
         Response thumbnailCandidates2 = UtilIT.showDatasetThumbnailCandidates(datasetPersistentId, apiToken);
         thumbnailCandidates2.prettyPrint();
         thumbnailCandidates2.then().assertThat()
-                .body("data[0].dataFileId", CoreMatchers.equalTo(dataFileId2.intValue()))
-                .body("data[1].dataFileId", CoreMatchers.equalTo(dataFileId1.intValue()))
+                .body("data.size()", CoreMatchers.equalTo(2))
+                .body("data.find { it.dataFileId == " + dataFileId2 + " }.base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
+                .body("data.find { it.dataFileId == " + dataFileId1 + " }.base64image", CoreMatchers.equalTo(treesAsBase64))
                 .statusCode(200);
         assertThumbnailImagesEqual(dataverseProjectLogoAsBase64,
                 JsonPath.from(thumbnailCandidates2.body().asString()).getString("data[0].base64image"));
@@ -684,9 +685,10 @@ public class SearchIT {
         logger.fine("dataverseProjectLogoAsBase64: " + dataverseProjectLogoAsBase64);
         logger.fine("treesAsBase64:                " + treesAsBase64);
         thumbnailCandidates3.then().assertThat()
-                .body("data[0].dataFileId", CoreMatchers.equalTo(null))
-                .body("data[1].dataFileId", CoreMatchers.equalTo(dataFileId2.intValue()))
-                .body("data[2].dataFileId", CoreMatchers.equalTo(dataFileId1.intValue()))
+                .body("data.size()", CoreMatchers.equalTo(3))
+                .body("data.find { it.dataFileId == null }.base64image", CoreMatchers.equalTo(datasetLogoAsBase64))
+                .body("data.find { it.dataFileId == " + dataFileId2 + " }.base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
+                .body("data.find { it.dataFileId == " + dataFileId1 + " }.base64image", CoreMatchers.equalTo(treesAsBase64))
                 .statusCode(200);
         assertThumbnailImagesEqual(datasetLogoAsBase64,
                 JsonPath.from(thumbnailCandidates3.body().asString()).getString("data[0].base64image"));
@@ -733,8 +735,9 @@ public class SearchIT {
         Response thumbnailCandidates4 = UtilIT.showDatasetThumbnailCandidates(datasetPersistentId, apiToken);
         thumbnailCandidates4.prettyPrint();
         thumbnailCandidates4.then().assertThat()
-                .body("data[0].dataFileId", CoreMatchers.equalTo(dataFileId2.intValue()))
-                .body("data[1].dataFileId", CoreMatchers.equalTo(dataFileId1.intValue()))
+                .body("data.size()", CoreMatchers.equalTo(2))
+                .body("data.find { it.dataFileId == " + dataFileId2 + " }.base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
+                .body("data.find { it.dataFileId == " + dataFileId1 + " }.base64image", CoreMatchers.equalTo(treesAsBase64))
                 .statusCode(200);
         assertThumbnailImagesEqual(dataverseProjectLogoAsBase64,
                 JsonPath.from(thumbnailCandidates4.body().asString()).getString("data[0].base64image"));
@@ -757,6 +760,20 @@ public class SearchIT {
 
         InputStream inputStream99guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
         assertThumbnailImagesEqual(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream99guest));
+
+        Response getLogoForReleasedFile = given().get("/api/datasets/" + datasetId + "/logo");
+        getLogoForReleasedFile.then().assertThat().statusCode(OK.getStatusCode());
+
+        Response switchToDraftDataFileThumbnail = UtilIT.useThumbnailFromDataFile(datasetPersistentId, dataFileId2, apiToken);
+        switchToDraftDataFileThumbnail.then().assertThat().statusCode(OK.getStatusCode());
+
+        Response getLogoForDraftFileUnauthenticated = given().get("/api/datasets/" + datasetId + "/logo");
+        getLogoForDraftFileUnauthenticated.then().assertThat().statusCode(NOT_FOUND.getStatusCode());
+
+        Response getLogoForDraftFileAsOwner = given()
+                .header(UtilIT.API_TOKEN_HTTP_HEADER, apiToken)
+                .get("/api/datasets/" + datasetId + "/logo");
+        getLogoForDraftFileAsOwner.then().assertThat().statusCode(OK.getStatusCode());
 
         Response searchResponse = UtilIT.search("id:dataset_" + datasetId, noSpecialAcessApiToken);
         searchResponse.prettyPrint();
