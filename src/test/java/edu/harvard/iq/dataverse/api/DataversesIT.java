@@ -2858,6 +2858,14 @@ public class DataversesIT {
 
         Long templateId = createTemplateResponse.body().jsonPath().getLong("data.id");
 
+        Response deniedTemplateUpdate = UtilIT.updateTemplateMetadata(templateId.toString(),
+                "{\"name\":\"Unauthorized template name\"}", secondApiToken, false);
+        deniedTemplateUpdate.then().assertThat().statusCode(UNAUTHORIZED.getStatusCode());
+
+        UtilIT.getTemplate(templateId.toString(), apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode())
+                .body("data.name", equalTo("Dataverse template"));
+
         // Create a separate template on "root"
         createTemplateResponse = UtilIT.createTemplate("root", jsonString, superuserApiToken);
         createTemplateResponse.then().assertThat().statusCode(CREATED.getStatusCode());

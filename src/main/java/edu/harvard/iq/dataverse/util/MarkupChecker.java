@@ -2,8 +2,9 @@ package edu.harvard.iq.dataverse.util;
 
 import org.apache.commons.text.StringEscapeUtils;
 import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.jsoup.safety.Cleaner;
 import org.jsoup.safety.Safelist;
-import org.jsoup.parser.Parser;
 
 /**
  * Provides utility methods for sanitizing and processing HTML content.
@@ -16,6 +17,8 @@ import org.jsoup.parser.Parser;
  * @author rmp553
  */
 public class MarkupChecker {
+
+    private static final Cleaner TEXT_ONLY_CLEANER = new Cleaner(Safelist.none());
 
     /**
      * Sanitizes the provided HTML content using a customizable configuration.
@@ -89,13 +92,15 @@ public class MarkupChecker {
      *
      * @param unsafe the HTML content to process; may contain HTML tags.
      * @return the plain text content with all HTML tags removed, or {@code null} if the input is {@code null}.
+     *         The result is plain text, not HTML-escaped output; callers rendering it as HTML must escape it.
      */
-    public static String stripAllTags(String unsafe) {
+    public static String plainTextWithAllTagsStripped(String unsafe) {
         if (unsafe == null) {
             return null;
         }
 
-        return Parser.unescapeEntities(Jsoup.clean(unsafe, Safelist.none()), true);
+        Document parsed = Jsoup.parseBodyFragment(unsafe);
+        return TEXT_ONLY_CLEANER.clean(parsed).body().text();
     }
 
     /**
