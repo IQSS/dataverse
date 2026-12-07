@@ -3499,7 +3499,7 @@ This setting specifies the timeout between posting a Guestbook Response and down
 dataverse.api.guestbook-response-external-tool-timeout-minutes
 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
-This setting specifies the timeout between posting a Guestbook Response and downloading the file from an external tool. The default, if not set, is 60 minute. For example:
+This setting specifies the timeout between posting a Guestbook Response and downloading the file from an external tool. The default, if not set, is 60 minutes. For example:
 
 ``./asadmin create-jvm-options '-Ddataverse.api.guestbook-response-external-tool-timeout-minutes=60'``
 
