@@ -1,1 +1,0 @@
-As part of general hardening of Dataverse, the amount of detail in error messages for multiple API calls has been decreased. See the [API changelog](../sphinx-guides/source/api/changelog.rst) for more details.
