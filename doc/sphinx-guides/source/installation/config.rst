@@ -3494,7 +3494,7 @@ This setting specifies the timeout between posting a Guestbook Response and down
 
 ``./asadmin create-jvm-options '-Ddataverse.api.guestbook-response-timeout-minutes=1'``
 
-. _dataverse.api.guestbook-response-timeout-minutes:
+.. _dataverse.api.guestbook-response-external-tool-timeout-minutes:
 
 dataverse.api.guestbook-response-external-tool-timeout-minutes
 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
