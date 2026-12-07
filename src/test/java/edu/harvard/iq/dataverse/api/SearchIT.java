@@ -2496,6 +2496,75 @@ public class SearchIT {
                 .statusCode(OK.getStatusCode());
     }
 
+    @Test
+    public void testSearchHighlightsEncodeUntrustedMarkup() throws IOException {
+        Response createUser = UtilIT.createRandomUser();
+        String apiToken = UtilIT.getApiTokenFromResponse(createUser);
+
+        Response createDataverseResponse = UtilIT.createRandomDataverse(apiToken);
+        createDataverseResponse.then().assertThat().statusCode(CREATED.getStatusCode());
+        String dataverseAlias = UtilIT.getAliasFromResponse(createDataverseResponse);
+
+        String searchTerm = "highlightxss" + UUID.randomUUID().toString().replace("-", "");
+        String title = "Title <b>Bob</b> <script>alert(1)</script> </span><img src=x onerror=alert(2)> " + searchTerm;
+        String description = "Description <i>formatted</i> " + searchTerm + " continues";
+        Response createDatasetResponse = UtilIT.createDataset(dataverseAlias,
+                datasetWithSearchText(title, description), apiToken);
+        createDatasetResponse.then().assertThat().statusCode(CREATED.getStatusCode());
+        Integer datasetId = UtilIT.getDatasetIdFromResponse(createDatasetResponse);
+
+        UtilIT.publishDataverseViaNativeApi(dataverseAlias, apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode());
+        UtilIT.publishDatasetViaNativeApi(datasetId, "major", apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode());
+        assertTrue(UtilIT.sleepForSearch(searchTerm, apiToken, "", 1, UtilIT.MAXIMUM_INGEST_LOCK_DURATION),
+                "Dataset with the unique search term should be indexed");
+
+        String searchPage = given()
+                .queryParam("q", searchTerm)
+                .get("/dataverse/" + dataverseAlias)
+                .then().assertThat()
+                .statusCode(OK.getStatusCode())
+                .extract().asString();
+
+        org.jsoup.nodes.Document document = org.jsoup.Jsoup.parse(searchPage);
+        org.jsoup.nodes.Element result = document.select(".datasetResult").stream()
+                .filter(datasetResult -> datasetResult.text().contains(searchTerm))
+                .findFirst()
+                .orElse(null);
+        assertNotNull(result, "Expected the published dataset search result");
+        assertTrue(result.text().contains("<b>Bob</b>"),
+                "Title markup should remain visible as text in the highlighted snippet");
+        assertTrue(result.text().contains("<script>alert(1)</script>"),
+                "Script markup should remain visible as text");
+        assertTrue(result.text().contains("</span><img src=x onerror=alert(2)>"),
+                "Injected highlight-closing markup should remain visible as text");
+        assertTrue(result.text().contains("Description formatted " + searchTerm + " continues"),
+                "The description highlight should use plain text with its HTML formatting removed");
+        assertTrue(result.select("script, img, b, i").isEmpty(),
+                "User-supplied markup must not become active elements in the result");
+        org.jsoup.select.Elements matchSpans = result.select(".search-term-match");
+        org.jsoup.nodes.Element titleMatch = matchSpans.stream()
+                .filter(match -> match.closest("a") != null)
+                .findFirst()
+                .orElse(null);
+        org.jsoup.nodes.Element descriptionMatch = matchSpans.stream()
+                .filter(match -> match.closest("a") == null)
+                .findFirst()
+                .orElse(null);
+        assertNotNull(titleMatch, "The title highlight should retain the application-generated match formatting");
+        assertNotNull(descriptionMatch,
+                "The description snippet should retain the application-generated match formatting");
+        assertEquals(searchTerm, titleMatch.text());
+        assertEquals(searchTerm, descriptionMatch.text());
+        assertTrue(result.html().contains("&lt;script&gt;alert(1)&lt;/script&gt;"),
+                "The rendered snippet should HTML-encode user-supplied script markup");
+        assertTrue(result.html().contains("&lt;b&gt;Bob&lt;/b&gt;"),
+                "The rendered snippet should HTML-encode user-supplied formatting markup");
+        assertTrue(result.html().contains("&lt;/span&gt;&lt;img src=x onerror=alert(2)&gt;"),
+                "The rendered snippet should HTML-encode markup that attempts to close the match span");
+    }
+
     // The keyword term URIs are external vocabulary terms. The retrieval URI points to a closed port, so no
     // vocabulary service is needed: indexing looks the terms up in the database all the same.
     private static final String KEYWORD_CVOC_CONF = """
@@ -2589,6 +2658,33 @@ public class SearchIT {
                         .add("typeClass", "compound")
                         .add("value", keywords))
                 .build();
+        return JsonUtil.createObjectBuilder(dataset)
+                .add("datasetVersion", JsonUtil.createObjectBuilder(version)
+                        .add("metadataBlocks", JsonUtil.createObjectBuilder(blocks)
+                                .add("citation", JsonUtil.createObjectBuilder(citation).add("fields", fields))))
+                .build().toString();
+    }
+
+    private static String datasetWithSearchText(String title, String description) throws IOException {
+        JsonObject dataset = JsonUtil.getJsonObject(Files.readString(Path.of("scripts/search/tests/data/dataset-finch1.json")));
+        JsonObject version = dataset.getJsonObject("datasetVersion");
+        JsonObject blocks = version.getJsonObject("metadataBlocks");
+        JsonObject citation = blocks.getJsonObject("citation");
+        JsonArrayBuilder fields = JsonUtil.createArrayBuilder();
+        for (JsonObject field : citation.getJsonArray("fields").getValuesAs(JsonObject.class)) {
+            String typeName = field.getString("typeName");
+            if ("title".equals(typeName)) {
+                fields.add(JsonUtil.createObjectBuilder(field).add("value", title));
+            } else if ("dsDescription".equals(typeName)) {
+                JsonObject descriptionValue = JsonUtil.createObjectBuilder()
+                        .add("dsDescriptionValue", primitiveField("dsDescriptionValue", description))
+                        .build();
+                fields.add(JsonUtil.createObjectBuilder(field)
+                        .add("value", JsonUtil.createArrayBuilder().add(descriptionValue)));
+            } else {
+                fields.add(field);
+            }
+        }
         return JsonUtil.createObjectBuilder(dataset)
                 .add("datasetVersion", JsonUtil.createObjectBuilder(version)
                         .add("metadataBlocks", JsonUtil.createObjectBuilder(blocks)

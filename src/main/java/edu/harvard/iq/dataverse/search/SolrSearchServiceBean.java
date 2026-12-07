@@ -221,6 +221,8 @@ public class SolrSearchServiceBean implements SearchService {
         Map<String, String> solrFieldsToHightlightOnMap = new HashMap<>();
         if (addHighlights) {
             solrQuery.setHighlight(true).setHighlightSnippets(1).setHighlightRequireFieldMatch(true);
+            // tells Solr to HTML-escape the original field text inside highlighted snippets while leaving the highlight tags themselves unescaped (so matched words can be bolded, etc.)
+            solrQuery.setParam("hl.encoder", "html");
             Integer fragSize = systemConfig.getSearchHighlightFragmentSize();
             if (fragSize != null) {
                 solrQuery.setHighlightFragsize(fragSize);
