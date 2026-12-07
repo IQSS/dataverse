@@ -34,7 +34,7 @@ Early on, make sure it's clear what type of release this is. The steps below des
 
 ## Ensure Issues Have Been Created
 
-We have a "create release issues" script at <https://github.com/IQSS/dvpm> that should be run a week or so before code freeze.
+We have a "create release issues" script at <https://github.com/IQSS/dataverse-pm> that should be run a week or so before code freeze.
 
 A parent issue is created (see the [6.12 example](https://github.com/IQSS/dataverse-pm/issues/574)) and a number of sub-issues.
 
