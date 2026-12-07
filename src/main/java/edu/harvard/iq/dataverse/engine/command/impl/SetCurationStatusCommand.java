@@ -14,7 +14,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.settings.JvmSettings;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 import edu.harvard.iq.dataverse.util.BundleUtil;
@@ -51,7 +51,7 @@ public class SetCurationStatusCommand extends AbstractDatasetCommand<Dataset> {
     public Dataset execute(CommandContext ctxt) throws CommandException {
         DatasetVersion version = getDataset().getLatestVersion();
         if (version.isReleased()) {
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.curationstatus.failure.isReleased"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.curationstatus.failure.isReleased"), this);
         }
         CurationStatus currentStatus = version.getCurrentCurationStatus();
 
@@ -63,7 +63,7 @@ public class SetCurationStatusCommand extends AbstractDatasetCommand<Dataset> {
 
         String setName = getDataset().getEffectiveCurationLabelSetName();
         if (setName.equals(SystemConfig.CURATIONLABELSDISABLED)) {
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.curationstatus.failure.disabled"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.curationstatus.failure.disabled"), this);
         }
         if (status != null) {
             boolean found = false;
@@ -83,11 +83,11 @@ public class SetCurationStatusCommand extends AbstractDatasetCommand<Dataset> {
             }
             if (!found) {
                 logger.fine("Label not found: " + label + " in set " + setName);
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.curationstatus.failure.notallowed"), this);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.curationstatus.failure.notallowed"), this);
             }
         } else {
             logger.fine("Attempt to reset with the same label : " + label);
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.curationstatus.failure.noChange"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.curationstatus.failure.noChange"), this);
         }
         Dataset updatedDataset = save(ctxt);
         return updatedDataset;

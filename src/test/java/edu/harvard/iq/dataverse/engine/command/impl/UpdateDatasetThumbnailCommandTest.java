@@ -8,6 +8,7 @@ import edu.harvard.iq.dataverse.dataset.DatasetThumbnail;
 import edu.harvard.iq.dataverse.engine.TestCommandContext;
 import edu.harvard.iq.dataverse.engine.TestDataverseEngine;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.SystemConfig;
 import org.junit.jupiter.api.AfterAll;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -105,6 +107,11 @@ public class UpdateDatasetThumbnailCommandTest {
                         return "https://dataverse.example.edu";
                     }
 
+                    @Override
+                    public long getUploadLogoSizeLimit() {
+                        return 1;
+                    }
+
                 };
 
             }
@@ -144,6 +151,17 @@ public class UpdateDatasetThumbnailCommandTest {
         }
         assertEquals(expected, actual);
         assertNull(datasetThumbnail);
+    }
+
+    @Test
+    public void testSetNonDatasetFileAsThumbnailExceedsSizeLimit() {
+        UserFacingIllegalCommandException exception = assertThrows(UserFacingIllegalCommandException.class,
+                () -> testEngine.submit(new UpdateDatasetThumbnailCommand(null, dataset,
+                        UpdateDatasetThumbnailCommand.UserIntent.setNonDatasetFileAsThumbnail, null,
+                        new ByteArrayInputStream(new byte[]{1, 2}))));
+
+        assertEquals(BundleUtil.getStringFromBundle("datasets.api.thumbnail.fileToLarge", List.of("1")),
+                exception.getMessage());
     }
 
     @Test

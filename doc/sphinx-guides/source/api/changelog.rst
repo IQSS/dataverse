@@ -100,6 +100,9 @@ v6.13
 
 - The Guestbook API has been fixed to ensure that existing custom questions and their associated responses are preserved when updating a guestbook by correctly reassociating existing questions by ID.
 
+- Several API error responses, including file restriction, access request, grant, update, and delete failures, now suppress file names and underlying exception details.
+  - The ``DELETE /api/files/{id}`` endpoint now returns 403/Forbidden instead of 400/Bad Request when the caller does not have permission to delete the file.
+
 v6.12
 -----
 
