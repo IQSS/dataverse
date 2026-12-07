@@ -103,6 +103,8 @@ v6.13
 - Several API error responses, including file restriction, access request, grant, update, and delete failures, now suppress file names and underlying exception details.
   - The ``DELETE /api/files/{id}`` endpoint now returns 403/Forbidden instead of 400/Bad Request when the caller does not have permission to delete the file.
 
+- Metadata APIs now reject child fields that are incorrectly sent as if they were top level fields. See #12829.
+
 v6.12
 -----
 
