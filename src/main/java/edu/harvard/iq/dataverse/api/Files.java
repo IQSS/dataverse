@@ -440,14 +440,16 @@ public class Files extends AbstractApiBean {
      * @param fileIdOrPersistentId file ID or persistent ID
      * @param jsonBody JSON body with reason and optional confirmationToken and manuallyErased
      */
-    @DELETE
+    @POST
     @AuthRequired
     @Path("{id}/erase")
+    @Consumes(MediaType.APPLICATION_JSON)
     @Operation(summary = "Erase a published file",
             description = "Erases a published data file's physical content from storage while retaining the DataFile database record with audit metadata. Requires superuser. Uses two-token confirmation flow.")
     public Response eraseFileInDataset(@Context ContainerRequestContext crc,
                                         @Parameter(description = "Data file fileIdOrPersistentId or persistent identifier.", required = true)
                                         @PathParam("id") String fileIdOrPersistentId,
+                                        @RequestBody(description = "JSON object with reason and optional confirmationToken and manuallyErased.")
                                         String jsonBody) {
         // (1) Get the user from the API key and create request
         User authUser = getRequestUser(crc);
@@ -526,9 +528,9 @@ public class Files extends AbstractApiBean {
             responseBuilder.add("persistentId", dataFile.getGlobalId().asString());
         }
         if (manualDeletionRequired) {
-            responseBuilder.add("message", "This file is stored on a location not directly accessible by Dataverse. Please delete the main file manually, then send another DELETE request with both the confirmationToken and manuallyErased=true to complete the erasure.");
+            responseBuilder.add("message", "This file is stored on a location not directly accessible by Dataverse. Please delete the main file manually, then send another POST request with both the confirmationToken and manuallyErased=true to complete the erasure.");
         } else {
-            responseBuilder.add("message", "To complete the erasure, send another DELETE request with the confirmationToken included.");
+            responseBuilder.add("message", "To complete the erasure, send another POST request with the confirmationToken included.");
         }
 
         return ok(responseBuilder.build());
@@ -551,7 +553,7 @@ public class Files extends AbstractApiBean {
 
         // If manual deletion is required, the admin must confirm they've deleted the file
         if (manualDeletionRequired && !manuallyErased) {
-            return error(BAD_REQUEST, "This file is stored on a location not directly accessible by Dataverse. Please delete the main file manually, then send another DELETE request with both the confirmationToken and manuallyErased=true.");
+            return error(BAD_REQUEST, "This file is stored on a location not directly accessible by Dataverse. Please delete the main file manually, then send another POST request with both the confirmationToken and manuallyErased=true.");
         }
 
         // Use up the token, which must have been issued to this user for this file
