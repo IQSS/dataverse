@@ -13,7 +13,9 @@ import edu.harvard.iq.dataverse.util.json.JsonParseException;
 import io.restassured.RestAssured;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.zip.ZipInputStream;
 
 import org.hamcrest.collection.IsMapContaining;
@@ -269,6 +271,47 @@ public class AccessIT {
         int convertSizeAuthUnpublished = authDownloadConvertedUnpublished.getBody().asByteArray().length;
         System.out.println("origSize: "+origSizeAuthUnpublished+ " | convertSize: " + convertSizeAuthUnpublished);
         assertThat(origSizeAuthUnpublished, is(not(convertSizeAuthUnpublished)));  
+    }
+
+    @Test
+    public void testAnonymousDownloadsDoNotExposeDraftFileName() throws IOException {
+        String draftOnlyFileName = "draft-only-file-name.txt";
+        Response updateMetadata = UtilIT.updateFileMetadata(basicFileId.toString(),
+                "{\"label\":\"" + draftOnlyFileName + "\"}", apiToken);
+        assertEquals(OK.getStatusCode(), updateMetadata.getStatusCode());
+
+        try {
+            Response citation = get("/api/access/datafile/" + basicFileId + "/citation/ris");
+            assertEquals(OK.getStatusCode(), citation.getStatusCode());
+            assertFalse(citation.asString().contains(draftOnlyFileName));
+
+            Response download = UtilIT.downloadFile(basicFileId);
+            assertEquals(OK.getStatusCode(), download.getStatusCode());
+            assertTrue(download.getHeader("Content-Disposition").contains(basicFileName));
+            assertFalse(download.getHeader("Content-Disposition").contains(draftOnlyFileName));
+
+            Response zipDownload = UtilIT.downloadFiles(new Integer[]{basicFileId});
+            assertEquals(OK.getStatusCode(), zipDownload.getStatusCode());
+            String manifest = null;
+            try (ZipInputStream zipInputStream = new ZipInputStream(new ByteArrayInputStream(zipDownload.asByteArray()))) {
+                ZipEntry entry;
+                while ((entry = zipInputStream.getNextEntry()) != null) {
+                    if (MANIFEST.equals(entry.getName())) {
+                        ByteArrayOutputStream manifestOutput = new ByteArrayOutputStream();
+                        zipInputStream.transferTo(manifestOutput);
+                        manifest = manifestOutput.toString(StandardCharsets.UTF_8);
+                    }
+                    assertFalse(entry.getName().contains(draftOnlyFileName));
+                }
+            }
+            assertNotNull(manifest);
+            assertTrue(manifest.contains(basicFileName));
+            assertFalse(manifest.contains(draftOnlyFileName));
+        } finally {
+            Response restoreMetadata = UtilIT.updateFileMetadata(basicFileId.toString(),
+                    "{\"label\":\"" + basicFileName + "\"}", apiToken);
+            assertEquals(OK.getStatusCode(), restoreMetadata.getStatusCode());
+        }
     }
     
     @Test
@@ -537,6 +580,10 @@ public class AccessIT {
         String apiTokenRando = UtilIT.getApiTokenFromResponse(createUser);
         String apiIdentifierRando = UtilIT.getUsernameFromResponse(createUser);
 
+        Response deniedRestriction = UtilIT.restrictFile(tabFile3IdRestrictedNew.toString(), false, apiTokenRando);
+        assertEquals(FORBIDDEN.getStatusCode(), deniedRestriction.getStatusCode());
+        assertFalse(deniedRestriction.asString().contains(tabFile3NameRestrictedNew));
+
         Response randoDownload = UtilIT.downloadFile(tabFile3IdRestrictedNew, apiTokenRando);
         assertEquals(403, randoDownload.getStatusCode());
 
@@ -572,6 +619,10 @@ public class AccessIT {
         assertTrue(listAccessRequestWithHistoryResponse.prettyPrint().contains("\"requestState\": \"rejected\""));
 
         requestFileAccessResponse = UtilIT.requestFileAccess(tabFile3IdRestrictedNew.toString(), apiTokenRando);
+        Response deniedGrant = UtilIT.grantFileAccess(tabFile3IdRestrictedNew.toString(), "@" + apiIdentifierRando, apiTokenRando);
+        assertEquals(FORBIDDEN.getStatusCode(), deniedGrant.getStatusCode());
+        assertFalse(deniedGrant.asString().contains(tabFile3NameRestrictedNew));
+
         //grant file access
         Response grantFileAccessResponse = UtilIT.grantFileAccess(tabFile3IdRestrictedNew.toString(), "@" + apiIdentifierRando, apiToken);
         assertEquals(200, grantFileAccessResponse.getStatusCode());

@@ -10,6 +10,7 @@ import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.PermissionException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.export.ExportService;
 import edu.harvard.iq.dataverse.pidproviders.PidProvider;
 import edu.harvard.iq.dataverse.pidproviders.PidUtil;
@@ -49,11 +50,11 @@ public class ReconcileDatasetPidCommand extends AbstractDatasetCommand<Dataset> 
         }
         // Datast must be unreleased! This means there is only one version!
         if (getDataset().isReleased()) {
-            throw new IllegalCommandException("Dataset already published, cannot alter PID Provider", this);
+            throw new UserFacingIllegalCommandException("Dataset already published, cannot alter PID Provider", this);
         }
         // Dataset must not be harvested!
         if (getDataset().isHarvested()) {
-            throw new IllegalCommandException("Dataset is harvested, cannot alter PID Provider", this);
+            throw new UserFacingIllegalCommandException("Dataset is harvested, cannot alter PID Provider", this);
         }
         GlobalId oldId = getDataset().getGlobalId();
 

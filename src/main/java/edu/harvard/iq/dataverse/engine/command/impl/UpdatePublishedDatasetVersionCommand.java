@@ -2,12 +2,13 @@ package edu.harvard.iq.dataverse.engine.command.impl;
 
 import edu.harvard.iq.dataverse.DatasetVersion;
 import edu.harvard.iq.dataverse.authorization.Permission;
+import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
 import edu.harvard.iq.dataverse.engine.command.AbstractCommand;
 import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 
 /**
  * Updates the specified dataset version, which must already be published/not
@@ -34,14 +35,14 @@ public class UpdatePublishedDatasetVersionCommand extends AbstractCommand<Datase
 
     @Override
     public DatasetVersion execute(CommandContext ctxt) throws CommandException {
-        // Check if the user is a superuser
-        if (!getUser().isSuperuser()) {
-            throw new IllegalCommandException("Only superusers can update published dataset versions", this);
+        // Check if the user is a superuser or scoped superuser
+        if (!ctxt.permissions().isSuperuserOn(getUser(), datasetVersion.getDataset())) {
+            throw new UserFacingIllegalCommandException("Only superusers or scoped superusers can update published dataset versions", this);
         }
 
         // Ensure the version is published
         if (!datasetVersion.isReleased()) {
-            throw new IllegalCommandException("This command can only be used on published dataset versions", this);
+            throw new UserFacingIllegalCommandException("This command can only be used on published dataset versions", this);
         }
 
         // Save the changes

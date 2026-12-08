@@ -118,6 +118,13 @@ Java
 
 Please note that there is a Java library for Dataverse Software APIs listed in the :doc:`client-libraries` section.
 
+pids-ark
+~~~~~~~~
+
+A standalone Java plugin that adds initial Archival Resource Key (ARK) support to Dataverse installations without modifying core code. It generates ARKs directly in Dataverse using your institution's NAAN and shoulder (with modern-form ``https://n2t.net/ark:...`` URLs) for resolution via N2T.net or ARKs.org.
+
+https://github.com/gdcc/pids-ark
+
 DVUploader
 ~~~~~~~~~~
 

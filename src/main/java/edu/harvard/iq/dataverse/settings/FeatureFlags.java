@@ -31,6 +31,16 @@ public enum FeatureFlags {
      */
     API_SESSION_AUTH("api-session-auth"),
     /**
+     * Enables CSRF hardening for session-cookie API authentication. A request authenticated
+     * by session cookie from a fully authenticated user must carry an Origin or Referer
+     * header matching the site origin. A mismatched header is rejected with 403; a request
+     * carrying neither header falls back to guest access.
+     *
+     * @apiNote Raise flag by setting "dataverse.feature.api-session-auth-hardening"
+     * @since Dataverse 6.13
+     */
+    API_SESSION_AUTH_HARDENING("api-session-auth-hardening"),
+    /**
      * Enables API authentication via Bearer Token.
      * @apiNote Raise flag by setting "dataverse.feature.api-bearer-auth"
      * @since Dataverse 5.14:
@@ -303,6 +313,31 @@ public enum FeatureFlags {
      * @since Dataverse 6.10
      */
     ALLOW_LOCALLY_FAIR_DATA("allow-locally-fair-data"),
+
+    /**
+     * Enables the unauthenticated sign-up API endpoint (POST /api/users/signup)
+     * that lets new users create a builtin account, e.g. from the SPA sign-up form.
+     * Like the JSF sign-up page, the endpoint also honors the :AllowSignUp setting.
+     *
+     * @apiNote Raise flag by setting
+     *          "dataverse.feature.api-builtin-user-signup"
+     * @since Dataverse 6.13
+     */
+    API_BUILTIN_USER_SIGNUP("api-builtin-user-signup"),
+
+    /**
+     * By default, the lastApiUseTime timestamp of an authenticated user is updated
+     * in the database on every authenticated API call. With this flag enabled, the
+     * timestamp is only updated if the currently recorded value is older than the
+     * interval configured with {@link JvmSettings#API_LAST_API_USE_INTERVAL}
+     * (3600 seconds by default). This avoids an UPDATE on the authenticateduser
+     * table after every call when a client makes frequent API requests.
+     *
+     * @apiNote Raise flag by setting
+     *          "dataverse.feature.delay-lastapiuse-update"
+     * @since Dataverse 6.13
+     */
+    DELAY_LASTAPIUSE_UPDATE("delay-lastapiuse-update"),
     ;
     
     

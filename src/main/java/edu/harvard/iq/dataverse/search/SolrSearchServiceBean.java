@@ -147,7 +147,7 @@ public class SolrSearchServiceBean implements SearchService {
         solrQuery.addFacetField(SearchFields.TYPE); // this one is always performed
 
         for (String filterQuery : filterQueries) {
-            solrQuery.addFilterQuery(filterQuery);
+            solrQuery.addFilterQuery(SearchUtil.sanitizeFilterQuery(filterQuery));
         }
         if (geoPoint != null && !geoPoint.isBlank() && geoRadius != null && !geoRadius.isBlank()) {
             solrQuery.setParam("pt", geoPoint);
@@ -221,6 +221,8 @@ public class SolrSearchServiceBean implements SearchService {
         Map<String, String> solrFieldsToHightlightOnMap = new HashMap<>();
         if (addHighlights) {
             solrQuery.setHighlight(true).setHighlightSnippets(1).setHighlightRequireFieldMatch(true);
+            // tells Solr to HTML-escape the original field text inside highlighted snippets while leaving the highlight tags themselves unescaped (so matched words can be bolded, etc.)
+            solrQuery.setParam("hl.encoder", "html");
             Integer fragSize = systemConfig.getSearchHighlightFragmentSize();
             if (fragSize != null) {
                 solrQuery.setHighlightFragsize(fragSize);
@@ -627,7 +629,6 @@ public class SolrSearchServiceBean implements SearchService {
                  * JSON.
                  */
 //                solrSearchResult.setApiUrl(baseUrl + "/api/meta/datafile/" + entityid);
-                //solrSearchResult.setImageUrl(baseUrl + "/api/access/fileCardImage/" + entityid);
                 solrSearchResult.setName(name);
                 solrSearchResult.setFiletype(filetype);
                 solrSearchResult.setFileContentType(fileContentType);
@@ -1098,4 +1099,3 @@ public class SolrSearchServiceBean implements SearchService {
         return (groups!=null &&groups.equals(ALL_GROUPS));
     }
 }
-

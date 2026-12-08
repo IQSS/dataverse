@@ -457,9 +457,7 @@ The File Path metadata field is a Dataverse installation's way of representing a
 
 A file's File Path can be manually added or edited on the Edit Files page. Changing a file's File Path will change its location in the folder structure that is created when a user downloads the full dataset or a selection of files from it.
 
-If there is more than one file in the dataset, and once at least one of them has a non-empty directory path, the Dataset Page will present an option for switching between the traditional table view, and the tree-like view of the files showing the folder structure, as in the example below: 
-
-|image-file-tree-view|
+If there is more than one file in the dataset, and once at least one of them has a non-empty directory path, the Dataset Page will present an option for switching between the traditional table view, and the tree-like view of the files showing the folder structure.
 
 File Tags
 ---------
@@ -573,6 +571,8 @@ Admins or curators of a dataset can assign roles and permissions to the users of
 When you access a dataset's permissions page, you will see two sections:
 
 **Users/Groups:** Here you can assign roles to specific users or groups, determining which actions they are permitted to take on your dataset. You can also reference a list of all users who have roles assigned to them for your dataset and remove their roles if you please. Some of the users listed may have roles assigned at the Dataverse collection level, in which case those roles can only be removed from the Dataverse collection permissions page.
+
+A special "scoped superuser" role is also available at the dataset level, which grants a user administrative privileges over the dataset. Users with this role assigned on a dataset can perform tasks that are typically restricted to global superusers, such as moving the dataset or managing its PIDs. To move a dataset, a user needs to have this role assigned not only on the dataset, but its original (source) and new (destination) Dataverse collections as well. For more information, see the :doc:`/admin/dashboard` section of the Admin Guide.
 
 **Roles:** Here you can reference a full list of roles that can be assigned to users of your dataset. Each role lists the permissions that it offers.
 
@@ -972,8 +972,6 @@ Note that the value for resourceType (which is either empty or "Review", as show
 .. |file-upload-prov-button| image:: ./img/prov0.png
    :class: img-responsive
 .. |file-upload-prov-window| image:: ./img/prov1.png
-   :class: img-responsive
-.. |image-file-tree-view| image:: ./img/file-tree-view.png
    :class: img-responsive
 .. |cw-image1| image:: ./img/computational-workflow-diagram.png
    :class: img-responsive

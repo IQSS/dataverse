@@ -13,7 +13,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.privateurl.PrivateUrl;
 import java.io.IOException;
 import java.util.Iterator;
@@ -101,7 +101,7 @@ public class DeleteDatasetVersionCommand extends AbstractVoidCommand {
                 return;
             }
 
-            throw new IllegalCommandException("Cannot delete a released version", this);
+            throw new UserFacingIllegalCommandException("Cannot delete a released version", this);
         }
     }
 }
