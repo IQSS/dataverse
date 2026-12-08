@@ -359,6 +359,77 @@ public class OptionalFileParamsTest {
 
     @Test
     @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
+    public void testApplySharedTermsOnlyToFilesThatSpecifyThem() throws Exception {
+        DatasetVersion version = createDatasetVersionWithFile(42L, "Shared terms");
+        var files = JsonUtil.getJsonArray("""
+                [{"termsOfUse":"Shared terms"},{"termsOfUse":"Shared terms"},{"description":"unchanged terms"}]
+                """);
+        TermsOfUseOrLicense shared = OptionalFileParams.validateMultipleTermsOfUse(
+                files, version, mockFileService(version.getFileMetadatas()));
+        TermsOfUseOrLicense original = new TermsOfUseOrLicense();
+        FileMetadata first = new FileMetadata();
+        FileMetadata second = new FileMetadata();
+        FileMetadata unchanged = new FileMetadata();
+        first.setDataFile(new DataFile());
+        second.setDataFile(new DataFile());
+        unchanged.setDataFile(new DataFile());
+        unchanged.setTermsOfUseOrLicense(original);
+
+        new OptionalFileParams(files.getJsonObject(0).toString()).addOptionalParams(first, shared);
+        new OptionalFileParams(files.getJsonObject(1).toString()).addOptionalParams(second, shared);
+        new OptionalFileParams(files.getJsonObject(2).toString()).addOptionalParams(unchanged, shared);
+
+        assertSame(version.getFileMetadatas().get(0).getTermsOfUseOrLicense(), shared);
+        assertSame(shared, first.getTermsOfUseOrLicense());
+        assertSame(shared, second.getTermsOfUseOrLicense());
+        assertSame(original, unchanged.getTermsOfUseOrLicense());
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
+    public void testApplyNewSharedTermsDoesNotMutatePreviousTerms() throws Exception {
+        DatasetVersion version = createDatasetVersionWithFile(42L, "Old terms");
+        FileMetadata previous = version.getFileMetadatas().get(0);
+        TermsOfUseOrLicense oldTerms = previous.getTermsOfUseOrLicense();
+        var files = JsonUtil.getJsonArray("""
+                [{"dataFileId":42,"termsOfUse":"New terms","conditions":"Conditions"},
+                 {"termsOfUse":"New terms","conditions":"Conditions"}]
+                """);
+        TermsOfUseOrLicense shared = OptionalFileParams.validateMultipleTermsOfUse(
+                files, version, mockFileService(version.getFileMetadatas()));
+        FileMetadata updated = new FileMetadata();
+        FileMetadata added = new FileMetadata();
+        updated.setDataFile(new DataFile());
+        added.setDataFile(new DataFile());
+        updated.setTermsOfUseOrLicense(oldTerms);
+
+        new OptionalFileParams(files.getJsonObject(0).toString()).addOptionalParams(updated, shared);
+        new OptionalFileParams(files.getJsonObject(1).toString()).addOptionalParams(added, shared);
+
+        assertSame(shared, updated.getTermsOfUseOrLicense());
+        assertSame(shared, added.getTermsOfUseOrLicense());
+        assertEquals("New terms", shared.getTermsOfUse());
+        assertEquals("Conditions", shared.getConditions());
+        assertSame(oldTerms, previous.getTermsOfUseOrLicense());
+        assertEquals("Old terms", oldTerms.getTermsOfUse());
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE, value = false)
+    public void testApplyingTermsWithFeatureDisabledLeavesMetadataUnchanged() throws Exception {
+        FileMetadata metadata = new FileMetadata();
+        metadata.setDataFile(new DataFile());
+        TermsOfUseOrLicense original = new TermsOfUseOrLicense();
+        metadata.setTermsOfUseOrLicense(original);
+
+        new OptionalFileParams("{\"termsOfUse\":\"New terms\"}")
+                .addOptionalParams(metadata, new TermsOfUseOrLicense());
+
+        assertSame(original, metadata.getTermsOfUseOrLicense());
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
     public void testValidateMultipleTermsOfUseRejectsDifferentExistingTerms() {
         DatasetVersion datasetVersion = createDatasetVersionWithFile(42L, "Existing terms");
         DataFileServiceBean fileService = mockFileService(datasetVersion.getFileMetadatas());

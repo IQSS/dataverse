@@ -15,6 +15,7 @@ import edu.harvard.iq.dataverse.DatasetVersion;
 import edu.harvard.iq.dataverse.EjbDataverseEngine;
 import edu.harvard.iq.dataverse.FileMetadata;
 import edu.harvard.iq.dataverse.PermissionServiceBean;
+import edu.harvard.iq.dataverse.TermsOfUseOrLicense;
 import edu.harvard.iq.dataverse.api.ApiConstants;
 import edu.harvard.iq.dataverse.api.Util;
 import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
@@ -144,6 +145,11 @@ public class AddReplaceFileHelper{
     List<DataFile> initialFileList; 
     List<DataFile> finalFileList;
     private boolean trustSuppliedFileSizes; 
+    private TermsOfUseOrLicense sharedFileTermsOfUse;
+
+    public void setSharedFileTermsOfUse(TermsOfUseOrLicense sharedFileTermsOfUse) {
+        this.sharedFileTermsOfUse = sharedFileTermsOfUse;
+    }
     
     // -----------------------------------
     // Ingested files
@@ -1559,7 +1565,7 @@ public class AddReplaceFileHelper{
         // --------------------------------------------
         for (DataFile df : finalFileList){
             try {
-                optionalFileParams.addOptionalParams(df);
+                optionalFileParams.addOptionalParams(df.getFileMetadata(), sharedFileTermsOfUse);
                 
                 // call restriction command here
                 boolean restrict = optionalFileParams.getRestriction();

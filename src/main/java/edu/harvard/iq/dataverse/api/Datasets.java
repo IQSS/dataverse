@@ -3365,6 +3365,7 @@ public class Datasets extends AbstractApiBean {
                 permissionSvc,
                 commandEngine,
                 systemConfig);
+        addFileHelper.setSharedFileTermsOfUse(sharedFileTermsOfUse);
 
 
         //-------------------
@@ -4627,11 +4628,10 @@ public class Datasets extends AbstractApiBean {
             return badRequest("Error parsing json body");
         }
 
-        TermsOfUseOrLicense sharedFileTermsOfUse = null;
         if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
             try {
                 JsonArray files = (JsonArray) jsonObject.get("files");
-                sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUse(files, dataset.getLatestVersion(), fileService);
+                OptionalFileParams.validateMultipleTermsOfUse(files, dataset.getLatestVersion(), fileService);
             } catch (TermsOfUseOrLicenseException | DataFileTagException ex) {
                 return error(BAD_REQUEST, ex.getMessage());
             } catch (JsonException | com.google.gson.JsonParseException | ClassCastException ex) {
@@ -5081,6 +5081,7 @@ public class Datasets extends AbstractApiBean {
                 this.commandEngine,
                 this.systemConfig
         );
+        addFileHelper.setSharedFileTermsOfUse(sharedFileTermsOfUse);
 
         return addFileHelper.addFiles(jsonData, dataset, authUser);
 
@@ -5174,6 +5175,7 @@ public class Datasets extends AbstractApiBean {
                 this.commandEngine,
                 this.systemConfig
         );
+        addFileHelper.setSharedFileTermsOfUse(sharedFileTermsOfUse);
 
         return addFileHelper.replaceFiles(jsonData, dataset, authUser);
 
@@ -5306,7 +5308,7 @@ public class Datasets extends AbstractApiBean {
                 }
 
                 // Apply optional params
-                optionalFileParams.addOptionalParams(fmd);
+                optionalFileParams.addOptionalParams(fmd, sharedFileTermsOfUse);
 
                 // Store updated FileMetadata
                 fileMetadataMap.put(fileId, fmd);

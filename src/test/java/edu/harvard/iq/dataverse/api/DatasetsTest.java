@@ -1,17 +1,22 @@
 package edu.harvard.iq.dataverse.api;
 
 import edu.harvard.iq.dataverse.DataFileServiceBean;
+import edu.harvard.iq.dataverse.DataFile;
 import edu.harvard.iq.dataverse.Dataset;
 import edu.harvard.iq.dataverse.DatasetVersion;
+import edu.harvard.iq.dataverse.FileMetadata;
 import edu.harvard.iq.dataverse.PermissionServiceBean;
 import edu.harvard.iq.dataverse.GlobalId;
+import edu.harvard.iq.dataverse.TermsOfUseOrLicense;
 import edu.harvard.iq.dataverse.api.dto.LicenseUpdateRequest;
 import edu.harvard.iq.dataverse.authorization.Permission;
 import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
 import edu.harvard.iq.dataverse.dataaccess.GlobusAccessibleStore;
+import edu.harvard.iq.dataverse.datasetutility.AddReplaceFileHelper;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.pidproviders.doi.AbstractDOIProvider;
 import edu.harvard.iq.dataverse.settings.FeatureFlags;
+import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 import edu.harvard.iq.dataverse.util.SystemConfig;
 import edu.harvard.iq.dataverse.util.testing.FeatureFlag;
 import edu.harvard.iq.dataverse.util.testing.LocalFeatureFlags;
@@ -19,7 +24,11 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.UriInfo;
+import jakarta.ws.rs.core.MultivaluedHashMap;
 import org.junit.jupiter.api.Test;
+import org.glassfish.jersey.media.multipart.FormDataBodyPart;
+import org.glassfish.jersey.media.multipart.FormDataContentDisposition;
+import org.mockito.Mockito;
 
 import java.net.URI;
 import java.util.HashSet;
@@ -39,6 +48,7 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.any;
 
 @LocalFeatureFlags
 public class DatasetsTest {
@@ -120,6 +130,98 @@ public class DatasetsTest {
         assertEquals(400, response.getStatus());
         assertEquals("Please provide either a license or terms of use, not both.",
                 ((jakarta.json.JsonObject) response.getEntity()).getString("message"));
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
+    public void testFileAddAndReplacePassValidatedTermsToHelper() throws Exception {
+        Datasets datasets = spy(new Datasets());
+        Dataset dataset = mock(Dataset.class);
+        DatasetVersion version = new DatasetVersion();
+        AuthenticatedUser user = mock(AuthenticatedUser.class);
+        ContainerRequestContext context = mock(ContainerRequestContext.class);
+        DataverseRequest request = mock(DataverseRequest.class);
+        datasets.systemConfig = mock(SystemConfig.class);
+        datasets.fileService = mock(DataFileServiceBean.class);
+        when(datasets.systemConfig.isHTTPUpload()).thenReturn(true);
+        when(dataset.getLatestVersion()).thenReturn(version);
+        TermsOfUseOrLicense existing = new TermsOfUseOrLicense();
+        existing.setTermsOfUse("Shared");
+        when(datasets.fileService.findFirstFileCustomTerms(version.getId())).thenReturn(existing);
+        doReturn(dataset).when(datasets).findDatasetOrDie("1");
+        doReturn(user).when(datasets).getRequestUser(context);
+        doReturn(request).when(datasets).createDataverseRequest(user);
+        FormDataContentDisposition disposition = mock(FormDataContentDisposition.class);
+        FormDataBodyPart bodyPart = mock(FormDataBodyPart.class);
+        when(disposition.getFileName()).thenReturn("file.txt");
+        when(bodyPart.getHeaders()).thenReturn(new MultivaluedHashMap<>());
+
+        try (var helpers = Mockito.mockConstruction(AddReplaceFileHelper.class, (helper, context1) -> {
+            when(helper.hasError()).thenReturn(true);
+            when(helper.getHttpErrorCode()).thenReturn(Response.Status.BAD_REQUEST);
+            when(helper.getErrorMessagesAsString("\n")).thenReturn("test error");
+        })) {
+            datasets.addFileToDataset(context, "1", "{\"termsOfUse\":\"Shared\"}", null, disposition, bodyPart);
+            datasets.addFilesToDataset(context, "1", "[{\"termsOfUse\":\"Shared\"}]");
+            datasets.replaceFilesInDataset(context, "1", "[{\"termsOfUse\":\"Shared\"}]");
+
+            assertEquals(3, helpers.constructed().size());
+            for (AddReplaceFileHelper helper : helpers.constructed()) {
+                verify(helper).setSharedFileTermsOfUse(existing);
+            }
+        }
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
+    public void testUpdateFileMetadataUsesSharedTerms() throws Exception {
+        Datasets datasets = spy(new Datasets());
+        Dataset dataset = mock(Dataset.class);
+        DatasetVersion version = new DatasetVersion();
+        version.setVersionState(DatasetVersion.VersionState.DRAFT);
+        FileMetadata first = fileMetadata(1L);
+        FileMetadata second = fileMetadata(2L);
+        FileMetadata unchanged = fileMetadata(3L);
+        TermsOfUseOrLicense existing = new TermsOfUseOrLicense();
+        existing.setTermsOfUse("Shared");
+        unchanged.setTermsOfUseOrLicense(existing);
+        version.setFileMetadatas(List.of(first, second, unchanged));
+        AuthenticatedUser user = mock(AuthenticatedUser.class);
+        ContainerRequestContext context = mock(ContainerRequestContext.class);
+        DataverseRequest request = mock(DataverseRequest.class);
+        datasets.permissionSvc = mock(PermissionServiceBean.class);
+        datasets.fileService = mock(DataFileServiceBean.class);
+        datasets.settingsSvc = mock(SettingsServiceBean.class);
+        when(dataset.getLatestVersion()).thenReturn(version);
+        when(datasets.fileService.findFirstFileCustomTerms(version.getId())).thenReturn(existing);
+        doReturn(dataset).when(datasets).findDatasetOrDie("1");
+        doReturn(user).when(datasets).getRequestUser(context);
+        doReturn(request).when(datasets).createDataverseRequest(user);
+        doReturn(dataset).when(datasets).execCommand(any());
+        var permissionQuery = mock(PermissionServiceBean.RequestPermissionQuery.class);
+        when(datasets.permissionSvc.requestOn(request, dataset)).thenReturn(permissionQuery);
+        when(permissionQuery.has(Permission.EditDataset)).thenReturn(true);
+
+        Response response = datasets.updateMultipleFileMetadata(context, """
+                [{"dataFileId":1,"termsOfUse":"Shared"},
+                 {"dataFileId":2,"termsOfUse":"Shared"},
+                 {"dataFileId":3,"description":"Updated"}]
+                """, "1");
+
+        assertEquals(200, response.getStatus());
+        assertSame(existing, first.getTermsOfUseOrLicense());
+        assertSame(existing, second.getTermsOfUseOrLicense());
+        assertSame(existing, unchanged.getTermsOfUseOrLicense());
+        assertEquals("Updated", unchanged.getDescription());
+    }
+
+    private FileMetadata fileMetadata(long id) {
+        DataFile file = new DataFile();
+        file.setId(id);
+        FileMetadata metadata = new FileMetadata();
+        metadata.setDataFile(file);
+        metadata.setLabel("file" + id);
+        return metadata;
     }
 
     @Test

@@ -696,6 +696,10 @@ public class OptionalFileParams {
     }
     
     public void addOptionalParams(FileMetadata fm) throws DataFileTagException{
+        addOptionalParams(fm, null);
+    }
+
+    public void addOptionalParams(FileMetadata fm, TermsOfUseOrLicense sharedTermsOfUse) throws DataFileTagException{
         
         // ---------------------------
         // Add description
@@ -735,7 +739,14 @@ public class OptionalFileParams {
         // Add DataFileTags
         // ---------------------------
         replaceFileDataTagsInFile(fm.getDataFile());
-       
+
+        if (hasTermsOfUse() && sharedTermsOfUse != null) {
+            fm.setTermsOfUseOrLicense(sharedTermsOfUse);
+        }
+        else if (hasLicenseName() || hasLicenseUri()) {
+            TermsOfUseOrLicense terms = new TermsOfUseOrLicense();
+            // TODO get from existing fileMetadata if the same, otherwise create new
+        }
     }
 
     /**

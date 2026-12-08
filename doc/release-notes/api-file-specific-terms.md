@@ -46,6 +46,7 @@ Other endpoints / processes:
 
 New optional fields for the `OptionalFileParams` requests are either `license` or `termsOfUse`, but not both. More fields are possible in case `termsOfUse` is present.
 The Files API does not allow the `termsOfUse` field, use the `datasets` API.
+Dataset file add, replace, metadata update, and Globus upload requests reuse matching custom terms for the files that explicitly provide `termsOfUse`. Other files in the same request are unchanged.
 
 ```json
 "license": {
