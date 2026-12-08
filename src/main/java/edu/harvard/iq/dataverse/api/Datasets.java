@@ -4628,17 +4628,6 @@ public class Datasets extends AbstractApiBean {
             return badRequest("Error parsing json body");
         }
 
-        if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
-            try {
-                JsonArray files = (JsonArray) jsonObject.get("files");
-                OptionalFileParams.validateMultipleTermsOfUse(files, dataset.getLatestVersion(), fileService);
-            } catch (TermsOfUseOrLicenseException | DataFileTagException ex) {
-                return error(BAD_REQUEST, ex.getMessage());
-            } catch (JsonException | com.google.gson.JsonParseException | ClassCastException ex) {
-                return error(BAD_REQUEST, BundleUtil.getStringFromBundle("file.addreplace.error.parsing"));
-            }
-        }
-
         // Check if the dataset is already locked
         // We are reusing the code and logic used by various command to determine
         // if there are any locks on the dataset that would prevent the current
@@ -4672,6 +4661,17 @@ public class Datasets extends AbstractApiBean {
 
         if(uriInfo != null) {
             logger.info(" ====  (api uriInfo.getRequestUri()) jsonData   ====== " + uriInfo.getRequestUri().toString());
+        }
+
+        if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+            try {
+                JsonArray files = (JsonArray) jsonObject.get("files");
+                OptionalFileParams.validateMultipleTermsOfUse(files, dataset.getLatestVersion(), fileService);
+            } catch (TermsOfUseOrLicenseException | DataFileTagException ex) {
+                return error(BAD_REQUEST, ex.getMessage());
+            } catch (JsonException | com.google.gson.JsonParseException | ClassCastException ex) {
+                return error(BAD_REQUEST, BundleUtil.getStringFromBundle("file.addreplace.error.parsing"));
+            }
         }
 
         String requestUrl = SystemConfig.getDataverseSiteUrlStatic();
