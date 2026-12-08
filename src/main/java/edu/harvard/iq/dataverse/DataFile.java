@@ -327,7 +327,7 @@ public class DataFile extends DvObject implements Comparable {
         this.retention = retention;
     }
 
-    @OneToOne(mappedBy = "dataFile")
+    @OneToOne(mappedBy = "dataFile", cascade = CascadeType.REMOVE)
     @BatchFetch(BatchFetchType.IN)
     private FileErasure fileErasure;
 

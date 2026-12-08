@@ -19,6 +19,8 @@ import java.util.Objects;
                 query = "SELECT fe FROM FileErasure fe WHERE fe.id=:id"),
         @NamedQuery(name = "FileErasure.findByDataFileId",
                 query = "SELECT fe FROM FileErasure fe WHERE fe.dataFile.id=:dataFileId"),
+        @NamedQuery(name = "FileErasure.countByErasedById",
+                query = "SELECT COUNT(fe) FROM FileErasure fe WHERE fe.erasedBy.id=:userId"),
         @NamedQuery(name = "FileErasure.findByDatasetId",
                 query = "SELECT fe FROM FileErasure fe WHERE fe.dataFile.owner.id=:datasetId"),
         @NamedQuery(name = "FileErasure.findByDataverseId",
