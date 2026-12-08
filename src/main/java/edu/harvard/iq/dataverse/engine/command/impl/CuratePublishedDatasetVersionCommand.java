@@ -6,7 +6,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.export.ExportService;
 import io.gdcc.spi.export.ExportException;
 import edu.harvard.iq.dataverse.util.BundleUtil;
@@ -54,7 +54,7 @@ public class CuratePublishedDatasetVersionCommand extends AbstractDatasetCommand
     @Override
     public Dataset execute(CommandContext ctxt) throws CommandException {
         if (!ctxt.permissions().isSuperuserOn(getUser(), getDataset())) {
-            throw new IllegalCommandException("Only superusers or those with ActAsSuperuser permission on the dataset can curate published dataset versions", this);
+            throw new UserFacingIllegalCommandException("Only superusers or those with ActAsSuperuser permission on the dataset can curate published dataset versions", this);
         }
         Dataset savedDataset = null;
         // Merge the dataset into our JPA context
@@ -135,7 +135,7 @@ public class CuratePublishedDatasetVersionCommand extends AbstractDatasetCommand
          */
         if (pubFileCount != newFileCount) {
             logger.severe("Draft version of dataset: " + tempDataset.getId() + " has: " + newFileCount + " while last published version has " + pubFileCount);
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("datasetversion.update.failure"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("datasetversion.update.failure"), this);
         }
         Long thumbId = null;
         if(tempDataset.getThumbnailFile()!=null) {
@@ -154,7 +154,7 @@ public class CuratePublishedDatasetVersionCommand extends AbstractDatasetCommand
                 } else {
                     logger.severe("No filemetadata for file id: " + dataFile.getId() + " in draft version");
                 }
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("datasetversion.update.failure"), this);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("datasetversion.update.failure"), this);
             } else {
 
                 metadataUpdated = !DatasetVersionDifference.compareFileMetadatas(publishedFmd, draftFmd).isEmpty();

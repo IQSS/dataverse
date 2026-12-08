@@ -12,6 +12,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 
 import java.util.ArrayList;
@@ -65,7 +66,7 @@ public class UpdateDataverseCommand extends AbstractWriteDataverseCommand {
 
                 if (!result) {
                     String rejectionMessage = ctxt.systemConfig().getDataverseUpdateValidationFailureMsg();
-                    throw new IllegalCommandException(rejectionMessage, this);
+                    throw new UserFacingIllegalCommandException(rejectionMessage, this);
                 }
             }
         }
@@ -74,7 +75,7 @@ public class UpdateDataverseCommand extends AbstractWriteDataverseCommand {
             if (updatedDataverseDTO.getDatasetFileCountLimit() == null) {
                 updatedDataverseDTO.setDatasetFileCountLimit(dataverse.getDatasetFileCountLimit());
             } else if (updatedDataverseDTO.getDatasetFileCountLimit() != dataverse.getDatasetFileCountLimit()) {
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("file.dataset.error.set.file.count.limit"), this);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("file.dataset.error.set.file.count.limit"), this);
             }
         }
 
