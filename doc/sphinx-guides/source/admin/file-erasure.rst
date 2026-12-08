@@ -116,7 +116,7 @@ Request Body
 
 The request body is JSON with the following fields:
 
-- **reason** (required, string): A free-text explanation of why the file is being erased (for example, a GDPR request reference number).
+- **reason** (required, string): A free-text explanation of why the file is being erased (for example, a GDPR request reference number). The reason is public, so it must not contain personal data or other confidential information. The name of the user who performs the erasure is public as well.
 - **confirmationToken** (required on the second step, string): The token returned by the first step.
 - **manuallyErased** (optional, boolean): Set to ``true`` when confirming erasure of a file on a storage location Dataverse cannot write to directly.
 
