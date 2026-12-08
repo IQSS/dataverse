@@ -636,6 +636,17 @@ public abstract class StorageIO<T extends DvObject> {
         return true;
     }
 
+    /**
+     * Whether the main file is certainly gone from the store. Unlike a negative result of exists(), which some
+     * drivers also return if they cannot access the store, this is proof that the file does not exist.
+     *
+     * @throws IOException if it could not be determined, or the driver does not support this
+     */
+    public boolean isConfirmedAbsent() throws IOException {
+        throw new UnsupportedDataAccessOperationException(
+                this.getClass().getSimpleName() + ": confirming the absence of a file is not supported.");
+    }
+
     // Check that storageIdentifier is consistent with store's config
     // False will prevent direct uploads
     static boolean isValidIdentifier(String driverId, String storageId) {

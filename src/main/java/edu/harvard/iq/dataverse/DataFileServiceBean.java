@@ -5,6 +5,7 @@ import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
 import edu.harvard.iq.dataverse.dataaccess.DataAccess;
 import edu.harvard.iq.dataverse.dataaccess.ImageThumbConverter;
 import edu.harvard.iq.dataverse.dataaccess.StorageIO;
+import edu.harvard.iq.dataverse.dataaccess.SwiftAccessIO;
 import edu.harvard.iq.dataverse.harvest.client.HarvestingClient;
 import edu.harvard.iq.dataverse.ingest.IngestServiceBean;
 import edu.harvard.iq.dataverse.search.SolrSearchResult;
@@ -15,7 +16,9 @@ import edu.harvard.iq.dataverse.storageuse.UploadSessionQuotaLimit;
 import edu.harvard.iq.dataverse.util.FileSortFieldAndOrder;
 import edu.harvard.iq.dataverse.util.FileUtil;
 import edu.harvard.iq.dataverse.util.SystemConfig;
+import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.nio.file.NoSuchFileException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -1370,6 +1373,57 @@ public class DataFileServiceBean implements java.io.Serializable {
         });
     }
     
+    /**
+     * Deletes the content of a file for which an erasure has been recorded, and marks the erasure as completed.
+     * This can be repeated if it fails: the erasure remains pending until all content has been deleted.
+     * <p>
+     * It runs in a new transaction, so that it only finds an erasure that has been committed. The content is
+     * therefore never deleted without a record of the erasure.
+     *
+     * @param dataFileId database id of the DataFile
+     * @throws IOException if there is no committed erasure, or (part of) the content could not be deleted
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public void finalizeFileErasure(Long dataFileId) throws IOException {
+        FileErasure fileErasure = em.createNamedQuery("FileErasure.findByDataFileId", FileErasure.class)
+                .setParameter("dataFileId", dataFileId)
+                .getResultStream().findFirst().orElse(null);
+        if (fileErasure == null) {
+            throw new IOException("Attempted to erase the content of a DataFile without a recorded erasure (id: " + dataFileId + ")");
+        }
+        if (!fileErasure.isDeletionPending()) {
+            return;
+        }
+
+        DataFile dataFile = fileErasure.getDataFile();
+        if (!StringUtils.isEmpty(dataFile.getStorageIdentifier())) {
+            StorageIO<DataFile> storageIO = dataFile.getStorageIO();
+            // Opening fails if the main file is already gone, so only do it for the driver that requires it.
+            if (storageIO instanceof SwiftAccessIO) {
+                storageIO.open();
+            }
+            // The auxiliary files include the saved original of an ingested file, so a failure must not be ignored.
+            storageIO.deleteAllAuxObjects();
+
+            if (!fileErasure.isManuallyDeleted()) {
+                String storageLocation = storageIO.getStorageLocation();
+                if (storageLocation == null) {
+                    throw new IOException("Could not determine the storage location of DataFile " + dataFileId);
+                }
+                try {
+                    DataAccess.getDirectStorageIO(storageLocation).delete();
+                } catch (FileNotFoundException | NoSuchFileException ex) {
+                    // For example deleted by an earlier attempt that could not mark the erasure as completed.
+                    logger.log(Level.INFO, "The file was already deleted from storage for DataFile {0}", dataFileId);
+                }
+            }
+        }
+
+        fileErasure.setErasedOn(new Date());
+        fileErasure.setDeletionPending(false);
+        logger.log(Level.INFO, "File erasure completed for DataFile {0}", dataFileId);
+    }
+
     public Map<Long, String> getPhysicalFilesToDelete(DatasetVersion datasetVersion) {
         return getPhysicalFilesToDelete(datasetVersion, false);
     }
