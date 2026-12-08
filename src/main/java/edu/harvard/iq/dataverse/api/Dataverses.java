@@ -2843,7 +2843,7 @@ public class Dataverses extends AbstractApiBean {
     @Path("{identifier}/erasedFiles")
     @Produces({ MediaType.APPLICATION_JSON, "text/csv" })
     @Operation(summary = "List erased files in a dataverse (collection)",
-            description = "Returns all erased files belonging to datasets in a dataverse (collection) with their FileErasure details, optionally filtered by a date range. Superusers only. Returns CSV by default; use Accept: application/json for JSON.")
+            description = "Returns all erased files belonging to datasets in a dataverse (collection) and its subcollections, with their FileErasure details, optionally filtered by a date range. Superusers only. Returns JSON by default; use Accept: text/csv for CSV.")
     public Response listErasedFilesInDataverse(@Context ContainerRequestContext crc,
             @Parameter(description = "Dataverse alias, id, or persistent identifier.", required = true)
             @PathParam("identifier") String identifier,
@@ -2869,19 +2869,21 @@ public class Dataverses extends AbstractApiBean {
         if (startDate != null && !startDate.isEmpty()) {
             start = DateUtil.parseDate(startDate);
             if (start == null) {
-                return error(Response.Status.BAD_REQUEST, "Invalid startDate format. Use yyyy-MM-dd or yyyy-MM-dd'T'HH:mm:ss.");
+                return error(Response.Status.BAD_REQUEST, "Invalid startDate format. Use yyyy-MM-dd, yyyy-MM, or yyyy.");
             }
         }
         if (endDate != null && !endDate.isEmpty()) {
-            end = DateUtil.parseDate(endDate);
+            end = DateUtil.parseEndDate(endDate);
             if (end == null) {
-                return error(Response.Status.BAD_REQUEST, "Invalid endDate format. Use yyyy-MM-dd or yyyy-MM-dd'T'HH:mm:ss.");
+                return error(Response.Status.BAD_REQUEST, "Invalid endDate format. Use yyyy-MM-dd, yyyy-MM, or yyyy.");
             }
         }
 
-        String jpql = buildErasedFilesJpql("fe.dataFile.owner.owner.id = :dataverseId", start, end);
+        List<Long> dataverseIds = new ArrayList<>(dataverseService.findAllDataverseDataverseChildren(dataverse.getId()));
+        dataverseIds.add(dataverse.getId());
+        String jpql = buildErasedFilesJpql("fe.dataFile.owner.owner.id IN :dataverseIds", start, end);
         jakarta.persistence.Query query = em.createQuery(jpql);
-        query.setParameter("dataverseId", dataverse.getId());
+        query.setParameter("dataverseIds", dataverseIds);
         setErasedFilesQueryParams(query, start, end);
 
         List<FileErasure> erasedFiles = query.getResultList();

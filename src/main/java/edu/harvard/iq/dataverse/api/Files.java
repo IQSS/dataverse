@@ -533,7 +533,11 @@ public class Files extends AbstractApiBean {
             responseBuilder.add("message", "To complete the erasure, send another POST request with the confirmationToken included.");
         }
 
-        return ok(responseBuilder.build());
+        // Not 200, as nothing has been erased yet
+        return Response.accepted(JsonUtil.createObjectBuilder()
+                .add(ApiConstants.STATUS_FIELD, ApiConstants.STATUS_OK)
+                .add(ApiConstants.DATA_FIELD, responseBuilder)
+                .build()).type(MediaType.APPLICATION_JSON).build();
     }
 
     private static final ErasureConfirmationTokens erasureConfirmationTokens = new ErasureConfirmationTokens(Clock.systemUTC());
@@ -1481,7 +1485,7 @@ public class Files extends AbstractApiBean {
     @Path("/erasedFiles")
     @Produces({ MediaType.APPLICATION_JSON, "text/csv" })
     @Operation(summary = "List all erased files",
-            description = "Returns all erased files with their FileErasure details, optionally filtered by a date range. Superusers only. Returns CSV by default; use Accept: application/json for JSON.")
+            description = "Returns all erased files with their FileErasure details, optionally filtered by a date range. Superusers only. Returns JSON by default; use Accept: text/csv for CSV.")
     public Response listErasedFiles(@Context ContainerRequestContext crc,
                                     @Parameter(description = "Start date filter (inclusive). Format: yyyy-MM-dd, yyyy-MM, or yyyy.")
                                     @QueryParam("startDate") String startDate,
@@ -1502,13 +1506,13 @@ public class Files extends AbstractApiBean {
         if (startDate != null && !startDate.isEmpty()) {
             start = DateUtil.parseDate(startDate);
             if (start == null) {
-                return error(Response.Status.BAD_REQUEST, "Invalid startDate format. Use yyyy-MM-dd or yyyy-MM-dd'T'HH:mm:ss.");
+                return error(Response.Status.BAD_REQUEST, "Invalid startDate format. Use yyyy-MM-dd, yyyy-MM, or yyyy.");
             }
         }
         if (endDate != null && !endDate.isEmpty()) {
-            end = DateUtil.parseDate(endDate);
+            end = DateUtil.parseEndDate(endDate);
             if (end == null) {
-                return error(Response.Status.BAD_REQUEST, "Invalid endDate format. Use yyyy-MM-dd or yyyy-MM-dd'T'HH:mm:ss.");
+                return error(Response.Status.BAD_REQUEST, "Invalid endDate format. Use yyyy-MM-dd, yyyy-MM, or yyyy.");
             }
         }
 
@@ -1522,7 +1526,7 @@ public class Files extends AbstractApiBean {
         boolean wantJson = acceptedTypes.stream()
                 .anyMatch(mt -> mt.toString().equals(MediaType.APPLICATION_JSON) || mt.toString().equals("*/*"));
 
-        // Default to CSV when no specific type is requested or only CSV is requested
+        // Default to JSON when no specific type is requested
         if (wantJson && !acceptedTypes.stream().anyMatch(mt -> mt.toString().equals("text/csv"))) {
             return ok(toErasedFilesJsonArray(erasedFiles));
         }
