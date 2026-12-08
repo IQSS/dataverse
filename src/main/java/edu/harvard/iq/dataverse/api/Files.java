@@ -41,6 +41,7 @@ import edu.harvard.iq.dataverse.util.json.NullSafeJsonBuilder;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.StringReader;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
@@ -496,15 +497,21 @@ public class Files extends AbstractApiBean {
             return error(BAD_REQUEST, "A reason is required for erasure. Provide it in the JSON body as {\"reason\": \"...\"}");
         }
 
-        // (7) If token provided, perform the erasure
+        // (7) Check that the file can be erased, before a token is issued or used
+        if (!dataFile.isReleased()) {
+            return error(BAD_REQUEST, "Cannot erase file: the DataFile has not been published. Use delete for draft-only files.");
+        }
+        if (dataFile.isHarvested()) {
+            return error(BAD_REQUEST, "Cannot erase harvested files. Erasure is not supported on harvested datasets.");
+        }
+
+        // (8) If token provided, perform the erasure
         if (confirmationToken != null && !confirmationToken.isEmpty()) {
             return performFileErasure(dvRequest, dataFile, reason, confirmationToken, manuallyErased);
         }
 
-        // (8) No token - return 202 with confirmation token
-        String token = java.util.UUID.randomUUID().toString();
-        // Store token in a simple cache (5-minute TTL)
-        erasureTokenCache.put(token, System.currentTimeMillis() + 5 * 60 * 1000);
+        // (9) No token - return 202 with confirmation token
+        String token = erasureConfirmationTokens.issue(dataFile.getId(), ((AuthenticatedUser) authUser).getId());
 
         // Determine if manual deletion is required for this file
         boolean manualDeletionRequired = !StorageIO.isDataverseWritable(
@@ -513,7 +520,7 @@ public class Files extends AbstractApiBean {
         JsonObjectBuilder responseBuilder = JsonUtil.createObjectBuilder()
                 .add("status", "confirmation_required")
                 .add("confirmationToken", token)
-                .add("tokenExpiresInSeconds", 300)
+                .add("tokenExpiresInSeconds", ErasureConfirmationTokens.TIME_TO_LIVE.toSeconds())
                 .add("fileId", dataFile.getId());
         if (dataFile.getGlobalId() != null) {
             responseBuilder.add("persistentId", dataFile.getGlobalId().asString());
@@ -527,8 +534,7 @@ public class Files extends AbstractApiBean {
         return ok(responseBuilder.build());
     }
 
-    // Simple cache for erasure confirmation tokens (token -> expiry timestamp)
-    private static final java.util.Map<String, Long> erasureTokenCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final ErasureConfirmationTokens erasureConfirmationTokens = new ErasureConfirmationTokens(Clock.systemUTC());
 
     /**
      * Perform the actual file erasure after token confirmation.
@@ -539,26 +545,6 @@ public class Files extends AbstractApiBean {
      */
     private Response performFileErasure(DataverseRequest dvRequest, DataFile dataFile, String reason,
                                         String confirmationToken, boolean manuallyErased) {
-        // Validate token
-        Long expiry = erasureTokenCache.get(confirmationToken);
-        if (expiry == null) {
-            return error(BAD_REQUEST, "Invalid or expired confirmation token.");
-        }
-        if (System.currentTimeMillis() > expiry) {
-            erasureTokenCache.remove(confirmationToken);
-            return error(BAD_REQUEST, "Confirmation token has expired. Please request a new one.");
-        }
-
-        // Check if file is published using isReleased()
-        if (!dataFile.isReleased()) {
-            return error(BAD_REQUEST, "Cannot erase file: the DataFile has not been published. Use delete for draft-only files.");
-        }
-
-        // Check if harvested
-        if (dataFile.isHarvested()) {
-            return error(BAD_REQUEST, "Cannot erase harvested files. Erasure is not supported on harvested datasets.");
-        }
-
         // Check if manual deletion is required for this file
         boolean manualDeletionRequired = !StorageIO.isDataverseWritable(
                 DataAccess.getStorageDriverFromIdentifier(dataFile.getStorageIdentifier()));
@@ -568,13 +554,15 @@ public class Files extends AbstractApiBean {
             return error(BAD_REQUEST, "This file is stored on a location not directly accessible by Dataverse. Please delete the main file manually, then send another DELETE request with both the confirmationToken and manuallyErased=true.");
         }
 
+        // Use up the token, which must have been issued to this user for this file
+        if (!erasureConfirmationTokens.consume(confirmationToken, dataFile.getId(), dvRequest.getAuthenticatedUser().getId())) {
+            return error(BAD_REQUEST, "Invalid or expired confirmation token. Please request a new one.");
+        }
+
         // Execute the erasure command
         try {
             EraseDataFileCommand cmd = new EraseDataFileCommand(dataFile, dvRequest, reason, manualDeletionRequired);
             commandEngine.submit(cmd);
-
-            // Clear the token
-            erasureTokenCache.remove(confirmationToken);
 
             // Build response
             JsonObjectBuilder responseBuilder = JsonUtil.createObjectBuilder()
@@ -590,14 +578,10 @@ public class Files extends AbstractApiBean {
             return ok(responseBuilder.build());
 
         } catch (CommandException ex) {
-            // Clear the token on failure
-            erasureTokenCache.remove(confirmationToken);
             logger.log(Level.SEVERE, "Erasure command failed for file " + dataFile.getId(), ex);
             // Messages are explicitly meant for the end user
             return error(BAD_REQUEST, "Erasure failed: " + ex.getMessage());
         } catch (Exception ex) {
-            // Clear the token on failure
-            erasureTokenCache.remove(confirmationToken);
             logger.log(Level.SEVERE, "Erasure failed for file " + dataFile.getId(), ex);
             return error(Status.INTERNAL_SERVER_ERROR, "Erasure failed.");
         }

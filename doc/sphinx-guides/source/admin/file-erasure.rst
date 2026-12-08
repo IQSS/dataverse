@@ -134,7 +134,7 @@ To prevent accidental erasure, the API requires two requests:
      -d '{"reason": "GDPR request #12345"}' \
      "$SERVER_URL/api/files/$FILE_ID/erase"
 
-The server validates that the file is published and not harvested, then returns a ``202 Accepted`` response with a confirmation token valid for 5 minutes:
+The server validates that the file is published and not harvested, then returns a ``202 Accepted`` response with a confirmation token. The token is valid for 5 minutes, only for this file and for the user who requested it, and can be used once. An attempt to use it for another file or by another user also uses it up. In an installation with multiple Dataverse servers, both requests must be handled by the same server.
 
 .. code-block:: json
 
