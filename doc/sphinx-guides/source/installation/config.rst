@@ -5824,7 +5824,7 @@ That repository also includes scripts that implement the lookup for specific ser
 
 The commands below should give you an idea of how to load the configuration, but you'll want to study the examples and make decisions about which configuration to use:
 
-``wget https://gdcc.github.io/dataverse-external-vocab-support/examples/config/cvoc-conf.json``
+``wget https://gdcc.github.io/dataverse-external-vocab-support/services/skosmos/examples/cvoc-conf.json``
 
 ``curl -X PUT --upload-file cvoc-conf.json http://localhost:8080/api/admin/settings/:CVocConf``
 
