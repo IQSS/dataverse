@@ -1291,6 +1291,7 @@ public abstract class AbstractApiBean {
         csv.append(escapeCsvCell(BundleUtil.getStringFromBundle("file.erased.csv.header.erasedOn"))).append(',');
         csv.append(escapeCsvCell(BundleUtil.getStringFromBundle("file.erased.csv.header.reason"))).append(',');
         csv.append(escapeCsvCell(BundleUtil.getStringFromBundle("file.erased.csv.header.manuallyDeleted"))).append(',');
+        csv.append(escapeCsvCell(BundleUtil.getStringFromBundle("file.erased.csv.header.deletionPending"))).append(',');
         csv.append(escapeCsvCell(BundleUtil.getStringFromBundle("file.erased.csv.header.eraserIdentifier"))).append(',');
         csv.append(escapeCsvCell(BundleUtil.getStringFromBundle("file.erased.csv.header.eraserName")));
         csv.append('\n');
@@ -1310,6 +1311,7 @@ public abstract class AbstractApiBean {
             csv.append(escapeCsvCell(fe.getErasedOn() != null ? fe.getErasedOn().toString() : "")).append(',');
             csv.append(escapeCsvCell(fe.getReason() != null ? fe.getReason() : "")).append(',');
             csv.append(fe.isManuallyDeleted()).append(',');
+            csv.append(fe.isDeletionPending()).append(',');
             csv.append(escapeCsvCell(fe.getErasedBy() != null ? fe.getErasedBy().getIdentifier() : "")).append(',');
             csv.append(escapeCsvCell(fe.getErasedBy() != null ? fe.getErasedBy().getName() : ""));
             csv.append('\n');

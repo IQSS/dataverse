@@ -191,6 +191,8 @@ A successful erasure returns a ``200 OK`` response:
 
 If the file is already erased, the endpoint returns ``410 Gone``.
 
+The erasure is first recorded in the database, which blocks access to the file. The content is deleted from storage after that. If the deletion fails, the endpoint returns ``500 Internal Server Error`` and the erasure remains pending. Repeat both steps to try again. Pending erasures have ``deletionPending`` set to ``true`` in the JSON and CSV reports of erased files.
+
 Storage Read and Write Capability Checks
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -198,7 +200,7 @@ Dataverse determines whether it can erase a file directly by checking the storag
 
 For stores Dataverse cannot write to (such as Globus endpoints or remote overlay stores), Dataverse deletes only cached auxiliary files. The main data file must be deleted manually by the administrator. The API response in Step 1 indicates when manual deletion is required.
 
-When the administrator confirms with ``manuallyErased: true``, Dataverse performs a verification step if the store is readable: it checks whether the main file still exists in storage. If the file is still present, the erasure fails with an error. If the store is not readable by Dataverse either, the confirmation proceeds based on the administrator's assertion alone.
+When the administrator confirms with ``manuallyErased: true``, Dataverse performs a verification step if the store is readable: it checks whether the main file still exists in storage. If the file is still present, the erasure fails with an error. It also fails if the absence of the file cannot be confirmed: a remote overlay store must answer a ``HEAD`` request for the file with ``404`` or ``410``. If the store is not readable by Dataverse either, the confirmation proceeds based on the administrator's assertion alone.
 
 Audit Record
 ~~~~~~~~~~~~
@@ -206,7 +208,8 @@ Audit Record
 Each erasure creates a ``FileErasure`` database record linked to the erased ``DataFile``. The record retains:
 
 - **erasedBy**: The superuser who performed the erasure.
-- **erasedOn**: The timestamp of the erasure.
+- **erasedOn**: The timestamp of the erasure. While the deletion is pending, this is when the erasure was recorded.
+- **deletionPending**: A boolean flag indicating whether the content still has to be deleted from storage.
 - **reason**: The free-text reason provided in the API request.
 - **manuallyDeleted**: A boolean flag indicating whether the main file was deleted manually by the administrator (``true``) or directly by Dataverse (``false``). This flag provides a permanent audit trail distinguishing erasures that involved manual intervention from those handled entirely by Dataverse.
 
@@ -229,6 +232,7 @@ If a draft (working copy) version exists when a file is erased, the file's metad
 Error Responses
 ~~~~~~~~~~~~~~~
 
-| **400 Bad Request**: Missing or invalid ``reason``; expired or invalid confirmation token; attempt to erase a draft-only file; attempt to erase a harvested file; or attempt to confirm erasure of a file on an inaccessible store without ``manuallyErased: true``.
+| **400 Bad Request**: Missing or invalid ``reason``; expired or invalid confirmation token; attempt to erase a draft-only file; attempt to erase a harvested file; attempt to erase a package file; or attempt to confirm erasure of a file on an inaccessible store without ``manuallyErased: true``.
 | **403 Forbidden**: The requesting user is not a superuser.
 | **410 Gone**: The file has already been erased.
+| **500 Internal Server Error**: The erasure was recorded, but the content could not be deleted from storage. The request can be repeated.
