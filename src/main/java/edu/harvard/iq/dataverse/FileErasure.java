@@ -35,7 +35,7 @@ public class FileErasure {
     private Long id;
 
     @OneToOne
-    @JoinColumn(name = "datafile_id", unique = true)
+    @JoinColumn(name = "datafile_id", unique = true, nullable = false)
     private DataFile dataFile;
 
     @ManyToOne
