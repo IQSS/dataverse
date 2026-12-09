@@ -801,7 +801,7 @@ public class DatasetVersion implements Serializable {
     /**
      * @return A string with the description of the dataset as-is from the
      * database (if available, or empty string) without passing it through
-     * methods such as stripAllTags, sanitizeBasicHTML or similar.
+     * methods such as plainTextWithAllTagsStripped, sanitizeBasicHTML or similar.
      */
     public String getDescription() {
         for (DatasetField dsf : this.getDatasetFields()) {
@@ -845,10 +845,10 @@ public class DatasetVersion implements Serializable {
 
     /**
      * @return Strip out all A string with the description of the dataset that
-     * has been passed through the stripAllTags method to remove all HTML tags.
+     * has been passed through the plainTextWithAllTagsStripped method to remove all HTML tags.
      */
     public String getDescriptionPlainText() {
-        return MarkupChecker.stripAllTags(getDescription());
+        return MarkupChecker.plainTextWithAllTagsStripped(getDescription());
     }
 
     /* This method is (only) used in creating schema.org json-jd where Google requires a text description <5000 chars.
@@ -859,7 +859,7 @@ public class DatasetVersion implements Serializable {
         List<String> plainTextDescriptions = new ArrayList<String>();
         
         for (String htmlDescription : getDescriptions()) {
-            plainTextDescriptions.add(MarkupChecker.stripAllTags(htmlDescription));
+            plainTextDescriptions.add(MarkupChecker.plainTextWithAllTagsStripped(htmlDescription));
         }
         String description = String.join("\n", plainTextDescriptions);
         if (description.length() >= 5000) {
@@ -2105,7 +2105,7 @@ public class DatasetVersion implements Serializable {
                 fileObject.add("name", fileMetadata.getLabel());
                 fileObject.add("encodingFormat", fileMetadata.getDataFile().getContentType());
                 fileObject.add("contentSize", fileMetadata.getDataFile().getFilesize());
-                fileObject.add("description", MarkupChecker.stripAllTags(fileMetadata.getDescription()));
+                fileObject.add("description", MarkupChecker.plainTextWithAllTagsStripped(fileMetadata.getDescription()));
                 fileObject.add("@id", filePidUrlAsString);
                 fileObject.add("identifier", filePidUrlAsString);
                 boolean hideFilesBoolean = JvmSettings.HIDE_SCHEMA_DOT_ORG_DOWNLOAD_URLS.lookupOptional(Boolean.class).orElse(false);
@@ -2120,7 +2120,7 @@ public class DatasetVersion implements Serializable {
         jsonLd = job.build().toString();
 
         //Most fields above should be stripped/sanitized but, since this is output in the dataset page as header metadata, do a final sanitize step to make sure
-        jsonLd = MarkupChecker.stripAllTags(jsonLd);
+        jsonLd = MarkupChecker.plainTextWithAllTagsStripped(jsonLd);
 
         return jsonLd;
     }

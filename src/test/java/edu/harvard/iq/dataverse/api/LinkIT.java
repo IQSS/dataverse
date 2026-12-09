@@ -148,7 +148,7 @@ public class LinkIT {
         tryLinkingAgain.prettyPrint();
         tryLinkingAgain.then().assertThat()
                 .statusCode(FORBIDDEN.getStatusCode())
-                .body("message", equalTo(dataverseAlias + " has already been linked to " + dataverseAlias2 + "."));
+                .body("message", equalTo("The collections have already been linked"));
 
         Response getLinksResponse = UtilIT.getDataverseLinks(dataverseAlias, apiToken);
         getLinksResponse.prettyPrint();

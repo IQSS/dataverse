@@ -1584,7 +1584,7 @@ public class DataversesIT {
         testInputLevelNames = new String[]{};
         updateDataverseInputLevelsResponse = UtilIT.updateDataverseInputLevels(dataverseAlias, testInputLevelNames, testRequiredInputLevels, testIncludedInputLevels, apiToken);
         updateDataverseInputLevelsResponse.then().assertThat()
-                .body("message", equalTo("Error while updating dataverse input levels: Input level list cannot be null or empty"))
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.internalServerError")))
                 .statusCode(INTERNAL_SERVER_ERROR.getStatusCode());
         
         //Add new types and see that previously changed ones remain as before... #11387
@@ -2857,6 +2857,14 @@ public class DataversesIT {
                 .body("data.dataverseAlias", equalTo(dataverseAlias));
 
         Long templateId = createTemplateResponse.body().jsonPath().getLong("data.id");
+
+        Response deniedTemplateUpdate = UtilIT.updateTemplateMetadata(templateId.toString(),
+                "{\"name\":\"Unauthorized template name\"}", secondApiToken, false);
+        deniedTemplateUpdate.then().assertThat().statusCode(UNAUTHORIZED.getStatusCode());
+
+        UtilIT.getTemplate(templateId.toString(), apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode())
+                .body("data.name", equalTo("Dataverse template"));
 
         // Create a separate template on "root"
         createTemplateResponse = UtilIT.createTemplate("root", jsonString, superuserApiToken);

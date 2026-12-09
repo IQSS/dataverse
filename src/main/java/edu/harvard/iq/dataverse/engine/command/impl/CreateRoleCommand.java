@@ -10,7 +10,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import jakarta.persistence.NoResultException;
 
@@ -36,7 +36,7 @@ public class CreateRoleCommand extends AbstractCommand<DataverseRole> {
         User user = getUser();
         //todo: temporary for 4.0 - only superusers can create and edit roles
         if (!ctxt.permissions().isSuperuserOn(user, dv)) {
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("permission.role.must.be.created.by.scopedSuperuser"),this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("permission.role.must.be.created.by.scopedSuperuser"),this);
         }
         //Test to see if the role already exists in DB
         try {
@@ -44,7 +44,7 @@ public class CreateRoleCommand extends AbstractCommand<DataverseRole> {
                     .setParameter("alias", role.getAlias())
                     .getSingleResult();
             if (testRole != null && !testRole.getId().equals(role.getId())) {
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("permission.role.not.created.alias.already.exists"), this);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("permission.role.not.created.alias.already.exists"), this);
             }
         } catch (NoResultException nre) {
             //  we want no results because that meant we can create a role

@@ -12,6 +12,7 @@ import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 
 import java.sql.Timestamp;
 import java.util.Date;
@@ -52,7 +53,7 @@ public class PublishDataverseCommand extends AbstractCommand<Dataverse> {
             
                 if (!result) {
                     String rejectionMessage = ctxt.systemConfig().getDataverseValidationFailureMsg();
-                    throw new IllegalCommandException(rejectionMessage, this);
+                    throw new UserFacingIllegalCommandException(rejectionMessage, this);
                 }
             }
         }

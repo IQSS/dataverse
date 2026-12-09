@@ -2604,7 +2604,8 @@ public class Datasets extends AbstractApiBean {
         try {
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
             Dataset dataset = findDatasetUserCanSeeOrDie(idSupplied, req);
-            InputStream is = DatasetUtil.getLogoAsInputStream(dataset);
+            boolean canViewUnpublished = permissionSvc.requestOn(req, dataset).has(Permission.ViewUnpublishedDataset);
+            InputStream is = DatasetUtil.getLogoAsInputStream(dataset, canViewUnpublished);
             if (is == null) {
                 return notFound("Logo not available");
             }
@@ -2711,6 +2712,7 @@ public class Datasets extends AbstractApiBean {
      * The s3 code was written later and is set to only support import as packages. It takes a lot from FileRecordWriter.
      * -MAD 4.9.1
      */
+    @Deprecated(forRemoval = true)
     @POST
     @AuthRequired
     @Path("{identifier}/dataCaptureModule/checksumValidation")
@@ -5442,7 +5444,7 @@ public class Datasets extends AbstractApiBean {
             }
 
             //Verify we have valid json after removing any HTML tags (the status gets displayed in the UI, so we want plain text).
-            JsonObject update= JsonUtil.getJsonObject(MarkupChecker.stripAllTags(newStatus));
+            JsonObject update= JsonUtil.getJsonObject(MarkupChecker.plainTextWithAllTagsStripped(newStatus));
 
             if (update.containsKey(DatasetVersion.ARCHIVAL_STATUS) && update.containsKey(DatasetVersion.ARCHIVAL_STATUS_MESSAGE)) {
                 String status = update.getString(DatasetVersion.ARCHIVAL_STATUS);

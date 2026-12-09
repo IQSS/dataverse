@@ -7,6 +7,7 @@ import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandExecutionException;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.PermissionException;
 import edu.harvard.iq.dataverse.pidproviders.PidProvider;
 import edu.harvard.iq.dataverse.pidproviders.PidUtil;
@@ -61,7 +62,7 @@ public class ImportDatasetCommand extends AbstractCreateDatasetCommand {
         Dataset ds = getDataset();
         
         if ( isEmpty(ds.getIdentifier()) ) {
-            throw new IllegalCommandException("Imported datasets must have a persistent global identifier.", this);
+            throw new UserFacingIllegalCommandException("Imported datasets must have a persistent global identifier.", this);
         }
         
         if ( ! ctxt.dvObjects().isGlobalIdLocallyUnique(ds.getGlobalId()) ) {

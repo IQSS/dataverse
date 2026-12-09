@@ -17,7 +17,7 @@
             <ui:param name="pageTitle" value="#{empty dataverse.name ? bundle.new : dataverse.name}"/>
             <ui:param name="editModeDataverse" value="#{DataversePage.editMode}"/>
             <ui:define name="meta_header">
-            <meta name="description" content="#{MarkupChecker:stripAllTags(dataverse.description)}"/>
+            <meta name="description" content="#{MarkupChecker:plainTextWithAllTagsStripped(dataverse.description)}"/>
             </ui:define>
             <ui:define name="metadata">
                 <f:metadata>

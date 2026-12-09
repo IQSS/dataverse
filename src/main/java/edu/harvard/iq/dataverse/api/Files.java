@@ -190,7 +190,8 @@ public class Files extends AbstractApiBean {
         try {
             engineSvc.submit(new RestrictFileCommand(dataFile, dataverseRequest, restrict, enableAccessRequest, termsOfAccess));
         } catch (CommandException ex) {
-            return error(BAD_REQUEST, "Problem trying to update restriction status on " + dataFile.getDisplayName() + ": " + ex.getLocalizedMessage());
+            return commandExceptionResponse(ex, BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("files.api.restrict.failure.commandError"));
         }
 
         // update the dataset
@@ -201,9 +202,11 @@ public class Files extends AbstractApiBean {
             if (!TermsOfUseAndAccessValidator.isTOUAValid(dataFile.getOwner().getLatestVersion().getTermsOfUseAndAccess(), null)) {
                 return conflict(BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
             }
-            return error(BAD_REQUEST, "Problem saving datafile " + dataFile.getDisplayName() + ": " + ex.getLocalizedMessage());
+            return commandExceptionResponse(ex, BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("files.api.update.failure.commandError"));
         } catch (CommandException ex) {
-            return error(BAD_REQUEST, "Problem saving datafile " + dataFile.getDisplayName() + ": " + ex.getLocalizedMessage());
+            return commandExceptionResponse(ex, BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("files.api.update.failure.commandError"));
         }
 
         return ok("File " + dataFile.getDisplayName() + returnMessage);
@@ -404,9 +407,10 @@ public class Files extends AbstractApiBean {
             try {
                 commandEngine.submit(update_cmd);
             } catch (CommandException ex) {
-                return error(BAD_REQUEST, "Delete failed for file ID " + fileIdOrPersistentId + " (CommandException): " + ex.getMessage());
+                return commandExceptionResponse(ex, BAD_REQUEST,
+                        BundleUtil.getStringFromBundle("files.api.delete.failure.commandError"));
             } catch (EJBException ex) {
-                return error(BAD_REQUEST, "Delete failed for file ID " + fileIdOrPersistentId + "(EJBException): " + ex.getMessage());
+                return error(BAD_REQUEST, BundleUtil.getStringFromBundle("files.api.delete.failure.commandError"));
             }
     
             if (deletePhysicalFile) {
