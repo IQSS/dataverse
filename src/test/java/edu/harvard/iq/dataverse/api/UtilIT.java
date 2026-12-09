@@ -2755,6 +2755,19 @@ public class UtilIT {
                 .get("/api/admin/index");
     }
 
+    /** The Solr field definitions that update-fields.sh puts in schema.xml. */
+    static Response getSolrSchemaFields() {
+        return given()
+                .get("/api/admin/index/solr/schema");
+    }
+
+    /** As above, but with includeUnusedParents=true also lists compound fields such as author. */
+    static Response getSolrSchemaFields(boolean includeUnusedParents) {
+        return given()
+                .queryParam("includeUnusedParents", includeUnusedParents)
+                .get("/api/admin/index/solr/schema");
+    }
+
     static Response enableSetting(SettingsServiceBean.Key settingKey) {
         Response response = given().body("true").when().put("/api/admin/settings/" + settingKey);
         return response;

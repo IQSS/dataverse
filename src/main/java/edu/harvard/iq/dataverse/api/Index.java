@@ -511,6 +511,11 @@ public class Index extends AbstractApiBean {
     /**
      * We use the output of this method to generate our Solr schema.xml
      *
+     * Compound fields (e.g. author) are left out: only their child fields
+     * (e.g. authorName) receive values when a dataset is indexed. See
+     * {@link DatasetFieldType#isIndexedInSolr()}. Pass includeUnusedParents=true
+     * to list them too (the old behavior), e.g. to see every field name in use.
+     *
      * @todo Someday we do want to have this return a Response rather than a
      * String per https://github.com/IQSS/dataverse/issues/298 but not yet while
      * we are trying to ship Dataverse 4.0.
@@ -519,11 +524,17 @@ public class Index extends AbstractApiBean {
     @Path("solr/schema")
     @Operation(summary = "Returns the Solr schema",
             description = "Generates the Solr schema definition from configured dataset field types.")
-    public String getSolrSchema() {
+    public String getSolrSchema(
+            @Parameter(description = "Also list compound (parent) fields such as author, which get no "
+                    + "values in Solr and are left out by default. The output is then not suitable for schema.xml.")
+            @QueryParam("includeUnusedParents") boolean includeUnusedParents) {
 
         StringBuilder sb = new StringBuilder();
         Map<Long, JsonObject> cvocTermUriMap = datasetFieldSvc.getCVocConf(true);
         for (DatasetFieldType datasetFieldType : datasetFieldService.findAllOrderedByName()) {
+            if (!includeUnusedParents && !datasetFieldType.isIndexedInSolr()) {
+                continue;
+            }
             //ToDo - getSolrField() creates/returns a new object - just get it once and re-use
             String nameSearchable = datasetFieldType.getSolrField().getNameSearchable();
             SolrField.SolrType solrType = datasetFieldType.getSolrField().getSolrType();
@@ -575,6 +586,9 @@ public class Index extends AbstractApiBean {
         sb.append("---\n");
         //ToDo - this is the same for loop as above - could combine into one by using a second string buffer and appending the latter one after the loop. 
         for (DatasetFieldType datasetField : datasetFieldService.findAllOrderedByName()) {
+            if (!includeUnusedParents && !datasetField.isIndexedInSolr()) {
+                continue;
+            }
             String nameSearchable = datasetField.getSolrField().getNameSearchable();
             String nameFacetable = datasetField.getSolrField().getNameFacetable();
 
