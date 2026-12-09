@@ -6,9 +6,12 @@ import edu.harvard.iq.dataverse.pidproviders.doi.AbstractDOIProvider;
 import edu.harvard.iq.dataverse.settings.JvmSettings;
 import edu.harvard.iq.dataverse.util.testing.JvmSetting;
 import edu.harvard.iq.dataverse.util.testing.LocalJvmSettings;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonString;
 import org.junit.jupiter.api.Test;
 import java.time.Duration;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -36,6 +39,21 @@ public class DatasetsTest {
     @JvmSetting(key = JvmSettings.CLEAN_STORAGE_MIN_AGE_DAYS, value = "30")
     public void testCleanStorageMinimumAgeSetting() {
         assertEquals(Duration.ofDays(30), Datasets.getCleanStorageMinimumAge());
+    }
+
+    @Test
+    public void testCleanStorageResultIsJson() {
+        JsonObject result = Datasets.cleanStorageResult(Set.of("b", "a"), List.of("d", "c"), true).build();
+        assertTrue(result.getBoolean("dryRun"));
+        assertEquals(List.of("a", "b"), result.getJsonArray("found").getValuesAs(JsonString::getString));
+        assertEquals(List.of("c", "d"), result.getJsonArray("deleted").getValuesAs(JsonString::getString));
+    }
+
+    @Test
+    public void testCleanStorageResultWithNothingDeleted() {
+        JsonObject result = Datasets.cleanStorageResult(Set.of("a"), List.of(), false).build();
+        assertFalse(result.getBoolean("dryRun"));
+        assertTrue(result.getJsonArray("deleted").isEmpty());
     }
 
     /**

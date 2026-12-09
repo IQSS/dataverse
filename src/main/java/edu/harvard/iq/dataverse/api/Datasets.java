@@ -3456,7 +3456,7 @@ public class Datasets extends AbstractApiBean {
             return error(Response.Status.INTERNAL_SERVER_ERROR, "IOException! Serious Error! See administrator!");
         }
 
-        return ok("Found: " + datasetFilenames.stream().collect(Collectors.joining(", ")) + "\n" + "Deleted: " + deleted.stream().collect(Collectors.joining(", ")));
+        return ok(cleanStorageResult(datasetFilenames, deleted, doDryRun));
 
     }
 
@@ -3513,6 +3513,14 @@ public class Datasets extends AbstractApiBean {
 
     static Duration getCleanStorageMinimumAge() {
         return Duration.ofDays(JvmSettings.CLEAN_STORAGE_MIN_AGE_DAYS.lookup(Integer.class));
+    }
+
+    /** In a dry run, "deleted" lists what would have been deleted. Both lists are sorted. */
+    static JsonObjectBuilder cleanStorageResult(Collection<String> found, Collection<String> deleted, boolean dryRun) {
+        return JsonUtil.createObjectBuilder()
+                .add("dryRun", dryRun)
+                .add("found", JsonUtil.createArrayBuilder(found.stream().sorted().toList()))
+                .add("deleted", JsonUtil.createArrayBuilder(deleted.stream().sorted().toList()));
     }
 
     private static Set<String> getDatasetFilenames(Dataset dataset) {

@@ -3507,6 +3507,20 @@ The fully expanded example above (without environment variables) looks like this
 
   curl -H "X-Dataverse-key: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" -X PUT "https://demo.dataverse.org/api/datasets/:persistentId/cleanStorage?persistentId=doi:10.5072/FK2/J8SJZB&dryrun=true"
 
+The response lists the storage names of the dataset's files in ``found`` and the storage objects that were removed in
+``deleted``. When ``dryRun`` is ``true``, ``deleted`` lists the objects that would have been removed. Both lists are sorted.
+
+.. code-block:: json
+
+  {
+    "status": "OK",
+    "data": {
+      "dryRun": true,
+      "found": ["18b39722140-50eb7d3c5ece"],
+      "deleted": ["18b39722140-a2bb7e1f0b33"]
+    }
+  }
+
 Adding Files To a Dataset via Other Tools
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

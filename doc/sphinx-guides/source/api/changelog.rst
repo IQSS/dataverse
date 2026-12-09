@@ -10,7 +10,7 @@ This API changelog is experimental and we would love feedback on its usefulness.
 v6.13
 -----
 
-- The :ref:`cleanup-storage-api` endpoint, ``/api/datasets/{id}/cleanStorage``, now requires ``PUT`` instead of ``GET``. Its ``dryrun`` parameter now defaults to ``true``, so pass ``dryrun=false`` to actually delete files.
+- The :ref:`cleanup-storage-api` endpoint, ``/api/datasets/{id}/cleanStorage``, now requires ``PUT`` instead of ``GET``. Its ``dryrun`` parameter now defaults to ``true``, so pass ``dryrun=false`` to actually delete files. The response is now a JSON object with ``dryRun``, ``found`` and ``deleted`` fields in ``data`` instead of a ``Found: ...`` / ``Deleted: ...`` message.
 
 - The introduction of the new ActAsSuperuser permission, and the change to allow endpoints that were previously restricted to superuser only to also allow users who have the ActAsSuperuser permission on the relevant collection, dataset, or data file, results in changes to error codes and messages on the affected endpoints.
 
