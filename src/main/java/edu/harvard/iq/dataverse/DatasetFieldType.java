@@ -463,6 +463,18 @@ public class DatasetFieldType implements Serializable, Comparable<DatasetFieldTy
     public boolean isCompound() {
          return !this.childDatasetFieldTypes.isEmpty();       
     }
+
+    /**
+     * Whether this field gets a field of its own in the Solr schema. A
+     * compound field (e.g. author) never holds a value itself: when a dataset
+     * is indexed, only its child fields (e.g. authorName) are sent to Solr.
+     * So compound fields are left out of the generated schema, and must not
+     * be asked for in Solr queries (highlighting fails on a field the schema
+     * doesn't define).
+     */
+    public boolean isIndexedInSolr() {
+        return !isCompound();
+    }
     
     public boolean isChild() {
         return this.parentDatasetFieldType != null;        

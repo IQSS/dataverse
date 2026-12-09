@@ -263,6 +263,11 @@ public class SolrSearchServiceBean implements SearchService {
             solrFieldsToHightlightOnMap.put(SearchFields.FILE_TAG_SEARCHABLE, "File Tag");
 
             for (DatasetFieldType datasetFieldType : datasetFields) {
+                if (!datasetFieldType.isIndexedInSolr()) {
+                    // Not in the schema, and the unified highlighter
+                    // rejects the whole query over an undefined field.
+                    continue;
+                }
                 String solrField = datasetFieldType.getSolrField().getNameSearchable();
                 String displayName = datasetFieldType.getDisplayName();
                 solrFieldsToHightlightOnMap.put(solrField, displayName);
