@@ -655,7 +655,6 @@ public class XmlMetadataTemplate {
         String dateOfProduction = null;
         String dateOfDeposit = null;
         Date releaseDate = null;
-        String publicationDate = null;
         boolean isAnUpdate=false;
         List<DatasetFieldCompoundValue> datesOfCollection = new ArrayList<DatasetFieldCompoundValue>();
         List<DatasetFieldCompoundValue> timePeriods = new ArrayList<DatasetFieldCompoundValue>();
@@ -668,7 +667,6 @@ public class XmlMetadataTemplate {
                 DatasetVersion dv = fmd.getDatasetVersion();
                 if (dv.isReleased()) {
                     initialVersion = dv;
-                    publicationDate = Util.getDateFormat().format(dv.getReleaseTime());
                     break;
                 }
             }
@@ -688,7 +686,6 @@ public class XmlMetadataTemplate {
                 isAnUpdate = true;
             }
             releaseDate = dv.getReleaseTime();            
-            publicationDate = d.getPublicationDateFormattedYYYYMMDD();
             for (DatasetField dsf : dv.getDatasetFields()) {
                 switch (dsf.getDatasetFieldType().getName()) {
                 case DatasetFieldConstant.distributionDate:
@@ -736,12 +733,8 @@ public class XmlMetadataTemplate {
             XmlWriterUtil.writeFullElementWithAttributes(xmlw, "date", attributes, dateOfDeposit);
         }
 
-        if (publicationDate != null) {
-            datesWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "dates", datesWritten);
-            //12360 remove Available as the dateType
-            //attributes.put("dateType", "Available");
-            XmlWriterUtil.writeFullElement(xmlw, "date",  publicationDate);
-        }
+        // Per #12360 we no longer write the publication date with dateType "Available".
+        // Note that DataCite requires a dateType on every date (see #12987).
         if (isAnUpdate) {
             String date = Util.getDateFormat().format(releaseDate);
             datesWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "dates", datesWritten);

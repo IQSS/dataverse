@@ -5181,8 +5181,9 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
                 .statusCode(OK.getStatusCode())
                 .body("resource.dates.date[0].@dateType", CoreMatchers.equalTo("Submitted"))
                 .body("resource.dates.date[0]", CoreMatchers.equalTo("1999-12-31"))
-//                .body("resource.dates.date[1].@dateType", CoreMatchers.equalTo("Available")) Removed per 12360
-                .body("resource.dates.date[1]", CoreMatchers.equalTo(today))
+                // Per #12360 the publication date is no longer included (dateType "Available"). Per #12987
+                // it must not be included without a dateType either (DataCite rejects that).
+                .body("resource.dates.date.size()", CoreMatchers.equalTo(1))
                 .body("resource.version", equalTo("1.0"));
 
         Response exportNativeJson = UtilIT.exportDataset(datasetPid, "dataverse_json");
