@@ -766,7 +766,9 @@ Once a dataset with embargoed files has been published, no further action is nee
 
 As the primary use case of embargoes is to make the existence of data known now, with a promise (to a journal, project team, etc.) that the data itself will become available at a given future date, users cannot change an embargo once a dataset version is published. Dataverse instance administrators do have the ability to correct mistakes and make changes if/when circumstances warrant.
 
-.. note:: Embargoes are not enabled by default. If you do not see the "Embargo" option described below, ask the administrators of your Dataverse installation. They can enable embargoes, and set the maximum embargo length, with the :ref:`:MaxEmbargoDurationInMonths` setting.
+.. note:: Embargoes are not enabled by default. If you do not see the "Embargo" option in the "Edit Files" menu described below, embargoes are probably not enabled in your Dataverse installation. Contact the support team of your Dataverse installation if you need them.
+
+.. note:: For sysadmins: embargoes are enabled, and their maximum length is set, with the :ref:`:MaxEmbargoDurationInMonths` setting. For example, ``24`` allows embargoes of up to two years and ``-1`` allows embargoes of any length. To require a reason for each embargo, see :ref:`dataverse.feature.require-embargo-reason`.
 
 How to Set an Embargo
 ---------------------
@@ -776,13 +778,13 @@ Embargoes are set on files that have not been published yet, that is, files in a
 #. Go to your draft dataset and, in the Files tab, select the files you want to embargo. To embargo all files, use the Select All checkbox.
 #. Click the "Edit Files" button above the file table and choose "Embargo" from the dropdown menu.
 #. In the "Edit Embargo" popup, under "Add or Change", choose the embargo end date. The latest date you can choose depends on the maximum embargo length allowed by your Dataverse installation.
-#. Enter a short reason for the embargo. Some installations require a reason (see :ref:`dataverse.feature.require-embargo-reason`).
+#. Enter a short reason for the embargo. Some installations require a reason.
 #. Click "Save Changes". Until the dataset is published, the file listing shows "Draft: will be embargoed until" and the end date.
 #. Publish the dataset. The embargoed files then show "Embargoed until" and the end date, and they become accessible automatically on that date.
 
 To remove an embargo before publishing, select the files, choose "Embargo" from the "Edit Files" menu again, check "Remove existing embargo(es) on selected files" and click "Save Changes".
 
-Once the dataset version is published, you can no longer change or remove the embargo yourself. Contact the administrators of your Dataverse installation if an embargo needs to be corrected.
+Once the dataset version is published, you can no longer change or remove the embargo yourself. Contact the support team of your Dataverse installation if an embargo needs to be corrected.
 
 Embargoes can also be set and removed through the API. See :ref:`set-embargo-api` and :ref:`unset-embargo-api` in the API Guide.
 
