@@ -114,6 +114,30 @@ public class XmlMetadataTemplateTest {
         assertEquals("review".equals(datasetType) ? "Review" : "", XmlPath.from(xml).getString("resource.resourceType"));
     }
 
+    /**
+     * DataCite rejects a date without a dateType ("The attribute 'dateType' is
+     * required but missing"), which prevented publishing. See #12987.
+     */
+    @Test
+    public void testPublishedDatasetDatesAllHaveDateType() {
+        Dataset dataset = resourceTypeTestDataset(DatasetType.DATASET_TYPE_DATASET);
+        java.sql.Timestamp published = java.sql.Timestamp.valueOf("2026-01-01 00:00:00");
+        dataset.setPublicationDate(published);
+        DatasetVersion version = dataset.getLatestVersionForCopy();
+        version.setVersionState(VersionState.RELEASED);
+        version.setVersionNumber(1L);
+        version.setMinorVersionNumber(0L);
+        version.setReleaseTime(published);
+
+        String xml = new XmlMetadataTemplate(new DoiMetadata()).generateXML(dataset);
+
+        // Matches <date> or <date ...> lacking a dateType attribute (but not <dates>).
+        assertFalse(java.util.regex.Pattern.compile("<date(\\s+(?![^>]*dateType=)[^>]*)?>").matcher(xml).find(),
+                "Every <date> must have a dateType: " + xml);
+        assertTrue(xml.contains("<date dateType=\"Issued\">2026-01-01</date>"), xml);
+        assertFalse(xml.contains("dateType=\"Available\""), xml);
+    }
+
     private Dataset resourceTypeTestDataset(String typeName) {
         Dataset dataset = new Dataset();
         dataset.setGlobalId(new GlobalId("doi", "10.5072", "FK2/ABCDEF", null, null, null));
