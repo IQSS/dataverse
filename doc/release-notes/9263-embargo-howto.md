@@ -1,1 +1,1 @@
-The User Guide now explains, step by step, how to set and remove an embargo on files, and notes that embargoes must be enabled by an administrator through the `:MaxEmbargoDurationInMonths` setting. See #9263.
+The User Guide now explains, step by step, how to set and remove an embargo on files. It also tells users what to do if they do not see the Embargo option, and gives sysadmins a direct link to the `:MaxEmbargoDurationInMonths` setting that enables embargoes. See #9263.
