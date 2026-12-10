@@ -7,6 +7,12 @@ This API changelog is experimental and we would love feedback on its usefulness.
     :local:
     :depth: 1
 
+v6.14
+-----
+
+- API endpoints returning a ``Template`` object now return the fields ``defaultTermsOfUseOrLicense`` and ``termsOfAccess`` instead of the ``termsOfUseAndAccess`` field. The default applies to files without an explicit license or terms of use. Assigning a license or terms of use to a file is not yet implemented.
+
+
 v6.13
 -----
 
@@ -78,7 +84,7 @@ v6.13
 
   - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint for determining publicationYear, use logic that DataCite/Datacite export uses
 
-  - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint uses dateType "Updated" for date of latest published version only after user has published more than one version 
+  - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint uses dateType "Updated" for date of latest published version only after user has published more than one version
 
   - The /api/datasets/export?exporter=Datacite&persistentId={id} endpoint no longer includes the publication date with dateType "Available". The publication date typically appears with dateType "Issued" instead (see above).
 

@@ -445,8 +445,9 @@ public class Dataverses extends AbstractApiBean {
             }
 
             version.setVersionState(DatasetVersion.VersionState.DRAFT);
-            version.getTermsOfUseAndAccess().setFileAccessRequest(true);
-            version.getTermsOfUseAndAccess().setDatasetVersion(version);
+            version.getTermsOfAccess().setFileAccessRequest(true);
+            version.getTermsOfAccess().setDatasetVersion(version);
+            version.getDefaultTermsOfUseOrLicense().setDatasetVersion(version);
 
             Dataset managedDs;
             try {
@@ -516,8 +517,9 @@ public class Dataverses extends AbstractApiBean {
             // clean possible dataset/version metadata
             DatasetVersion version = ds.getVersions().get(0);
             version.setVersionState(DatasetVersion.VersionState.DRAFT);
-            version.getTermsOfUseAndAccess().setFileAccessRequest(true);
-            version.getTermsOfUseAndAccess().setDatasetVersion(version);
+            version.getTermsOfAccess().setFileAccessRequest(true);
+            version.getTermsOfAccess().setDatasetVersion(version);
+            version.getDefaultTermsOfUseOrLicense().setDatasetVersion(version);
             
             //Throw BadRequestException if metadataLanguage isn't compatible with setting
             DataverseUtil.checkMetadataLangauge(ds, owner, settingsService.getBaseMetadataLanguageMap(null, true));
@@ -2453,7 +2455,7 @@ public class Dataverses extends AbstractApiBean {
                 return ok(BundleUtil.getStringFromBundle("dataverses.api.update.template.license.success"));
             } else if (requestBody.getCustomTerms() != null) {
                 CustomTermsDTO customTerms = requestBody.getCustomTerms();
-                execCommand(new UpdateTemplateLicenseCommand(createDataverseRequest(getRequestUser(crc)), template, dataverse, customTerms.toTermsOfUseAndAccess()));
+                execCommand(new UpdateTemplateLicenseCommand(createDataverseRequest(getRequestUser(crc)), template, dataverse, customTerms.toTermsOfUseOrLicense()));
                 return ok(BundleUtil.getStringFromBundle("dataverses.api.update.template.license.success"));
             } else {
                 return badRequest(BundleUtil.getStringFromBundle("datasets.api.updateLicense.licenseNameIsEmpty"));
@@ -2482,7 +2484,7 @@ public class Dataverses extends AbstractApiBean {
 
             JsonObject json = JsonUtil.getJsonObject(jsonBody);
 
-            TermsOfUseAndAccess toua = jsonParser().parseTermsOfAccess(json);
+            TermsOfAccess toua = jsonParser().parseTermsOfAccess(json);
 
             if (publicInstall && (toua.isFileAccessRequest() || !toua.getTermsOfAccess().isEmpty())){
                 return error(BAD_REQUEST, "Setting File Access Request or Terms of Access is not permitted on a public installation.");
