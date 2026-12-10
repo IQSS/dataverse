@@ -4017,6 +4017,17 @@ public class FilesIT {
         JsonPath jsonPath = JsonPath.from(guestbookListResponses.body().asString());
         int totalCount = jsonPath.getList("data.responses").size();
         assertEquals(2, totalCount);
+        // Before publishing the draft filename is not returned
+        assertEquals("dataverseproject.png", jsonPath.getString("data.responses[0].file"));
+        assertEquals("orcid_16x16.png", jsonPath.getString("data.responses[1].file"));
+
+        // Test file name change after publish
+        UtilIT.publishDatasetViaNativeApi(datasetId, "major", ownerApiToken);
+        guestbookListResponses = testSortByField(guestbook.getId(), "file", "asc", 0, Integer.MAX_VALUE, null, ownerApiToken);
+        guestbookListResponses.prettyPrint();
+        jsonPath = JsonPath.from(guestbookListResponses.body().asString());
+        totalCount = jsonPath.getList("data.responses").size();
+        assertEquals(2, totalCount);
         assertEquals("orcid_16x16.png", jsonPath.getString("data.responses[0].file"));
         assertEquals("zdv.png", jsonPath.getString("data.responses[1].file"));
     }
