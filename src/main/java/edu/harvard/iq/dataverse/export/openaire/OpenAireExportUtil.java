@@ -30,6 +30,7 @@ import edu.harvard.iq.dataverse.pidproviders.PidUtil;
 import edu.harvard.iq.dataverse.pidproviders.doi.AbstractDOIProvider;
 import edu.harvard.iq.dataverse.pidproviders.handle.HandlePidProvider;
 import edu.harvard.iq.dataverse.util.AffiliationResolverUtil;
+import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -822,7 +823,7 @@ public class OpenAireExportUtil {
 
         String dateOfVersion = datasetVersionDTO.getReleaseTime();
         //12294 set date type depending whether the version is republished
-         String   dateType = (datasetVersionDTO.getMinorVersionNumber() != null && datasetVersionDTO.getMinorVersionNumber() > 0 || (datasetVersionDTO.getVersionNumber() != null && datasetVersionDTO.getVersionNumber() > 1)) ? "Updated" : "Available";
+         String   dateType = (datasetVersionDTO.getMinorVersionNumber() != null && datasetVersionDTO.getMinorVersionNumber() > 0 || (datasetVersionDTO.getVersionNumber() != null && datasetVersionDTO.getVersionNumber() > 1)) ? "Updated" : "Issued";
 
         if (StringUtils.isNotBlank(dateOfVersion)) {
             date_check = writeOpenTag(xmlw, "dates", date_check);
@@ -1255,8 +1256,8 @@ public class OpenAireExportUtil {
             String rightsURI =  datasetVersionDTO.getSiteUrl() + "/api/datasets/:persistentId/versions/" + datasetVersionDTO.getVersionNumber()
                                 + "." + datasetVersionDTO.getMinorVersionNumber() + "/customlicense?persistentId="
                                 + globalId.asString();
-            xmlw.writeAttribute("rightsURI", rightsURI);
-            xmlw.writeCharacters(datasetVersionDTO.getTermsOfUse());
+            xmlw.writeAttribute("rightsURI", rightsURI);           
+            xmlw.writeCharacters(BundleUtil.getStringFromBundle("license.custom.description"));
         }
         xmlw.writeEndElement(); // </rights>
         xmlw.writeEndElement(); // </rightsList>
