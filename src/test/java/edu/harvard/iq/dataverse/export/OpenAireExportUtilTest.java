@@ -364,7 +364,7 @@ public class OpenAireExportUtilTest {
                 + "<contributorName nameType=\"Personal\">John Smith</contributorName>"
                 + "<givenName>John</givenName><familyName>Smith</familyName></contributor>"
                 + "<contributor contributorType=\"ContactPerson\">"
-                + "<contributorName>pete@malinator.com</contributorName>"
+                + "<contributorName nameType=\"Personal\">pete@malinator.com</contributorName>"
                 + "</contributor>"
                 + "</contributors>",
                 stringWriter.toString());
@@ -409,7 +409,7 @@ public class OpenAireExportUtilTest {
                 + "<contributorName nameType=\"Organizational\">Michael J. Fox Foundation for Parkinson's Research</contributorName>"
                 + "</contributor>"
                 + "<contributor contributorType=\"ContactPerson\">"
-                + "<contributorName>pete@malinator.com</contributorName>"
+                + "<contributorName nameType=\"Personal\">pete@malinator.com</contributorName>"
                 + "</contributor>"
                 + "</contributors>",
                 stringWriter.toString());
@@ -448,7 +448,7 @@ public class OpenAireExportUtilTest {
                 + "<contributorName nameType=\"Organizational\">Geographic Data Technology, Inc. (GDT)</contributorName>"
                 + "</contributor>"
                 + "<contributor contributorType=\"ContactPerson\">"
-                + "<contributorName>pete@malinator.com</contributorName>"
+                + "<contributorName nameType=\"Personal\">pete@malinator.com</contributorName>"
                 + "</contributor>"
                 + "</contributors>",
                 stringWriter.toString());
