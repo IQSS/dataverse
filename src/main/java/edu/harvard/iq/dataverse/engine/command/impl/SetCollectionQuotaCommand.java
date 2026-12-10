@@ -7,7 +7,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.PermissionException;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import java.util.logging.Logger;
@@ -41,11 +41,11 @@ public class SetCollectionQuotaCommand  extends AbstractVoidCommand {
         }
         
         if (dataverse == null) {
-            throw new IllegalCommandException("Must specify valid collection", this);
+            throw new UserFacingIllegalCommandException("Must specify valid collection", this);
         }
         
         if (allocation == null) {
-            throw new IllegalCommandException("Must specify valid allocation in bytes", this);
+            throw new UserFacingIllegalCommandException("Must specify valid allocation in bytes", this);
         }
         
         ctxt.dataverses().saveStorageQuota(dataverse, allocation);

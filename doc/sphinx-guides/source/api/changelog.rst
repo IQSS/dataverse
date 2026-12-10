@@ -78,15 +78,15 @@ v6.13
 
 - The endpoints for exporting datasets have been modified as follows:
 
-  - The /api/datasets/export?exporter={oai_datacite or Datacite}&persistentId={id} endpoints now determine "Issued" dateType by following same logic used for determining publicationYear
+  - The /api/datasets/export?exporter={oai_datacite or Datacite}&persistentId={id} endpoints now determine "Issued" dateType by following the same logic used for determining publicationYear
 
   - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint for determining publicationYear, use logic that DataCite/Datacite export uses
 
   - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint uses dateType "Updated" for date of latest published version only after user has published more than one version 
 
-  - The /api/datasets/export?exporter=Datacite&persistentId={id} endpoint doesn't use dateType "Available"
+  - The /api/datasets/export?exporter=Datacite&persistentId={id} endpoint no longer includes the publication date with dateType "Available". The publication date typically appears with dateType "Issued" instead (see above).
 
-  - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint fixes casing of creator nameIdentifier's schemeURI property and include schemeURI for all supported identifier types
+  - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint fixes casing of creator nameIdentifier's schemeURI property and includes schemeURI for all supported identifier types
 
   - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint uses "IsSupplementTo" when user doesn't choose a relationType
 
@@ -103,6 +103,11 @@ v6.13
   See `#12899 <https://github.com/IQSS/dataverse/issues/12899>`_.
 
 - The Guestbook API has been fixed to ensure that existing custom questions and their associated responses are preserved when updating a guestbook by correctly reassociating existing questions by ID.
+
+- Several API error responses, including file restriction, access request, grant, update, and delete failures, now suppress file names and underlying exception details.
+  - The ``DELETE /api/files/{id}`` endpoint now returns 403/Forbidden instead of 400/Bad Request when the caller does not have permission to delete the file.
+
+- Metadata APIs now reject child fields that are incorrectly sent as if they were top level fields. See `#12829 <https://github.com/IQSS/dataverse/issues/12829>`_.
 
 v6.12
 -----

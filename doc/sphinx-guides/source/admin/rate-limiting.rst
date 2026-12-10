@@ -32,7 +32,7 @@ Note: If either of these settings exist in the database rate limiting will be en
 
 The following 3 placeholder commands are provided in order to be able to rate-limit the 3 "workhorse" JSF pages - Collection ("Dataverse"), Dataset and File pages. They do not perform any useful functions, except for being used in the init methods of the 3 pages above for the purpose of checking the access rate.
 
-In the following example, calls to these pages by Guest users are limited to the stingy 60, 120 and 180 and calls per hour respectively:
+In the following example, calls to these pages by Guest users are limited to the stingy 60, 120 and 180 calls per hour respectively:
 
 .. code-block:: bash
 
