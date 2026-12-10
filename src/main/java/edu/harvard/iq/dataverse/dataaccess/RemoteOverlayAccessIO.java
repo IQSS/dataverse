@@ -6,6 +6,7 @@ import edu.harvard.iq.dataverse.Dataverse;
 import edu.harvard.iq.dataverse.DvObject;
 import edu.harvard.iq.dataverse.datavariable.DataVariable;
 import edu.harvard.iq.dataverse.util.ListSplitUtil;
+import edu.harvard.iq.dataverse.util.UrlOriginUtil;
 import edu.harvard.iq.dataverse.util.UrlSignerUtil;
 
 import java.io.FileNotFoundException;
@@ -13,7 +14,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URI;
-import java.net.URISyntaxException;
 import java.nio.channels.Channel;
 import java.nio.channels.Channels;
 import java.nio.channels.ReadableByteChannel;
@@ -74,13 +74,8 @@ public class RemoteOverlayAccessIO<T extends DvObject> extends AbstractRemoteOve
     }
 
     protected void validatePath(String relPath) throws IOException {
-        try {
-            URI absoluteURI = new URI(baseUrl + "/" + relPath);
-            if (!absoluteURI.normalize().toString().startsWith(baseUrl)) {
-                throw new IOException("storageidentifier doesn't start with " + this.driverId + "'s base-url");
-            }
-        } catch (URISyntaxException use) {
-            throw new IOException("Could not interpret storageidentifier in remote store " + this.driverId);
+        if (!UrlOriginUtil.isSameOriginAndWithinBasePath(baseUrl + "/" + relPath, baseUrl)) {
+            throw new IOException("storageidentifier doesn't start with " + this.driverId + "'s base-url");
         }
     }
 
@@ -359,14 +354,8 @@ public class RemoteOverlayAccessIO<T extends DvObject> extends AbstractRemoteOve
     static boolean isValidIdentifier(String driverId, String storageId) {
         String urlPath = storageId.substring(storageId.lastIndexOf("//") + 2);
         String baseUrl = getConfigParamForDriver(driverId, BASE_URL);
-        try {
-            URI absoluteURI = new URI(baseUrl + "/" + urlPath);
-            if (!absoluteURI.normalize().toString().startsWith(baseUrl)) {
-                logger.warning("storageidentifier doesn't start with " + driverId + "'s base-url: " + storageId);
-                return false;
-            }
-        } catch (URISyntaxException use) {
-            logger.warning("Could not interpret storageidentifier in remote store " + driverId + " : " + storageId);
+        if (!UrlOriginUtil.isSameOriginAndWithinBasePath(baseUrl + "/" + urlPath, baseUrl)) {
+            logger.warning("storageidentifier doesn't start with " + driverId + "'s base-url: " + storageId);
             return false;
         }
         return true;

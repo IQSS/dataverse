@@ -12,6 +12,7 @@ import edu.harvard.iq.dataverse.pidproviders.PidProvider;
 import edu.harvard.iq.dataverse.pidproviders.doi.AbstractDOIProvider;
 import edu.harvard.iq.dataverse.pidproviders.doi.UnmanagedDOIProvider;
 import edu.harvard.iq.dataverse.settings.JvmSettings;
+import edu.harvard.iq.dataverse.util.UrlOriginUtil;
 import edu.harvard.iq.dataverse.util.json.JsonLDTerm;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
 
@@ -32,8 +33,11 @@ import org.apache.http.impl.client.HttpClients;
 import org.apache.http.util.EntityUtils;
 
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.sql.Timestamp;
+import java.util.Arrays;
 import java.util.Date;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.logging.Logger;
 
@@ -135,54 +139,68 @@ public class COARNotifyRelationshipAnnouncement {
     /**
      * Retrieve metadata about the citing resource using Signposting and DataCite.
      */
-    private ResourceMetadata retrieveResourceMetadata(String subjectId) {
+    ResourceMetadata retrieveResourceMetadata(String subjectId) {
         ResourceMetadata metadata = new ResourceMetadata();
+        String allowedMetadataServices = JvmSettings.COARNOTIFY_RELATIONSHIP_ANNOUNCEMENT_ALLOWED_METADATA_SERVICES
+                .lookupOptional().orElse("");
+        if (!isAllowedMetadataServiceUrl(subjectId, allowedMetadataServices)) {
+            logger.fine("Metadata retrieval skipped because the subject URL is not an allowed metadata service");
+            return metadata;
+        }
 
-        try (CloseableHttpClient client = HttpClients.custom().disableRedirectHandling().build()) {
-            logger.fine("Getting " + subjectId);
+        try {
+            URI subjectUri = new URI(subjectId);
+            try (CloseableHttpClient client = createHttpClient()) {
+                logger.fine("Getting " + subjectId);
 
-            // Step 1: Initial GET request expecting a 30x redirect
-            HttpGet initialGet = new HttpGet(new URI(subjectId));
-            initialGet.addHeader("Accept", "application/json");
+                // Step 1: Initial HEAD request expecting a 30x redirect
+                HttpHead initialHead = new HttpHead(subjectUri);
 
-            CloseableHttpResponse initialResponse = client.execute(initialGet);
-            int statusCode = initialResponse.getStatusLine().getStatusCode();
+                URI locationUri = null;
+                try (CloseableHttpResponse initialResponse = client.execute(initialHead)) {
+                    int statusCode = initialResponse.getStatusLine().getStatusCode();
 
-            if (statusCode == 301 || statusCode == 302 || statusCode == 303 || statusCode == 307 || statusCode == 308) {
-                String location = initialResponse.getFirstHeader("Location").getValue();
-                logger.fine("Redirecting to: " + location);
-                initialResponse.close();
-                // Assure the location is an absolute URI by converting any relative redirect
-                // location to absolute URI using the original request URI as base
-                // An absolute location will not be changed by this call
-                URI locationUri = new URI(subjectId).resolve(new URI(location));
-                logger.fine("Absolute redirect: " + locationUri.toString());
-                
-                // Step 2: HEAD request to get Signposting links
-                HttpHead headRequest = new HttpHead(locationUri);
-                CloseableHttpResponse headResponse = client.execute(headRequest);
+                    if (statusCode == 301 || statusCode == 302 || statusCode == 303 || statusCode == 307 || statusCode == 308) {
+                        org.apache.http.Header locationHeader = initialResponse.getFirstHeader("Location");
+                        if (locationHeader != null) {
+                            locationUri = subjectUri.resolve(new URI(locationHeader.getValue()));
+                        }
+                    } else {
+                        logger.fine("Expected a redirect but received status: " + statusCode);
+                    }
+                }
 
-                if (headResponse.getStatusLine().getStatusCode() == 200) {
-                    String dataciteXmlUrl = extractDataCiteXmlUrl(headResponse);
-                    headResponse.close();
+                if (locationUri != null) {
+                    if (!isAllowedMetadataServiceUrl(locationUri.toString(), allowedMetadataServices)) {
+                        logger.fine("Metadata retrieval skipped because the redirect URL is not an allowed metadata service");
+                        return metadata;
+                    }
+
+                    logger.fine("Redirecting to: " + locationUri);
+
+                    // Step 2: HEAD request to get Signposting links
+                    HttpHead headRequest = new HttpHead(locationUri);
+                    String dataciteXmlUrl = null;
+                    try (CloseableHttpResponse headResponse = client.execute(headRequest)) {
+                        if (headResponse.getStatusLine().getStatusCode() == 200) {
+                            dataciteXmlUrl = extractDataCiteXmlUrl(headResponse);
+                        } else {
+                            logger.fine("HEAD request failed with status: " + headResponse.getStatusLine().getStatusCode());
+                        }
+                    }
 
                     // Step 3: Retrieve and parse DataCite XML
                     if (dataciteXmlUrl != null) {
-                        if (isTrustedDataCiteUrl(dataciteXmlUrl)) {
-                            parseDataCiteXml(dataciteXmlUrl, client, metadata);
+                        URI dataciteXmlUri = locationUri.resolve(new URI(dataciteXmlUrl));
+                        if (isTrustedDataCiteUrl(dataciteXmlUri.toString())) {
+                            parseDataCiteXml(dataciteXmlUri.toString(), client, metadata);
                         } else {
-                            logger.warning("DataCite XML URL is not from a trusted source: " + dataciteXmlUrl);
+                            logger.warning("DataCite XML URL is not from a trusted source: " + dataciteXmlUri);
                         }
                     } else {
                         logger.fine("No DataCite XML URL found in Signposting links");
                     }
-                } else {
-                    logger.fine("HEAD request failed with status: " + headResponse.getStatusLine().getStatusCode());
-                    headResponse.close();
                 }
-            } else {
-                logger.fine("Expected 302/303 redirect but received status: " + statusCode);
-                initialResponse.close();
             }
 
         } catch (Exception e) {
@@ -191,6 +209,21 @@ public class COARNotifyRelationshipAnnouncement {
         }
 
         return metadata;
+    }
+
+    CloseableHttpClient createHttpClient() {
+        return HttpClients.custom().disableRedirectHandling().build();
+    }
+
+    boolean isAllowedMetadataServiceUrl(String url, String allowedBaseUrls) {
+        if (url == null || url.isBlank() || allowedBaseUrls == null || allowedBaseUrls.isBlank()) {
+            return false;
+        }
+
+        return Arrays.stream(allowedBaseUrls.split(","))
+                .map(String::trim)
+                .filter(baseUrl -> !baseUrl.isEmpty())
+                .anyMatch(baseUrl -> UrlOriginUtil.isSameOriginAndWithinBasePath(url, baseUrl));
     }
 
 /**
@@ -234,30 +267,28 @@ private String extractDataCiteXmlUrl(CloseableHttpResponse headResponse) {
 
     /**
      * Validate that the URL is a trusted source for DataCite XML.
-     * Supports standard DOI resolvers and DataCite API.
      */
     boolean isTrustedDataCiteUrl(String url) {
         if (url == null || url.isBlank()) {
             return false;
         }
-        url = url.toLowerCase();
+        String normalizedUrl = url.toLowerCase(Locale.ROOT);
 
         String doiPart = null;
-        if (url.startsWith(AbstractDOIProvider.DOI_RESOLVER_URL)) {
-            doiPart = url.substring(AbstractDOIProvider.DOI_RESOLVER_URL.length());
-        } else if (url.startsWith(AbstractDOIProvider.HTTP_DOI_RESOLVER_URL)) {
-            doiPart = url.substring(AbstractDOIProvider.HTTP_DOI_RESOLVER_URL.length());
-        } else if (url.startsWith(AbstractDOIProvider.DXDOI_RESOLVER_URL)) {
-            doiPart = url.substring(AbstractDOIProvider.DXDOI_RESOLVER_URL.length());
-        } else if (url.startsWith(AbstractDOIProvider.HTTP_DXDOI_RESOLVER_URL)) {
-            doiPart = url.substring(AbstractDOIProvider.HTTP_DXDOI_RESOLVER_URL.length());
+        if (normalizedUrl.startsWith(AbstractDOIProvider.DOI_RESOLVER_URL)) {
+            doiPart = normalizedUrl.substring(AbstractDOIProvider.DOI_RESOLVER_URL.length());
+        } else if (normalizedUrl.startsWith(AbstractDOIProvider.HTTP_DOI_RESOLVER_URL)) {
+            doiPart = normalizedUrl.substring(AbstractDOIProvider.HTTP_DOI_RESOLVER_URL.length());
+        } else if (normalizedUrl.startsWith(AbstractDOIProvider.DXDOI_RESOLVER_URL)) {
+            doiPart = normalizedUrl.substring(AbstractDOIProvider.DXDOI_RESOLVER_URL.length());
+        } else if (normalizedUrl.startsWith(AbstractDOIProvider.HTTP_DXDOI_RESOLVER_URL)) {
+            doiPart = normalizedUrl.substring(AbstractDOIProvider.HTTP_DXDOI_RESOLVER_URL.length());
         }
 
-        if (doiPart != null) {
-            return (new UnmanagedDOIProvider()).parsePersistentId(AbstractDOIProvider.DOI_PROTOCOL, doiPart) != null;
-        }
-        return false;
+        return doiPart != null
+                && new UnmanagedDOIProvider().parsePersistentId(AbstractDOIProvider.DOI_PROTOCOL, doiPart) != null;
     }
+
 
     /**
      * Parse DataCite XML to extract title and resource type.
@@ -370,7 +401,7 @@ private String extractDataCiteXmlUrl(CloseableHttpResponse headResponse) {
     /**
      * Inner class to hold resource metadata.
      */
-    private static class ResourceMetadata {
+    static class ResourceMetadata {
         String name;
         String itemType;
     }

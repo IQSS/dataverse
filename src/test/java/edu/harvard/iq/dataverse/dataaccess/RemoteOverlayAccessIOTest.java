@@ -148,6 +148,8 @@ public class RemoteOverlayAccessIOTest {
         assertTrue(DataAccess.isValidDirectStorageIdentifier(datafile.getStorageIdentifier()));
         assertFalse(DataAccess.isValidDirectStorageIdentifier(badDatafile.getStorageIdentifier()));
         assertFalse(DataAccess.isValidDirectStorageIdentifier(datafile.getStorageIdentifier().replace("test", "bad")));
+        assertFalse(DataAccess.isValidDirectStorageIdentifier(
+                "test://" + baseStoreId + "//../dataverseXX-evil/file"));
     }
 
 }

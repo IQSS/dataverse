@@ -11,6 +11,8 @@ Upon receipt of a relevant message, Dataverse will create Announcement Received 
 
 The ``dataverse.ldn.allowed-hosts`` JVM option is a comma-separated list of hosts from which Dataverse will accept and process messages. By default, no hosts are allowed. ``*`` can be used in testing to indicate all hosts are allowed.
 
+Per the standard, message subjects are sent as identifiers. Dataverse has the ability to attempt to find the subject name using `Signposting <https://signposting.org/>`_ to display in relationship announcements. This is disabled by default. To enable it, configure ``dataverse.ldn.coar-notify.relationship-announcement.allowed-metadata-services`` as a comma-separated list of base URLs. The subject URL and any redirect target must match one of these base URLs (scheme, host, port, and base path). (The DataCite XML URL from Signposting is checked separately against trusted DOI resolver URLs and does not need to be included in this list.) This capability has been shown to work with DSpace instances where Signposting has been enabled and may work with outher message senders. 
+
 The ``dataverse.ldn.coar-notify.relationship-announcement.notify-superusers-only`` JVM option can be set to ``true`` to restrict notifications to superusers only (those who can publish the dataset). The default is to notify all users who can publish the dataset.
 
 Messages can be sent via POST, using the application/ld+json ContentType:

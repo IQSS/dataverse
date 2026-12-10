@@ -16,6 +16,7 @@ import edu.harvard.iq.dataverse.util.json.JsonLDNamespace;
 import edu.harvard.iq.dataverse.util.json.JsonLDTerm;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
 
+import java.util.Arrays;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -76,7 +77,9 @@ public class LDNInbox extends AbstractApiBean {
             String allowedIPs = JvmSettings.LINKEDDATANOTIFICATION_ALLOWED_HOSTS.lookupOptional().orElse("");
             
             // Only process messages from whitelisted hosts
-            if (!allowedIPs.equals("*") && !allowedIPs.contains(origin.toString())) {
+            if (!allowedIPs.equals("*") && !Arrays.stream(allowedIPs.split(","))
+                    .map(String::trim)
+                    .anyMatch(origin.toString()::equals)) {
                 logger.fine("Ignoring message from IP address: " + origin.toString());
                 throw new ForbiddenException("The LDN Inbox does not accept messages from this address");
             }

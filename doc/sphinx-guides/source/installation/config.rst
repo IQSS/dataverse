@@ -4059,7 +4059,14 @@ Dataverse supports receiving LDN notifications via the /api/inbox endpoint. The 
 Note that since the Inbox endpoint does not require authentication, allowing un-trusted hosts via ``*`` is not recommended for production.
 
 Example: ``dataverse.ldn.allowed-hosts=*``
+
 Example: ``dataverse.ldn.allowed-hosts=172.16.234.56,172.16.234.57``
+
+COAR Notify Relationship Announcement Name Retrieval
+++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+Dataverse has the ability to attempt to find the message subject's name using `Signposting <https://signposting.org/>`_ to display in relationship announcements.
+To enable this capability, configure ``dataverse.ldn.coar-notify.relationship-announcement.allowed-metadata-services`` as a comma-separated list of base URLs. The subjectId URL and any redirect target must match one of these base URLs (scheme, host, port, and base path)
 
 COAR Notify Relationship Announcement Notify Superusers Only
 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
