@@ -4066,7 +4066,7 @@ COAR Notify Relationship Announcement Name Retrieval
 ++++++++++++++++++++++++++++++++++++++++++++++++++++
 
 Dataverse has the ability to attempt to find the message subject's name using `Signposting <https://signposting.org/>`_ to display in relationship announcements.
-To enable this capability, configure ``dataverse.ldn.coar-notify.relationship-announcement.allowed-metadata-services`` as a comma-separated list of base URLs. The subject URL and any redirect target must match one of these base URLs (scheme, host, port, and base path)
+To enable this capability, configure ``dataverse.ldn.coar-notify.relationship-announcement.allowed-metadata-services`` as a comma-separated list of base URLs. The subjectId URL and any redirect target must match one of these base URLs (scheme, host, port, and base path)
 
 COAR Notify Relationship Announcement Notify Superusers Only
 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
