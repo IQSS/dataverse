@@ -931,7 +931,7 @@ public class Datasets extends AbstractApiBean {
             editVersion.setDefaultTermsOfUseOrLicense(incomingVersion.getDefaultTermsOfUseOrLicense());
             editVersion.getDefaultTermsOfUseOrLicense().setDatasetVersion(editVersion);
 
-            boolean hasValidTerms = TermsOfAccessValidator.isTOUAValid(editVersion.getTermsOfUseAndAccess(), null);
+            boolean hasValidTerms = TermsOfAccessValidator.isTOUAValid(editVersion.getTermsOfAccess(), null);
             if (!hasValidTerms) {
                 return error(Status.CONFLICT, BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
             }

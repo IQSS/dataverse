@@ -115,9 +115,13 @@ public class ImportGenericServiceBean {
             DatasetVersion incoming = jp.parseDatasetVersion(obj, null);
             ManagedFieldsValidator.validateManagedFields(incoming, datasetVersion);
             datasetVersion.setDatasetFields(incoming.getDatasetFields());
-            datasetVersion.setTermsOfUseAndAccess(incoming.getTermsOfUseAndAccess());
-            if (datasetVersion.getTermsOfUseAndAccess() != null) {
-                datasetVersion.getTermsOfUseAndAccess().setDatasetVersion(datasetVersion);
+            datasetVersion.setTermsOfAccess(incoming.getTermsOfAccess());
+            if (datasetVersion.getTermsOfAccess() != null) {
+                datasetVersion.getTermsOfAccess().setDatasetVersion(datasetVersion);
+            }
+            datasetVersion.setDefaultTermsOfUseOrLicense(incoming.getDefaultTermsOfUseOrLicense());
+            if (datasetVersion.getDefaultTermsOfUseOrLicense() != null) {
+                datasetVersion.getDefaultTermsOfUseOrLicense().setDatasetVersion(datasetVersion);
             }
         } catch (XMLStreamException ex) {
             //Logger.getLogger("global").log(Level.SEVERE, null, ex);

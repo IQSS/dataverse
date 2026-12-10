@@ -128,17 +128,6 @@ public abstract class AbstractDatasetCommand<T> extends AbstractCommand<T> {
                 String validationMessage = constraintViolations.stream()
                     .map(cv -> cv.getMessage() + " (Invalid value:" + cv.getInvalidValue() + ")")
                     .collect(joining(", ", "Validation Failed: ", "."));
-                
-                validationMessage  += constraintViolations.stream()
-                    .filter(cv -> cv.getRootBean() instanceof TermsOfAccess)
-                    .map(cv -> cv.toString());
-
-                for (ConstraintViolation cv : constraintViolations){
-                    if (cv.getRootBean() instanceof TermsOfAccess){
-                        throw new IllegalCommandException(validationMessage,  this);
-                    }
-                }
-
                 throw new IllegalCommandException(validationMessage, this);
             }
         }
