@@ -147,12 +147,13 @@ public class GuestbookResponse implements Serializable {
                 WHERE versionstate NOT IN ('DRAFT', 'DEACCESSIONED')
             ),
             LatestFileMetadata AS (
-                SELECT
-                    id,
-                    datafile_id,
-                    label,
-                    ROW_NUMBER() OVER (PARTITION BY datafile_id ORDER BY id DESC) as rn
-                FROM filemetadata
+                SELECT fm.id,
+                    fm.datafile_id,
+                    fm.label,
+                    ROW_NUMBER() OVER (PARTITION BY fm.datafile_id ORDER BY fm.id DESC) as rn
+                FROM filemetadata fm
+                JOIN datasetversion dv ON dv.id = fm.datasetversion_id
+                WHERE dv.versionstate NOT IN ('DRAFT', 'DEACCESSIONED')
             )
             SELECT
                 gr.id as id
