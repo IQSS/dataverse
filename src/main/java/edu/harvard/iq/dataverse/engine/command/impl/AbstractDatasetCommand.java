@@ -13,9 +13,7 @@ import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
 import edu.harvard.iq.dataverse.engine.command.AbstractCommand;
 import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
-import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.CommandExecutionException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.*;
 import edu.harvard.iq.dataverse.pidproviders.PidProvider;
 import edu.harvard.iq.dataverse.pidproviders.PidUtil;
 import edu.harvard.iq.dataverse.pidproviders.doi.fake.FakeDOIProvider;
@@ -119,6 +117,13 @@ public abstract class AbstractDatasetCommand<T> extends AbstractCommand<T> {
                     .forEach(f -> f.setSingleValue(DatasetField.NA_VALUE));
 
             } else {
+                for (ConstraintViolation cv : constraintViolations) {
+                    if (cv.getRootBean() instanceof TermsOfAccess) {
+                        throw new UserFacingIllegalCommandException(
+                                BundleUtil.getStringFromBundle("dataset.message.toua.invalid"), this);
+                    }
+                }
+
                 // explode with a helpful message
                 String validationMessage = constraintViolations.stream()
                     .map(cv -> cv.getMessage() + " (Invalid value:" + cv.getInvalidValue() + ")")
@@ -127,7 +132,7 @@ public abstract class AbstractDatasetCommand<T> extends AbstractCommand<T> {
                 validationMessage  += constraintViolations.stream()
                     .filter(cv -> cv.getRootBean() instanceof TermsOfAccess)
                     .map(cv -> cv.toString());
-                
+
                 for (ConstraintViolation cv : constraintViolations){
                     if (cv.getRootBean() instanceof TermsOfAccess){
                         throw new IllegalCommandException(validationMessage,  this);
@@ -199,7 +204,7 @@ public abstract class AbstractDatasetCommand<T> extends AbstractCommand<T> {
                     throw new CommandException(BundleUtil.getStringFromBundle("dataset.publish.error", pidProvider.getProviderInformation()), this);
                 }
             } else {
-                throw new IllegalCommandException("This dataset may not be published because its id registry service is not supported.", this);
+                throw new UserFacingIllegalCommandException("This dataset may not be published because its id registry service is not supported.", this);
             }
 
         }
@@ -287,7 +292,7 @@ public abstract class AbstractDatasetCommand<T> extends AbstractCommand<T> {
                 throw new CommandException(BundleUtil.getStringFromBundle("file.register.error", pidProvider.getProviderInformation()), this);
             }
         } else {
-            throw new IllegalCommandException("This datafile may not have a PID because its id registry service is not supported.", this);
+            throw new UserFacingIllegalCommandException("This datafile may not have a PID because its id registry service is not supported.", this);
         }
 
     }
@@ -319,8 +324,8 @@ public abstract class AbstractDatasetCommand<T> extends AbstractCommand<T> {
     }
 
     // To block Publishing dataset or Submitting dataset for review
-    protected boolean getEffectiveRequiresFilesToPublishDataset() {
-        if (getUser().isSuperuser()) {
+    protected boolean getRequiresFilesToPublishOrReviewDataset(CommandContext ctxt) {
+        if (ctxt.permissions().isSuperuserOn(getUser(), getDataset())) {
             return false;
         } else {
             Dataverse dv = getDataset().getOwner();

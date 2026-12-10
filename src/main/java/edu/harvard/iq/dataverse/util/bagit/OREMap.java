@@ -208,11 +208,12 @@ public class OREMap {
                 long fileSize = df.getFilesize();
                 String mimeType = df.getContentType();
                 String currentIngestedName = null;
-                boolean ingested=df.getOriginalFileName()!= null || df.getOriginalFileSize()!=null || df.getOriginalFileFormat()!=null;
+                boolean ingested = df.getOriginalFileName(fmd) != null
+                        || df.getOriginalFileSize() != null || df.getOriginalFileFormat() != null;
                 if(ingested) {
-                    if(df.getOriginalFileName()!=null) {
+                    if(df.getOriginalFileName(fmd) != null) {
                         currentIngestedName= fileName;
-                        fileName = df.getOriginalFileName();
+                        fileName = df.getOriginalFileName(fmd);
                     } else {
                         logger.warning("Missing Original file name for id: " + df.getId());
                     }

@@ -344,6 +344,8 @@ Root Dataverse Collection Permissions
 
 The user who creates a Dataverse collection is given the "Admin" role on that Dataverse collection. The root Dataverse collection is created automatically for you by the installer and the "Admin" is the superuser account ("dataverseAdmin") we used in the :doc:`installation-main` section to confirm that we can log in. These next steps of configuring the root Dataverse collection require the "Admin" role on the root Dataverse collection, but not the much more powerful superuser attribute. In short, users with the "Admin" role are subject to the permission system. A superuser, on the other hand, completely bypasses the permission system. You can give non-superusers the "Admin" role on the root Dataverse collection if you'd like them to configure the root Dataverse collection.
 
+Additionally, instance administrators can grant the "scoped superuser" role to specific users on a per-collection or per-dataset basis. This role allows delegated administrators to perform many tasks that were previously restricted to global superusers, such as moving objects, managing PIDs, and configuring storage drivers, without granting them full superuser status.
+
 In order for non-superusers to start creating Dataverse collections or datasets, you need click "Edit" then "Permissions" and make choices about which users can add Dataverse collections or datasets within the root Dataverse collection. (There is an API endpoint for this operation as well.) Again, the user who creates a Dataverse collection will be granted the "Admin" role on that Dataverse collection. Non-superusers who are not "Admin" on the root Dataverse collection will not be able to do anything useful until the root Dataverse collection has been published.
 
 As the person installing the Dataverse Software, you may or may not be a local metadata expert. You may want to have others sign up for accounts and grant them the "Admin" role at the root Dataverse collection to configure metadata fields, templates, browse/search facets, guestbooks, etc. For more on these topics, consult the :doc:`/user/dataverse-management` section of the User Guide.
@@ -465,6 +467,8 @@ The path to the directory where JAR files containing additional types of PID Pro
 Dataverse includes providers that support DOIs (DataCite, EZId, or FAKE), Handles, and PermaLinks.
 PID provider jar files added to this directory can replace any of these or add new PID Providers.
 
+For an example of a community-contributed SPI provider that adds initial Archival Resource Key (ARK) support, see `pids-ark <https://github.com/gdcc/pids-ark>`_.
+
 Per-Provider Settings
 ^^^^^^^^^^^^^^^^^^^^^
 
@@ -475,7 +479,7 @@ Each Provider listed by id in the dataverse.pid.providers setting must be config
 dataverse.pid.*.type
 ^^^^^^^^^^^^^^^^^^^^
 
-The Provider type, currently one of ``datacite``, ``ezid``, ``FAKE``, ``hdl``, or ``perma``. The type defines which protocol a service supports (DOI, Handle, or PermaLink) and, for DOI Providers, which 
+The Provider type, currently one of ``datacite``, ``ezid``, ``FAKE``, ``hdl``, or ``perma`` (or a custom type supplied by an external SPI plugin in ``dataverse.spi.pidproviders.directory``, such as ``ark`` from `pids-ark <https://github.com/gdcc/pids-ark>`_). The type defines which protocol a service supports (DOI, Handle, PermaLink, or ARK) and, for DOI Providers, which 
 DOI service is used.
 
 .. _dataverse.pid.*.label:
@@ -1961,6 +1965,8 @@ Now that you have a "languages.zip" file, you can load it into your Dataverse in
 
 ``curl http://localhost:8080/api/admin/datasetfield/loadpropertyfiles -X POST --upload-file /tmp/languages/languages.zip -H "Content-Type: application/zip"``
 
+The ZIP file must contain only ``*.properties`` files, and they cannot be in a subdirectory. If a file with the same name already exists in the language directory, it will be overwritten (which is useful for updating to a new Dataverse version).
+
 Stop and start Payara and then click on the languages using the drop down in the header to try them out.
 
 .. _help-translate:
@@ -2334,8 +2340,8 @@ Two settings that can be used with all current Archivers are:
 
 These must be included in the \:ArchiverSettings for the Archiver to work
  
-Archival Bags are created per dataset version. By default, if a version is republished (via the superuser-only 'Update Current Version' publication option in the UI/API), a new archival bag is not created for the version.
-If the archiver used is capable of deleting existing bags (Google, S3, and File Archivers) superusers can trigger a manual update of the archival bag, and, if the :ref:`dataverse.bagit.archive-on-version-update` flag is set to true, this will be done automatically when 'Update Current Version' is used.
+Archival Bags are created per dataset version. By default, if a version is republished (via the 'Update Current Version' publication option in the UI/API, available to a superuser account or a user with the ActAsSuperuser permission on the relevant dvobject), a new archival bag is not created for the version.
+If the archiver used is capable of deleting existing bags (Google, S3, and File Archivers) a superuser account or a user with the ActAsSuperuser permission on the relevant dvobject can trigger a manual update of the archival bag, and, if the :ref:`dataverse.bagit.archive-on-version-update` flag is set to true, this will be done automatically when 'Update Current Version' is used.
 
 .. _Duracloud Configuration:
 
@@ -3488,12 +3494,12 @@ This setting specifies the timeout between posting a Guestbook Response and down
 
 ``./asadmin create-jvm-options '-Ddataverse.api.guestbook-response-timeout-minutes=1'``
 
-. _dataverse.api.guestbook-response-timeout-minutes:
+.. _dataverse.api.guestbook-response-external-tool-timeout-minutes:
 
 dataverse.api.guestbook-response-external-tool-timeout-minutes
 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
-This setting specifies the timeout between posting a Guestbook Response and downloading the file from an external tool. The default, if not set, is 60 minute. For example:
+This setting specifies the timeout between posting a Guestbook Response and downloading the file from an external tool. The default, if not set, is 60 minutes. For example:
 
 ``./asadmin create-jvm-options '-Ddataverse.api.guestbook-response-external-tool-timeout-minutes=60'``
 
@@ -4009,6 +4015,32 @@ Example: ``dataverse.api.mdc.min-delay-ms=100`` (enforces a minimum 100ms delay 
 
 Can also be set via any `supported MicroProfile Config API source`_, e.g. the environment variable ``DATAVERSE_API_MDC_MIN_DELAY_MS``.
 
+.. _dataverse.api.signup.rate-limit-per-hour:
+
+dataverse.api.signup.rate-limit-per-hour
+++++++++++++++++++++++++++++++++++++++++
+
+Maximum number of requests per hour that a single client IP address can make to the :ref:`sign-up-builtin-user` API endpoint. Set to ``0`` to disable the limit. Failed attempts, such as requests with invalid fields, also count.
+
+Behind a proxy such as Apache or nginx, set :ref:`useripaddresssourceheader` so that each client's own IP address is used. Otherwise all clients share the proxy's address, and therefore one limit for the whole installation.
+
+Default: ``10``
+
+Can also be set via any `supported MicroProfile Config API source`_, e.g. the environment variable ``DATAVERSE_API_SIGNUP_RATE_LIMIT_PER_HOUR``.
+
+.. _dataverse.api.signup.orcid-redirect-uris:
+
+dataverse.api.signup.orcid-redirect-uris
+++++++++++++++++++++++++++++++++++++++++
+
+A comma-separated list of the exact URLs that ORCID may redirect to when a new user connects their ORCID iD while signing up through the :ref:`sign-up-builtin-user` API, typically the SPA's sign-up page, e.g. ``https://dataverse.example.edu/spa/sign-up``. Each URL must also be registered as a redirect URI of the ORCID client configured in Dataverse.
+
+Only needed when the SPA's sign-up page is not at the default URL: if unset, the only allowed URL is the :ref:`dataverse.siteUrl` followed by ``/modern/sign-up``, e.g. ``https://dataverse.example.edu/modern/sign-up``.
+
+The same applies to production ORCID and the ORCID sandbox; the provider's ``userEndpoint`` decides which one is used.
+
+Can also be set via any `supported MicroProfile Config API source`_, e.g. the environment variable ``DATAVERSE_API_SIGNUP_ORCID_REDIRECT_URIS``.
+
 .. _dataverse.legacy.schemaorg-in-html-head:
 
 dataverse.legacy.schemaorg-in-html-head
@@ -4242,7 +4274,7 @@ A Shibboleth-using Dataverse instance needs to make network calls to the locally
 dataverse.feature.add-local-contexts-permission-check
 +++++++++++++++++++++++++++++++++++++++++++++++++++++
 
-Adds a permission check to ensure that the user calling the /api/localcontexts/datasets/{id} API can edit the dataset with that id. This is currently the only use case - see https://github.com/gdcc/dataverse-external-vocab-support/tree/main/packages/local_contexts. The flag adds additional security to stop other uses, but would currently have to be used in conjunction with the api-session-auth feature flag (the security implications of which have not been fully investigated) to still allow adding Local Contexts metadata to a dataset.
+Adds a permission check to ensure that the user calling the /api/localcontexts/datasets/{id} API can edit the dataset with that id. This is currently the only use case - see https://github.com/gdcc/dataverse-external-vocab-support/tree/main/services/local-contexts. The flag adds additional security to stop other uses, but would currently have to be used in conjunction with the api-session-auth feature flag (the security implications of which have not been fully investigated) to still allow adding Local Contexts metadata to a dataset.
 
 .. _dataverse.feature.enable-pid-failure-log:
 
@@ -4287,6 +4319,13 @@ dataverse.feature.allow-locally-fair-data
 Allows support for Locally FAIR collections and datasets.
 When enabled, selected content can remain visible only to authorized users or groups within a Dataverse installation.
 See :ref:`locally-fair` for more information.
+
+.. _dataverse.feature.api-builtin-user-signup:
+
+dataverse.feature.api-builtin-user-signup
++++++++++++++++++++++++++++++++++++++++++
+
+Enables the unauthenticated :ref:`sign-up-builtin-user` API endpoint, which lets new users create a builtin account, for example from the SPA sign-up form. The endpoint also honors :ref:`conf-allow-signup`. Requests are rate-limited per client IP address, see :ref:`dataverse.api.signup.rate-limit-per-hour`.
 
 .. _dataverse.feature.delay-lastapiuse-update:
 
@@ -4663,7 +4702,7 @@ If you are using DataCite as your PID provider, resourceTypeGeneral will be "Oth
 :AllowEnablingFilePIDsPerCollection
 +++++++++++++++++++++++++++++++++++
 
-Toggles whether superusers can change the File PIDs policy per collection. By default this setting is absent and Dataverse Software assumes it to be false.
+Toggles whether a superuser account or a user with the ActAsSuperuser permission on the relevant dvobject can change the File PIDs policy per collection. By default this setting is absent and Dataverse Software assumes it to be false.
 
 For example, if this setting is true, registration of PIDs for files can be enabled in a specific collection when it is disabled instance-wide. Or it can be disabled in specific collections where it is enabled by default. See :ref:`collection-attributes-api` for details. 
 
@@ -4716,6 +4755,10 @@ Application Terms of Use (called "General Terms of Use" in the UI) are shown to 
 You can set terms like this:
 
 ``curl -X PUT http://localhost:8080/api/admin/settings/:ApplicationTermsOfUse --upload-file /tmp/apptou.html``
+
+Save the file with UTF-8 encoding. Files saved in another encoding, such as Windows-1252 or ISO-8859-1 (common for files created on Windows), may not display accented characters correctly. On Linux, you can check the encoding of the file with ``file /tmp/apptou.html`` and convert it to UTF-8 with ``iconv -f WINDOWS-1252 -t UTF-8 /tmp/apptou.html > /tmp/apptou_utf8.html``.
+
+If curl reports that it cannot open or read the file, check the path and the file permissions before trying again, so that the terms are not left blank. To check the terms that were saved, see :ref:`api-get-app-tou` in the API Guide.
 
 To delete terms:
 
@@ -5781,7 +5824,7 @@ That repository also includes scripts that implement the lookup for specific ser
 
 The commands below should give you an idea of how to load the configuration, but you'll want to study the examples and make decisions about which configuration to use:
 
-``wget https://gdcc.github.io/dataverse-external-vocab-support/examples/config/cvoc-conf.json``
+``wget https://gdcc.github.io/dataverse-external-vocab-support/services/skosmos/examples/cvoc-conf.json``
 
 ``curl -X PUT --upload-file cvoc-conf.json http://localhost:8080/api/admin/settings/:CVocConf``
 
@@ -5908,7 +5951,7 @@ For example:
 :ExternalValidationAdminOverride
 ++++++++++++++++++++++++++++++++
 
-When set to ``true``, this setting allows a superuser to publish and/or update Dataverse collections and datasets bypassing the external validation checks (specified by the settings above). In an event where an external script is reporting validation failures that appear to be in error, this option gives an admin with superuser privileges a quick way to publish the dataset or update a collection for the user. 
+When set to ``true``, this setting allows a superuser account or a user with the ActAsSuperuser permission on the relevant dvobject to publish and/or update Dataverse collections and datasets bypassing the external validation checks (specified by the settings above). In an event where an external script is reporting validation failures that appear to be in error, this option gives an admin with superuser privileges a quick way to publish the dataset or update a collection for the user.
 
 .. _:FileCategories:
 

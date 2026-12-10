@@ -58,7 +58,8 @@ public class JSONLDUtil {
 
     private static final Logger logger = Logger.getLogger(JSONLDUtil.class.getCanonicalName());
     
-    private static final CachingDocumentLoader CACHED_LOADER = new CachingDocumentLoader(null);
+    private static final BundledContextDocumentLoader BUNDLED_CONTEXT_LOADER =
+            new BundledContextDocumentLoader();
 
     /*
      * private static Map<String, String> populateContext(JsonValue json) {
@@ -83,7 +84,7 @@ public class JSONLDUtil {
 
         DatasetVersion dsv = new DatasetVersion();
 
-        JsonObject jsonld = decontextualizeJsonLD(jsonLDBody);
+        JsonObject jsonld = decontextualizeJsonLDOrBadRequest(jsonLDBody);
         if (migrating) {
             Optional<GlobalId> maybePid = PidProvider.parse(jsonld.getString("@id"));
             if (maybePid.isPresent()) {
@@ -125,8 +126,16 @@ public class JSONLDUtil {
 
     public static DatasetVersion updateDatasetVersionMDFromJsonLD(DatasetVersion dsv, String jsonLDBody,
             MetadataBlockServiceBean metadataBlockSvc, DatasetFieldServiceBean datasetFieldSvc, boolean append, boolean migrating, LicenseServiceBean licenseSvc) {
-        JsonObject jsonld = decontextualizeJsonLD(jsonLDBody);
+        JsonObject jsonld = decontextualizeJsonLDOrBadRequest(jsonLDBody);
         return updateDatasetVersionMDFromJsonLD(dsv, jsonld, metadataBlockSvc, datasetFieldSvc, append, migrating, licenseSvc);
+    }
+
+    private static JsonObject decontextualizeJsonLDOrBadRequest(String jsonLDString) {
+        JsonObject jsonld = decontextualizeJsonLD(jsonLDString);
+        if (jsonld == null) {
+            throw new BadRequestException("Unable to process JSON-LD metadata. Remote contexts must be supported.");
+        }
+        return jsonld;
     }
 
     /**
@@ -564,9 +573,9 @@ public class JSONLDUtil {
             JsonObject jsonld = JsonUtil.getJsonObject(jsonLDString);
             JsonDocument doc = JsonDocument.of(jsonld);
             // Use JsonLd to expand/compact to localContext
-            JsonArray array = JsonLd.expand(doc).loader(CACHED_LOADER).get();
+            JsonArray array = JsonLd.expand(doc).loader(BUNDLED_CONTEXT_LOADER).get();
             jsonld = JsonLd.compact(JsonDocument.of(array), JsonDocument.of(JsonUtil.createObjectBuilder().build()))
-                    .loader(CACHED_LOADER).get();
+                    .loader(BUNDLED_CONTEXT_LOADER).get();
             // jsonld = array.getJsonObject(0);
             logger.fine("Decontextualized object: " + jsonld);
             return jsonld;
@@ -584,10 +593,10 @@ public class JSONLDUtil {
         JsonDocument doc = JsonDocument.of(jsonldObj);
         JsonArray array = null;
         try {
-            array = JsonLd.expand(doc).loader(CACHED_LOADER).get();
+            array = JsonLd.expand(doc).loader(BUNDLED_CONTEXT_LOADER).get();
 
             jsonldObj = JsonLd.compact(JsonDocument.of(array), JsonDocument.of(JSONLDUtil.getContext(localContext)))
-                    .loader(CACHED_LOADER).get();
+                    .loader(BUNDLED_CONTEXT_LOADER).get();
             logger.fine("Compacted: " + jsonldObj.toString());
             return jsonldObj;
         } catch (JsonLdError e) {

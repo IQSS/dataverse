@@ -31,6 +31,7 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.ByteArrayInputStream;
 import java.io.UnsupportedEncodingException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -365,14 +366,11 @@ public class SearchIT {
     
     
     /*
-     * Note: this test does a lot of checking for permissions with / without privlidged api key.
-     * Thumbnails access is the same with/without that access as of 4.9.4 --MAD
-     * 
-     * If permissions come into play for thumbnails, the deprecated UtilIT.getInputStreamFromUnirest
-     * should be repaired to actually use api keys
+     * This test checks thumbnail access with and without permission to view unpublished dataset content.
+     * A user without that permission sees the public thumbnail when the selected thumbnail is a draft file.
      */
     @Test
-    public void testDatasetThumbnail() {
+    public void testDatasetThumbnail() throws IOException {
         logger.info("BEGIN testDatasetThumbnail");
 
         Response createUser = UtilIT.createRandomUser();
@@ -430,10 +428,10 @@ public class SearchIT {
             Logger.getLogger(SearchIT.class.getName()).log(Level.SEVERE, "Failed to generate a base64 thumbnail from the file trees.png");
         }
         
-        InputStream inputStream1creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
+        InputStream inputStream1creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
         assertNotEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream1creator));
 
-        InputStream inputStream1guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
+        InputStream inputStream1guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
         assertNotEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream1guest));
  
 
@@ -508,12 +506,14 @@ public class SearchIT {
         getThumbnail3.prettyPrint();
         getThumbnail3.then().assertThat()
                 //                .body("data.datasetThumbnail", CoreMatchers.equalTo("randomFromDataFile" + dataFileId1))
-                .body("data.datasetThumbnailBase64image", CoreMatchers.equalTo(treesAsBase64))
+                .body("data.datasetThumbnailBase64image", CoreMatchers.notNullValue())
                 .body("data.isUseGenericThumbnail", CoreMatchers.equalTo(false))
                 // This dataFileId is null because of automatic thumbnail selection.
                 .body("data.dataFileId", CoreMatchers.equalTo(dataFileId1.toString()))
                 .body("data.datasetLogoPresent", CoreMatchers.equalTo(false))
                 .statusCode(200);
+        assertThumbnailImagesEqual(treesAsBase64,
+                JsonPath.from(getThumbnail3.body().asString()).getString("data.datasetThumbnailBase64image"));
 
         
         Response getThumbnailImageA = UtilIT.getDatasetThumbnail(datasetPersistentId, apiToken); //
@@ -540,11 +540,11 @@ public class SearchIT {
             Logger.getLogger(SearchIT.class.getName()).log(Level.SEVERE, null, ex);
         }
 
-        InputStream inputStream2creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
-        assertEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream2creator));
+        InputStream inputStream2creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
+        assertThumbnailImagesEqual(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream2creator));
 
-        InputStream inputStream2guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
-        assertEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream2guest));
+        InputStream inputStream2guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
+        assertThumbnailImagesEqual(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream2guest));
 
         String leadingStringToRemove = FileUtil.DATA_URI_SCHEME;
         System.out.println("before: " + treesAsBase64);
@@ -596,26 +596,29 @@ public class SearchIT {
 
         Response switchToSecondDataFileThumbnail = UtilIT.useThumbnailFromDataFile(datasetPersistentId, dataFileId2, apiToken);
         switchToSecondDataFileThumbnail.prettyPrint();
-        switchToSecondDataFileThumbnail.then().assertThat()
-                .body("data.message", CoreMatchers.equalTo("Thumbnail set to " + dataverseProjectLogoAsBase64))
-                .statusCode(200);
-
+        switchToSecondDataFileThumbnail.then().assertThat().statusCode(200);
+        assertThumbnailMessageImageEquals(dataverseProjectLogoAsBase64, switchToSecondDataFileThumbnail,
+                "Thumbnail set to ");
         logger.info("Second DataFile has been uploaded and switched to as the thumbnail:");
         Response getThumbnail4 = UtilIT.getDatasetThumbnailMetadata(datasetId, apiToken);
         getThumbnail4.prettyPrint();
         getThumbnail4.then().assertThat()
                 //                .body("data.datasetThumbnail", CoreMatchers.equalTo("dataverseproject.png"))
-                .body("data.datasetThumbnailBase64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
+                .body("data.datasetThumbnailBase64image", CoreMatchers.notNullValue())
                 .body("data.isUseGenericThumbnail", CoreMatchers.equalTo(false))
                 .body("data.dataFileId", CoreMatchers.equalTo(dataFileId2.toString()))
                 .body("data.datasetLogoPresent", CoreMatchers.equalTo(false))
                 .statusCode(200);
+        assertThumbnailImagesEqual(dataverseProjectLogoAsBase64,
+                JsonPath.from(getThumbnail4.body().asString()).getString("data.datasetThumbnailBase64image"));
 
-        InputStream inputStream3creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
-        assertEquals(dataverseProjectLogoAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream3creator));
+        InputStream inputStream3creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
+        assertThumbnailImagesEqual(dataverseProjectLogoAsBase64,
+                UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream3creator));
 
-        InputStream inputStream3guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
-        assertEquals(dataverseProjectLogoAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream3guest));
+        InputStream inputStream3guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
+        assertThumbnailImagesEqual(treesAsBase64,
+                UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream3guest));
 
         Response search3 = UtilIT.search("id:dataset_" + datasetId + "_draft", apiToken);
         search3.prettyPrint();
@@ -626,11 +629,14 @@ public class SearchIT {
         Response thumbnailCandidates2 = UtilIT.showDatasetThumbnailCandidates(datasetPersistentId, apiToken);
         thumbnailCandidates2.prettyPrint();
         thumbnailCandidates2.then().assertThat()
-                .body("data[0].base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
-                .body("data[0].dataFileId", CoreMatchers.equalTo(dataFileId2.intValue()))
-                .body("data[1].base64image", CoreMatchers.equalTo(treesAsBase64))
-                .body("data[1].dataFileId", CoreMatchers.equalTo(dataFileId1.intValue()))
+                .body("data.size()", CoreMatchers.equalTo(2))
+                .body("data.find { it.dataFileId == " + dataFileId2 + " }.base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
+                .body("data.find { it.dataFileId == " + dataFileId1 + " }.base64image", CoreMatchers.equalTo(treesAsBase64))
                 .statusCode(200);
+        assertThumbnailImagesEqual(dataverseProjectLogoAsBase64,
+                JsonPath.from(thumbnailCandidates2.body().asString()).getString("data[0].base64image"));
+        assertThumbnailImagesEqual(treesAsBase64,
+                JsonPath.from(thumbnailCandidates2.body().asString()).getString("data[1].base64image"));
 
         //Add Failing Test logo file too big
         //Size limit hardcoded in systemConfig.getUploadLogoSizeLimit
@@ -657,9 +663,8 @@ public class SearchIT {
 
         Response overrideThumbnail = UtilIT.uploadDatasetLogo(datasetPersistentId, datasetLogo, apiToken);
         overrideThumbnail.prettyPrint();
-        overrideThumbnail.then().assertThat()
-                .body("data.message", CoreMatchers.equalTo("Thumbnail is now " + datasetLogoAsBase64))
-                .statusCode(200);
+        overrideThumbnail.then().assertThat().statusCode(200);
+        assertThumbnailMessageImageEquals(datasetLogoAsBase64, overrideThumbnail, "Thumbnail is now ");
 
         logger.info("Dataset logo has been uploaded and becomes the thumbnail:");
         Response getThumbnail5 = UtilIT.getDatasetThumbnailMetadata(datasetId, apiToken);
@@ -667,15 +672,17 @@ public class SearchIT {
         getThumbnail5.then().assertThat()
                 //                .body("data.datasetThumbnail", CoreMatchers.equalTo(null))
                 .body("data.isUseGenericThumbnail", CoreMatchers.equalTo(false))
-                .body("data.datasetThumbnailBase64image", CoreMatchers.equalTo(datasetLogoAsBase64))
+                .body("data.datasetThumbnailBase64image", CoreMatchers.notNullValue())
                 .body("data.datasetLogoPresent", CoreMatchers.equalTo(true))
                 .statusCode(200);
+        assertThumbnailImagesEqual(datasetLogoAsBase64,
+                JsonPath.from(getThumbnail5.body().asString()).getString("data.datasetThumbnailBase64image"));
 
-        InputStream inputStream4creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
-        assertEquals(datasetLogoAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream4creator));
+        InputStream inputStream4creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
+        assertThumbnailImagesEqual(datasetLogoAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream4creator));
 
-        InputStream inputStream4guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
-        assertEquals(datasetLogoAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream4guest));
+        InputStream inputStream4guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
+        assertThumbnailImagesEqual(datasetLogoAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream4guest));
 
         Response search4 = UtilIT.search("id:dataset_" + datasetId + "_draft", apiToken);
         search4.prettyPrint();
@@ -689,13 +696,17 @@ public class SearchIT {
         logger.fine("dataverseProjectLogoAsBase64: " + dataverseProjectLogoAsBase64);
         logger.fine("treesAsBase64:                " + treesAsBase64);
         thumbnailCandidates3.then().assertThat()
-                .body("data[0].base64image", CoreMatchers.equalTo(datasetLogoAsBase64))
-                .body("data[0].dataFileId", CoreMatchers.equalTo(null))
-                .body("data[1].base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
-                .body("data[1].dataFileId", CoreMatchers.equalTo(dataFileId2.intValue()))
-                .body("data[2].base64image", CoreMatchers.equalTo(treesAsBase64))
-                .body("data[2].dataFileId", CoreMatchers.equalTo(dataFileId1.intValue()))
+                .body("data.size()", CoreMatchers.equalTo(3))
+                .body("data.find { it.dataFileId == null }.base64image", CoreMatchers.equalTo(datasetLogoAsBase64))
+                .body("data.find { it.dataFileId == " + dataFileId2 + " }.base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
+                .body("data.find { it.dataFileId == " + dataFileId1 + " }.base64image", CoreMatchers.equalTo(treesAsBase64))
                 .statusCode(200);
+        assertThumbnailImagesEqual(datasetLogoAsBase64,
+                JsonPath.from(thumbnailCandidates3.body().asString()).getString("data[0].base64image"));
+        assertThumbnailImagesEqual(dataverseProjectLogoAsBase64,
+                JsonPath.from(thumbnailCandidates3.body().asString()).getString("data[1].base64image"));
+        assertThumbnailImagesEqual(treesAsBase64,
+                JsonPath.from(thumbnailCandidates3.body().asString()).getString("data[2].base64image"));
 
         Response deleteDatasetLogo = UtilIT.removeDatasetThumbnail(datasetPersistentId, apiToken);
         deleteDatasetLogo.prettyPrint();
@@ -712,10 +723,10 @@ public class SearchIT {
                 .body("data.datasetLogoPresent", CoreMatchers.equalTo(false))
                 .statusCode(200);
         
-        InputStream inputStream5creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
+        InputStream inputStream5creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
         assertNotEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream5creator));
 
-        InputStream inputStream5guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
+        InputStream inputStream5guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
         assertNotEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream5guest));
         
         Response getThumbnailImageB = UtilIT.getDatasetThumbnail(datasetPersistentId, apiToken); //
@@ -735,17 +746,19 @@ public class SearchIT {
         Response thumbnailCandidates4 = UtilIT.showDatasetThumbnailCandidates(datasetPersistentId, apiToken);
         thumbnailCandidates4.prettyPrint();
         thumbnailCandidates4.then().assertThat()
-                .body("data[0].base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
-                .body("data[0].dataFileId", CoreMatchers.equalTo(dataFileId2.intValue()))
-                .body("data[1].base64image", CoreMatchers.equalTo(treesAsBase64))
-                .body("data[1].dataFileId", CoreMatchers.equalTo(dataFileId1.intValue()))
+                .body("data.size()", CoreMatchers.equalTo(2))
+                .body("data.find { it.dataFileId == " + dataFileId2 + " }.base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
+                .body("data.find { it.dataFileId == " + dataFileId1 + " }.base64image", CoreMatchers.equalTo(treesAsBase64))
                 .statusCode(200);
+        assertThumbnailImagesEqual(dataverseProjectLogoAsBase64,
+                JsonPath.from(thumbnailCandidates4.body().asString()).getString("data[0].base64image"));
+        assertThumbnailImagesEqual(treesAsBase64,
+                JsonPath.from(thumbnailCandidates4.body().asString()).getString("data[1].base64image"));
 
         Response switchtoFirstDataFileThumbnail = UtilIT.useThumbnailFromDataFile(datasetPersistentId, dataFileId1, apiToken);
         switchtoFirstDataFileThumbnail.prettyPrint();
-        switchtoFirstDataFileThumbnail.then().assertThat()
-                .body("data.message", CoreMatchers.equalTo("Thumbnail set to " + treesAsBase64))
-                .statusCode(200);
+        switchtoFirstDataFileThumbnail.then().assertThat().statusCode(200);
+        assertThumbnailMessageImageEquals(treesAsBase64, switchtoFirstDataFileThumbnail, "Thumbnail set to ");
 
         Response getThumbnailImageNoSpecialAccess99 = UtilIT.getDatasetThumbnail(datasetPersistentId, noSpecialAcessApiToken);
 //        getThumbnailImageNoSpecialAccess99.prettyPrint();
@@ -753,11 +766,25 @@ public class SearchIT {
                 .contentType("image/png")
                 .statusCode(OK.getStatusCode());
 
-        InputStream inputStream99creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
-        assertEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream99creator));
+        InputStream inputStream99creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
+        assertThumbnailImagesEqual(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream99creator));
 
-        InputStream inputStream99guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
-        assertEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream99guest));
+        InputStream inputStream99guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
+        assertThumbnailImagesEqual(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream99guest));
+
+        Response getLogoForReleasedFile = given().get("/api/datasets/" + datasetId + "/logo");
+        getLogoForReleasedFile.then().assertThat().statusCode(OK.getStatusCode());
+
+        Response switchToDraftDataFileThumbnail = UtilIT.useThumbnailFromDataFile(datasetPersistentId, dataFileId2, apiToken);
+        switchToDraftDataFileThumbnail.then().assertThat().statusCode(OK.getStatusCode());
+
+        Response getLogoForDraftFileUnauthenticated = given().get("/api/datasets/" + datasetId + "/logo");
+        getLogoForDraftFileUnauthenticated.then().assertThat().statusCode(NOT_FOUND.getStatusCode());
+
+        Response getLogoForDraftFileAsOwner = given()
+                .header(UtilIT.API_TOKEN_HTTP_HEADER, apiToken)
+                .get("/api/datasets/" + datasetId + "/logo");
+        getLogoForDraftFileAsOwner.then().assertThat().statusCode(OK.getStatusCode());
 
         Response searchResponse = UtilIT.search("id:dataset_" + datasetId, noSpecialAcessApiToken);
         searchResponse.prettyPrint();
@@ -2480,6 +2507,75 @@ public class SearchIT {
                 .statusCode(OK.getStatusCode());
     }
 
+    @Test
+    public void testSearchHighlightsEncodeUntrustedMarkup() throws IOException {
+        Response createUser = UtilIT.createRandomUser();
+        String apiToken = UtilIT.getApiTokenFromResponse(createUser);
+
+        Response createDataverseResponse = UtilIT.createRandomDataverse(apiToken);
+        createDataverseResponse.then().assertThat().statusCode(CREATED.getStatusCode());
+        String dataverseAlias = UtilIT.getAliasFromResponse(createDataverseResponse);
+
+        String searchTerm = "highlightxss" + UUID.randomUUID().toString().replace("-", "");
+        String title = "Title <b>Bob</b> <script>alert(1)</script> </span><img src=x onerror=alert(2)> " + searchTerm;
+        String description = "Description <i>formatted</i> " + searchTerm + " continues";
+        Response createDatasetResponse = UtilIT.createDataset(dataverseAlias,
+                datasetWithSearchText(title, description), apiToken);
+        createDatasetResponse.then().assertThat().statusCode(CREATED.getStatusCode());
+        Integer datasetId = UtilIT.getDatasetIdFromResponse(createDatasetResponse);
+
+        UtilIT.publishDataverseViaNativeApi(dataverseAlias, apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode());
+        UtilIT.publishDatasetViaNativeApi(datasetId, "major", apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode());
+        assertTrue(UtilIT.sleepForSearch(searchTerm, apiToken, "", 1, UtilIT.MAXIMUM_INGEST_LOCK_DURATION),
+                "Dataset with the unique search term should be indexed");
+
+        String searchPage = given()
+                .queryParam("q", searchTerm)
+                .get("/dataverse/" + dataverseAlias)
+                .then().assertThat()
+                .statusCode(OK.getStatusCode())
+                .extract().asString();
+
+        org.jsoup.nodes.Document document = org.jsoup.Jsoup.parse(searchPage);
+        org.jsoup.nodes.Element result = document.select(".datasetResult").stream()
+                .filter(datasetResult -> datasetResult.text().contains(searchTerm))
+                .findFirst()
+                .orElse(null);
+        assertNotNull(result, "Expected the published dataset search result");
+        assertTrue(result.text().contains("<b>Bob</b>"),
+                "Title markup should remain visible as text in the highlighted snippet");
+        assertTrue(result.text().contains("<script>alert(1)</script>"),
+                "Script markup should remain visible as text");
+        assertTrue(result.text().contains("</span><img src=x onerror=alert(2)>"),
+                "Injected highlight-closing markup should remain visible as text");
+        assertTrue(result.text().contains("Description formatted " + searchTerm + " continues"),
+                "The description highlight should use plain text with its HTML formatting removed");
+        assertTrue(result.select("script, img, b, i").isEmpty(),
+                "User-supplied markup must not become active elements in the result");
+        org.jsoup.select.Elements matchSpans = result.select(".search-term-match");
+        org.jsoup.nodes.Element titleMatch = matchSpans.stream()
+                .filter(match -> match.closest("a") != null)
+                .findFirst()
+                .orElse(null);
+        org.jsoup.nodes.Element descriptionMatch = matchSpans.stream()
+                .filter(match -> match.closest("a") == null)
+                .findFirst()
+                .orElse(null);
+        assertNotNull(titleMatch, "The title highlight should retain the application-generated match formatting");
+        assertNotNull(descriptionMatch,
+                "The description snippet should retain the application-generated match formatting");
+        assertEquals(searchTerm, titleMatch.text());
+        assertEquals(searchTerm, descriptionMatch.text());
+        assertTrue(result.html().contains("&lt;script&gt;alert(1)&lt;/script&gt;"),
+                "The rendered snippet should HTML-encode user-supplied script markup");
+        assertTrue(result.html().contains("&lt;b&gt;Bob&lt;/b&gt;"),
+                "The rendered snippet should HTML-encode user-supplied formatting markup");
+        assertTrue(result.html().contains("&lt;/span&gt;&lt;img src=x onerror=alert(2)&gt;"),
+                "The rendered snippet should HTML-encode markup that attempts to close the match span");
+    }
+
     // The keyword term URIs are external vocabulary terms. The retrieval URI points to a closed port, so no
     // vocabulary service is needed: indexing looks the terms up in the database all the same.
     private static final String KEYWORD_CVOC_CONF = """
@@ -2580,6 +2676,33 @@ public class SearchIT {
                 .build().toString();
     }
 
+    private static String datasetWithSearchText(String title, String description) throws IOException {
+        JsonObject dataset = JsonUtil.getJsonObject(Files.readString(Path.of("scripts/search/tests/data/dataset-finch1.json")));
+        JsonObject version = dataset.getJsonObject("datasetVersion");
+        JsonObject blocks = version.getJsonObject("metadataBlocks");
+        JsonObject citation = blocks.getJsonObject("citation");
+        JsonArrayBuilder fields = JsonUtil.createArrayBuilder();
+        for (JsonObject field : citation.getJsonArray("fields").getValuesAs(JsonObject.class)) {
+            String typeName = field.getString("typeName");
+            if ("title".equals(typeName)) {
+                fields.add(JsonUtil.createObjectBuilder(field).add("value", title));
+            } else if ("dsDescription".equals(typeName)) {
+                JsonObject descriptionValue = JsonUtil.createObjectBuilder()
+                        .add("dsDescriptionValue", primitiveField("dsDescriptionValue", description))
+                        .build();
+                fields.add(JsonUtil.createObjectBuilder(field)
+                        .add("value", JsonUtil.createArrayBuilder().add(descriptionValue)));
+            } else {
+                fields.add(field);
+            }
+        }
+        return JsonUtil.createObjectBuilder(dataset)
+                .add("datasetVersion", JsonUtil.createObjectBuilder(version)
+                        .add("metadataBlocks", JsonUtil.createObjectBuilder(blocks)
+                                .add("citation", JsonUtil.createObjectBuilder(citation).add("fields", fields))))
+                .build().toString();
+    }
+
     private static JsonObject primitiveField(String typeName, String value) {
         return JsonUtil.createObjectBuilder()
                 .add("typeName", typeName)
@@ -2587,6 +2710,35 @@ public class SearchIT {
                 .add("typeClass", "primitive")
                 .add("value", value)
                 .build();
+    }
+
+    private void assertThumbnailMessageImageEquals(String expectedImage, Response response, String messagePrefix)
+            throws IOException {
+        String message = JsonPath.from(response.body().asString()).getString("data.message");
+        assertTrue(message.startsWith(messagePrefix));
+        assertThumbnailImagesEqual(expectedImage, message.substring(messagePrefix.length()));
+    }
+
+    private void assertThumbnailImagesEqual(String expectedImage, String actualImage) throws IOException {
+        BufferedImage expected = decodeThumbnailImage(expectedImage);
+        BufferedImage actual = decodeThumbnailImage(actualImage);
+        assertNotNull(expected);
+        assertNotNull(actual);
+        assertEquals(expected.getWidth(), actual.getWidth());
+        assertEquals(expected.getHeight(), actual.getHeight());
+        for (int y = 0; y < expected.getHeight(); y++) {
+            for (int x = 0; x < expected.getWidth(); x++) {
+                assertEquals(expected.getRGB(x, y), actual.getRGB(x, y),
+                        "Thumbnail pixels differ at (" + x + ", " + y + ")");
+            }
+        }
+    }
+
+    private BufferedImage decodeThumbnailImage(String image) throws IOException {
+        String base64Image = image.startsWith(FileUtil.DATA_URI_SCHEME)
+                ? image.substring(FileUtil.DATA_URI_SCHEME.length())
+                : image;
+        return ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(base64Image)));
     }
 
     private long uploadFile(Integer datasetId, String pathToFile, String apiToken) {

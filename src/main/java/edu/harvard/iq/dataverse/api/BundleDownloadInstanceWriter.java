@@ -60,6 +60,9 @@ public class BundleDownloadInstanceWriter implements MessageBodyWriter<BundleDow
 
                 if (accessObject != null) {
                     accessObject.open();
+                    if (di.getDownloadInfo().getFileMetadata() != null) {
+                        accessObject.setFileName(di.getDownloadInfo().getFileMetadata().getLabel());
+                    }
 
                     ZipOutputStream zout = new ZipOutputStream(outstream);
 
@@ -96,6 +99,9 @@ public class BundleDownloadInstanceWriter implements MessageBodyWriter<BundleDow
                     try {
                         StorageIO<DataFile> accessObjectOrig = StoredOriginalFile.retreive(accessObject); //.retrieve(sf, (FileAccessIO) accessObject);
                         if (accessObjectOrig != null) {
+                            if (di.getDownloadInfo().getFileMetadata() != null) {
+                                accessObjectOrig.setFileName(sf.getOriginalFileName(di.getDownloadInfo().getFileMetadata()));
+                            }
                             instream = accessObjectOrig.getInputStream();
                             if (instream != null) {
                                 String origFileName = accessObjectOrig.getFileName();

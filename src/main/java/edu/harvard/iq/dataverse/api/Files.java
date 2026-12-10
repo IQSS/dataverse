@@ -190,7 +190,8 @@ public class Files extends AbstractApiBean {
         try {
             engineSvc.submit(new RestrictFileCommand(dataFile, dataverseRequest, restrict, enableAccessRequest, termsOfAccess));
         } catch (CommandException ex) {
-            return error(BAD_REQUEST, "Problem trying to update restriction status on " + dataFile.getDisplayName() + ": " + ex.getLocalizedMessage());
+            return commandExceptionResponse(ex, BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("files.api.restrict.failure.commandError"));
         }
 
         // update the dataset
@@ -201,9 +202,11 @@ public class Files extends AbstractApiBean {
             if (!TermsOfAccessValidator.isTOUAValid(dataFile.getOwner().getLatestVersion().getTermsOfAccess(), null)) {
                 return conflict(BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
             }
-            return error(BAD_REQUEST, "Problem saving datafile " + dataFile.getDisplayName() + ": " + ex.getLocalizedMessage());
+            return commandExceptionResponse(ex, BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("files.api.update.failure.commandError"));
         } catch (CommandException ex) {
-            return error(BAD_REQUEST, "Problem saving datafile " + dataFile.getDisplayName() + ": " + ex.getLocalizedMessage());
+            return commandExceptionResponse(ex, BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("files.api.update.failure.commandError"));
         }
 
         return ok("File " + dataFile.getDisplayName() + returnMessage);
@@ -404,9 +407,10 @@ public class Files extends AbstractApiBean {
             try {
                 commandEngine.submit(update_cmd);
             } catch (CommandException ex) {
-                return error(BAD_REQUEST, "Delete failed for file ID " + fileIdOrPersistentId + " (CommandException): " + ex.getMessage());
+                return commandExceptionResponse(ex, BAD_REQUEST,
+                        BundleUtil.getStringFromBundle("files.api.delete.failure.commandError"));
             } catch (EJBException ex) {
-                return error(BAD_REQUEST, "Delete failed for file ID " + fileIdOrPersistentId + "(EJBException): " + ex.getMessage());
+                return error(BAD_REQUEST, BundleUtil.getStringFromBundle("files.api.delete.failure.commandError"));
             }
     
             if (deletePhysicalFile) {
@@ -702,7 +706,7 @@ public class Files extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/uningest")
     @Operation(summary = "Uningests a data file",
-            description = "Converts an ingested tabular data file back to a regular file when the requester is a superuser.")
+            description = "Converts an ingested tabular data file back to a regular file when there was a failure or the requester is a scoped superuser.")
     public Response uningestDatafile(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id) {
 
         DataFile dataFile;
@@ -762,24 +766,24 @@ public class Files extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/reingest")
     @Operation(summary = "Reingests a data file",
-            description = "Starts ingest processing for a data file when the requester is a superuser.")
+            description = "Starts ingest processing for a data file when the requester is a scoped superuser.")
     public Response reingest(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id) {
-
         AuthenticatedUser u;
         try {
             u = getRequestAuthenticatedUserOrDie(crc);
-            if (!u.isSuperuser()) {
-                return error(FORBIDDEN, "This API call can be used by superusers only");
-            }
         } catch (WrappedResponse wr) {
             return wr.getResponse();
         }
-        
+
         DataFile dataFile;
         try {
             dataFile = findDataFileOrDie(id);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "File not found for given id.");
+        }
+
+        if (!permissionSvc.isSuperuserOn(u, dataFile)) {
+            return error(FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
 
         Dataset dataset = dataFile.getOwner();
@@ -863,16 +867,14 @@ public class Files extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/extractNcml")
     @Operation(summary = "Extracts NcML metadata",
-            description = "Extracts NcML metadata from a data file when the requester is a superuser.")
+            description = "Extracts NcML metadata from a data file when the requester is a scoped superuser.")
     public Response extractNcml(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id) {
         try {
             AuthenticatedUser au = getRequestAuthenticatedUserOrDie(crc);
-            if (!au.isSuperuser()) {
-                // We can always make a command in the future if there's a need
-                // for non-superusers to call this API.
-                return error(FORBIDDEN, "This API call can be used by superusers only");
-            }
             DataFile dataFileIn = findDataFileOrDie(id);
+            if (!permissionSvc.isSuperuserOn(au, dataFileIn)) {
+                return error(FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
+            }
             java.nio.file.Path tempLocationPath = null;
             boolean successOrFail = ingestService.extractMetadataNcml(dataFileIn, tempLocationPath);
             NullSafeJsonBuilder result = NullSafeJsonBuilder.jsonObjectBuilder()

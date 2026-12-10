@@ -12,6 +12,7 @@ import edu.harvard.iq.dataverse.DataverseServiceBean;
 import edu.harvard.iq.dataverse.MetadataBlock;
 import edu.harvard.iq.dataverse.MetadataBlockServiceBean;
 import edu.harvard.iq.dataverse.actionlogging.ActionLogRecord;
+import edu.harvard.iq.dataverse.util.FileUtil;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -47,10 +48,9 @@ import jakarta.persistence.TypedQuery;
 import jakarta.ws.rs.QueryParam;
 import jakarta.ws.rs.core.Response.Status;
 
-import java.io.BufferedInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.Paths;
 import java.util.Enumeration;
 import java.util.zip.ZipEntry;
@@ -511,37 +511,43 @@ public class DatasetFieldServiceApi extends AbstractApiBean {
     @Consumes("application/zip")
     @Path("loadpropertyfiles")
     @Operation(summary = "Loads language property files",
-            description = "Extracts uploaded language property files into the configured Dataverse language directory while rejecting ZIP entries outside that directory.")
+            description = "Extracts flat *.properties files into the configured Dataverse language directory, rejecting other file types and paths outside that directory.")
     public Response loadLanguagePropertyFile(
             @RequestBody(description = "ZIP archive containing language property files to extract.")
             File inputFile) {
         try (ZipFile file = new ZipFile(inputFile)) {
-            //Get file entries
-            Enumeration<? extends ZipEntry> entries = file.entries();
+            List<ZipEntry> entries = new ArrayList<>();
+            Enumeration<? extends ZipEntry> zipEntries = file.entries();
+            while (zipEntries.hasMoreElements()) {
+                entries.add(zipEntries.nextElement());
+            }
 
             //We will unzip files in this folder
             String dataverseLangDirectory = getDataverseLangDirectory();
 
-            //Iterate over entries
-            while (entries.hasMoreElements())
-            {
-                ZipEntry entry = entries.nextElement();
-                String dataverseLangFileName = dataverseLangDirectory + "/" + entry.getName();
-                File entryFile = new File(dataverseLangFileName);
-                String canonicalPath = entryFile.getCanonicalPath();
-                if (canonicalPath.startsWith(dataverseLangDirectory + "/")) {
-                    try (FileOutputStream fileOutput = new FileOutputStream(dataverseLangFileName)) {
+            java.nio.file.Path languageDirectoryPath = new File(dataverseLangDirectory).getCanonicalFile().toPath();
+            List<java.nio.file.Path> entryPaths = new ArrayList<>();
 
-                        InputStream is = file.getInputStream(entry);
-                        BufferedInputStream bis = new BufferedInputStream(is);
-
-                        while (bis.available() > 0) {
-                            fileOutput.write(bis.read());
-                        }
+            for (ZipEntry entry : entries) {
+                String entryName = entry.getName();
+                if (entry.isDirectory() || !entryName.endsWith(".properties")) {
+                    return Response.status(400).entity("The zip file must contain only *.properties files and no directories").build();
+                }
+                java.nio.file.Path entryPath = languageDirectoryPath.resolve(entryName).toFile().getCanonicalFile().toPath();
+                boolean isOutsideLanguageDirectory = !entryPath.startsWith(languageDirectoryPath);
+                if (!FileUtil.isSafeFileName(entryName) || isOutsideLanguageDirectory) {
+                    if (isOutsideLanguageDirectory) {
+                        logger.log(Level.SEVERE, "Zip Slip prevented: uploaded zip file tried to write to {}", entryPath);
                     }
-                } else {
-                    logger.log(Level.SEVERE, "Zip Slip prevented: uploaded zip file tried to write to {}", canonicalPath);
                     return Response.status(400).entity("The zip file includes an illegal file path").build();
+                }
+                entryPaths.add(entryPath);
+            }
+
+            for (int i = 0; i < entries.size(); i++) {
+                ZipEntry entry = entries.get(i);
+                try (InputStream is = file.getInputStream(entry)) {
+                    Files.copy(is, entryPaths.get(i), StandardCopyOption.REPLACE_EXISTING);
                 }
             }
         }

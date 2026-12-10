@@ -8,6 +8,7 @@ import edu.harvard.iq.dataverse.dataset.DatasetThumbnail;
 import edu.harvard.iq.dataverse.engine.TestCommandContext;
 import edu.harvard.iq.dataverse.engine.TestDataverseEngine;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.SystemConfig;
 import org.junit.jupiter.api.AfterAll;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -26,6 +28,9 @@ public class UpdateDatasetThumbnailCommandTest {
     private Dataset dataset;
     private Long unfindableFile = 1l;
     private Long thumbnailUnexpectedlyAbsent = 2l;
+    private Long thumbnailWithoutOwner = 3l;
+    private Long thumbnailOwnedByAnotherDataset = 4l;
+    private Long deaccessionedThumbnail = 5l;
 
     public UpdateDatasetThumbnailCommandTest() {
     }
@@ -41,6 +46,7 @@ public class UpdateDatasetThumbnailCommandTest {
     @BeforeEach
     public void setUp() {
         dataset = new Dataset();
+        dataset.setId(1L);
         testEngine = new TestDataverseEngine(new TestCommandContext() {
 
             @Override
@@ -52,7 +58,26 @@ public class UpdateDatasetThumbnailCommandTest {
                         if (object == unfindableFile) {
                             return null;
                         } else if (object == thumbnailUnexpectedlyAbsent) {
+                            DataFile dataFile = new DataFile();
+                            dataFile.setOwner(dataset);
+                            return dataFile;
+                        } else if (object == thumbnailWithoutOwner) {
                             return new DataFile();
+                        } else if (object == thumbnailOwnedByAnotherDataset) {
+                            DataFile dataFile = new DataFile();
+                            Dataset anotherDataset = new Dataset();
+                            anotherDataset.setId(2L);
+                            dataFile.setOwner(anotherDataset);
+                            return dataFile;
+                        } else if (object == deaccessionedThumbnail) {
+                            DataFile dataFile = new DataFile() {
+                                @Override
+                                public boolean isDeaccessioned() {
+                                    return true;
+                                }
+                            };
+                            dataFile.setOwner(dataset);
+                            return dataFile;
                         } else {
                             return null;
                         }
@@ -80,6 +105,11 @@ public class UpdateDatasetThumbnailCommandTest {
                     @Override
                     public String getDataverseSiteUrl() {
                         return "https://dataverse.example.edu";
+                    }
+
+                    @Override
+                    public long getUploadLogoSizeLimit() {
+                        return 1;
                     }
 
                 };
@@ -124,6 +154,17 @@ public class UpdateDatasetThumbnailCommandTest {
     }
 
     @Test
+    public void testSetNonDatasetFileAsThumbnailExceedsSizeLimit() {
+        UserFacingIllegalCommandException exception = assertThrows(UserFacingIllegalCommandException.class,
+                () -> testEngine.submit(new UpdateDatasetThumbnailCommand(null, dataset,
+                        UpdateDatasetThumbnailCommand.UserIntent.setNonDatasetFileAsThumbnail, null,
+                        new ByteArrayInputStream(new byte[]{1, 2}))));
+
+        assertEquals(BundleUtil.getStringFromBundle("datasets.api.thumbnail.fileToLarge", List.of("1")),
+                exception.getMessage());
+    }
+
+    @Test
     public void testSetDatasetFileAsThumbnailFileNull() {
         String expected = "A file was not selected to be the new dataset thumbnail.";
         String actual = null;
@@ -163,6 +204,45 @@ public class UpdateDatasetThumbnailCommandTest {
         }
         assertEquals(expected, actual);
         assertNull(datasetThumbnail);
+    }
+
+    @Test
+    public void testSetDatasetFileAsThumbnailWithoutOwner() {
+        String expected = BundleUtil.getStringFromBundle("datasets.api.thumbnail.fileNotOwnedByDataset");
+        String actual = null;
+        try {
+            testEngine.submit(new UpdateDatasetThumbnailCommand(null, dataset,
+                    UpdateDatasetThumbnailCommand.UserIntent.setDatasetFileAsThumbnail, thumbnailWithoutOwner, null));
+        } catch (CommandException ex) {
+            actual = ex.getMessage();
+        }
+        assertEquals(expected, actual);
+    }
+
+    @Test
+    public void testSetDatasetFileAsThumbnailOwnedByAnotherDataset() {
+        String expected = BundleUtil.getStringFromBundle("datasets.api.thumbnail.fileNotOwnedByDataset");
+        String actual = null;
+        try {
+            testEngine.submit(new UpdateDatasetThumbnailCommand(null, dataset,
+                    UpdateDatasetThumbnailCommand.UserIntent.setDatasetFileAsThumbnail, thumbnailOwnedByAnotherDataset, null));
+        } catch (CommandException ex) {
+            actual = ex.getMessage();
+        }
+        assertEquals(expected, actual);
+    }
+
+    @Test
+    public void testSetDeaccessionedFileAsThumbnail() {
+        String expected = BundleUtil.getStringFromBundle("datasets.api.thumbnail.fileDeaccessioned");
+        String actual = null;
+        try {
+            testEngine.submit(new UpdateDatasetThumbnailCommand(null, dataset,
+                    UpdateDatasetThumbnailCommand.UserIntent.setDatasetFileAsThumbnail, deaccessionedThumbnail, null));
+        } catch (CommandException ex) {
+            actual = ex.getMessage();
+        }
+        assertEquals(expected, actual);
     }
 
 }

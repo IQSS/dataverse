@@ -1,11 +1,13 @@
 package edu.harvard.iq.dataverse.engine.command.impl;
 
 import edu.harvard.iq.dataverse.Dataset;
+import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
 import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandExecutionException;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.PermissionException;
 import edu.harvard.iq.dataverse.pidproviders.PidProvider;
 import edu.harvard.iq.dataverse.pidproviders.PidUtil;
@@ -53,14 +55,14 @@ public class ImportDatasetCommand extends AbstractCreateDatasetCommand {
     @Override
     protected void additionalParameterTests(CommandContext ctxt) throws CommandException {
         
-        if ( ! getUser().isSuperuser() ) {
-            throw new PermissionException("ImportDatasetCommand can only be issued by a super-user.", this, Collections.emptySet(), getDataset());
+        if ( !ctxt.permissions().isSuperuserOn(getUser(), getDataset().getOwner())) {
+            throw new PermissionException("ImportDatasetCommand can only be issued by a super-user or scoped superuser.", this, Collections.emptySet(), getDataset());
         }
         
         Dataset ds = getDataset();
         
         if ( isEmpty(ds.getIdentifier()) ) {
-            throw new IllegalCommandException("Imported datasets must have a persistent global identifier.", this);
+            throw new UserFacingIllegalCommandException("Imported datasets must have a persistent global identifier.", this);
         }
         
         if ( ! ctxt.dvObjects().isGlobalIdLocallyUnique(ds.getGlobalId()) ) {

@@ -164,8 +164,7 @@ public class Access extends AbstractApiBean {
         // This will throw a ForbiddenException if access isn't authorized:
         checkAuthorization(req.getUser(), df);
 
-        // Default to latest file metadata.
-        FileMetadata fileMetadata = df.getFileMetadata();
+        FileMetadata fileMetadata;
         if (version != null) {
             try {
                 DatasetVersion datasetVersion = getDatasetVersionFromVersion(crc, df.getOwner().getId().toString(), version);
@@ -176,9 +175,12 @@ public class Access extends AbstractApiBean {
                 if (fileMetadata == null) {
                     return badRequest("File not found in dataset version: " + version);
                 }
+                fileMetadata = getFileMetadataToExport(df, fileMetadata.getId(), req);
             } catch (WrappedResponse wr) {
                 return wr.getResponse();
             }
+        } else {
+            fileMetadata = getFileMetadataToExport(df, null, req);
         }
         String dataCitationFormatted = (new DataCitation(fileMetadata)).toString(format, true, false);
 
@@ -230,6 +232,7 @@ public class Access extends AbstractApiBean {
         BundleDownloadInstance downloadInstance = new BundleDownloadInstance(dInfo);
 
         FileMetadata fileMetadata = getFileMetadataToExport(df, fileMetadataId, req);
+        dInfo.setFileMetadata(fileMetadata);
         
         downloadInstance.setFileCitationEndNote(new DataCitation(fileMetadata).toEndNoteString());
         downloadInstance.setFileCitationRIS(new DataCitation(fileMetadata).toRISString());
@@ -387,6 +390,7 @@ public class Access extends AbstractApiBean {
         }
 
         DownloadInfo dInfo = new DownloadInfo(df);
+        dInfo.setFileMetadata(getFileMetadataToExport(df, null, req));
 
         logger.fine("checking if thumbnails are supported on this file.");
         if (FileUtil.isThumbnailSupported(df)) {
@@ -759,7 +763,7 @@ public class Access extends AbstractApiBean {
 
         DataverseRequest req = createDataverseRequest(getRequestUser(crc));
         dataFile = findDataFileUserCanSeeOrDieWrapper(fileId, req);
-        
+
         // This will throw a ForbiddenException if access isn't authorized:
         checkAuthorization(req.getUser(), dataFile);
 
@@ -943,6 +947,7 @@ public class Access extends AbstractApiBean {
         if (!publiclyAvailable) {
             checkAuthorization(req.getUser(), df);
         }
+        dInfo.setFileMetadata(getFileMetadataToExport(df, null, req));
         
         return downloadInstance;
     }
@@ -1321,6 +1326,14 @@ public class Access extends AbstractApiBean {
         } catch (FileDownloadServiceBean.MultipleDatasetsException e) {
             return error(BAD_REQUEST, BundleUtil.getStringFromBundle("access.api.download.failure.multipleDatasets"));
         }
+        Map<Long, FileMetadata> visibleFileMetadata = new HashMap<>();
+        for (DataFile dataFile : selectedDataFiles) {
+            try {
+                visibleFileMetadata.put(dataFile.getId(), getFileMetadataToExport(dataFile, null, req));
+            } catch (ForbiddenException e) {
+                visibleFileMetadata.put(dataFile.getId(), null);
+            }
+        }
         if(!selectedDataFiles.isEmpty()) {
 
             for (DataFile df : selectedDataFiles) {
@@ -1347,7 +1360,8 @@ public class Access extends AbstractApiBean {
             if (useCustomZipService) {
                 URI redirect_uri = null;
                 try {
-                    redirect_uri = handleCustomZipDownload(user, customZipServiceUrl, authorizedDatafiles, uriInfo, headers, donotwriteGBResponse, getOrig);
+                    redirect_uri = handleCustomZipDownload(user, customZipServiceUrl, authorizedDatafiles, uriInfo,
+                            headers, donotwriteGBResponse, getOrig, visibleFileMetadata);
                 } catch (WebApplicationException wae) {
                     throw wae;
                 }
@@ -1425,9 +1439,11 @@ public class Access extends AbstractApiBean {
                                 size = file.getFilesize();
                             }
                             if (sizeTotal + size < zipDownloadSizeLimit) {
-                                sizeTotal += zipper.addFileToZipStream(file, getOriginal);
+                                sizeTotal += zipper.addFileToZipStream(file, getOriginal,
+                                        visibleFileMetadata.get(file.getId()));
                             } else {
-                                String fileName = file.getFileMetadata().getLabel();
+                                FileMetadata fileMetadata = visibleFileMetadata.get(file.getId());
+                                String fileName = fileMetadata == null ? "File" : fileMetadata.getLabel();
                                 String mimeType = file.getContentType();
 
                                 zipper.addToManifest(fileName + " (" + mimeType + ") " + " skipped because the total size of the download bundle exceeded the limit of " + zipDownloadSizeLimit + " bytes.\r\n");
@@ -1435,7 +1451,9 @@ public class Access extends AbstractApiBean {
                         } else {
                             boolean embargoed = FileUtil.isActivelyEmbargoed(file);
                             boolean retentionExpired = FileUtil.isRetentionExpired(file);
-                            String manifestEntry = file.getFileMetadata().getLabel() + " IS " + (
+                            FileMetadata fileMetadata = visibleFileMetadata.get(file.getId());
+                            String fileName = fileMetadata == null ? "File" : fileMetadata.getLabel();
+                            String manifestEntry = fileName + " IS " + (
                                     embargoed ? "EMBARGOED" :
                                             retentionExpired ? "RETENTIONEXPIRED" :
                                             file.isRestricted() ? "RESTRICTED" :
@@ -1470,68 +1488,6 @@ public class Access extends AbstractApiBean {
             return Response.ok(stream).build();
         }
         return error(BAD_REQUEST, BundleUtil.getStringFromBundle("access.api.download.failure.noFiles"));
-    }
-
-    /* 
-     * Geting rid of the tempPreview API - it's always been a big, fat hack. 
-     * the edit files page is now using the Base64 image strings in the preview 
-     * URLs, just like the search and dataset pages.
-    @Path("tempPreview/{fileSystemId}")
-    @GET
-    @Produces({"image/png"})
-    public InputStream tempPreview(@PathParam("fileSystemId") String fileSystemId, @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response) {
-
-    }*/
-    
-        
-
-    // TODO: Rather than only supporting looking up files by their database IDs, consider supporting persistent identifiers.
-    @Path("fileCardImage/{fileId}")
-    @GET
-    @Produces({ "image/png" })
-    @AuthRequired
-    @Operation(summary = "Returns a data file card image",
-            description = "Returns a generated thumbnail image for a data file when the file type supports thumbnail generation.")
-    @APIResponse(responseCode = "200",
-            description = "PNG thumbnail image for the data file.",
-            content = @Content(mediaType = "image/png",
-                    schema = @Schema(type = SchemaType.STRING, format = "binary")))
-    public InputStream fileCardImage(@Context ContainerRequestContext crc,
-            @Parameter(description = "Data file id used to locate the card image.", required = true)
-            @PathParam("fileId") Long fileId,
-            @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response) /*throws NotFoundException, ServiceUnavailableException, PermissionDeniedException, AuthorizationRequiredException*/ {
-
-
-
-        DataFile df = dataFileService.find(fileId);
-        DataverseRequest req = createDataverseRequest(getRequestUser(crc));
-        if (df == null || (df.isLocallyFAIR() && !permissionSvc.hasLocallyFAIRAccess(req, df))) {
-            logger.warning("Preview: datafile service could not locate a DataFile object for id "+fileId+"!");
-            return null; 
-        }
-        
-        StorageIO<DataFile> thumbnailDataAccess = null;
-        
-        try {
-            StorageIO<DataFile> dataAccess = df.getStorageIO();
-            if (dataAccess != null) { // && dataAccess.isLocalFile()) {
-                dataAccess.open();
-
-                if ("application/pdf".equalsIgnoreCase(df.getContentType())
-                        || df.isImage()
-                        || "application/zipped-shapefile".equalsIgnoreCase(df.getContentType())) {
-
-                    thumbnailDataAccess = ImageThumbConverter.getImageThumbnailAsInputStream(dataAccess, 48);
-                    if (thumbnailDataAccess != null && thumbnailDataAccess.getInputStream() != null) {
-                        return thumbnailDataAccess.getInputStream();
-                    }
-                }
-            }
-        } catch (IOException ioEx) {
-            return null;
-        }
-
-        return null; 
     }
 
     @Path("dvCardImage/{dataverseId}")
@@ -1863,8 +1819,8 @@ public class Access extends AbstractApiBean {
         try {
             engineSvc.submit(new UpdateDatasetVersionCommand(dataset, dataverseRequest));
         } catch (CommandException ex) {
-            List<String> args = Arrays.asList(dataset.getDisplayName(), ex.getLocalizedMessage());
-            return error(BAD_REQUEST, BundleUtil.getStringFromBundle("access.api.fileAccess.failure.noSave", args));
+            return commandExceptionResponse(ex, BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("access.api.fileAccess.failure.noSave"));
         }
 
         String text = allowRequest ? BundleUtil.getStringFromBundle("access.api.allowRequests.allows") : BundleUtil.getStringFromBundle("access.api.allowRequests.disallows");
@@ -1943,9 +1899,12 @@ public class Access extends AbstractApiBean {
             }
 
             engineSvc.submit(new RequestAccessCommand(dataverseRequest, dataFile, guestbookResponse, true));
-        } catch (CommandException | JsonParseException ex) {
-            List<String> args = Arrays.asList(dataFile.getDisplayName(), ex.getLocalizedMessage());
-            return error(BAD_REQUEST, BundleUtil.getStringFromBundle("access.api.requestAccess.failure.commandError", args));
+        } catch (CommandException ex) {
+            return commandExceptionResponse(ex, BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("access.api.requestAccess.failure.commandError"));
+        } catch (JsonParseException ex) {
+            return error(BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("access.api.requestAccess.failure.parseError"));
         }
         
         List<String> args = Arrays.asList(dataFile.getDisplayName());
@@ -1995,7 +1954,7 @@ public class Access extends AbstractApiBean {
         }
 
 
-        if (!(dataverseRequest.getAuthenticatedUser().isSuperuser() || permissionService.requestOn(dataverseRequest, dataFile).has(Permission.ManageFilePermissions))) {
+        if (!(permissionService.isSuperuserOn(dataverseRequest.getAuthenticatedUser(), dataFile) || permissionService.requestOn(dataverseRequest, dataFile).has(Permission.ManageFilePermissions))) {
             return error(FORBIDDEN, BundleUtil.getStringFromBundle("access.api.rejectAccess.failure.noPermissions"));
         }
 
@@ -2084,8 +2043,8 @@ public class Access extends AbstractApiBean {
             }
 
         } catch (CommandException ex) {
-            List<String> args = Arrays.asList(dataFile.getDisplayName(), ex.getLocalizedMessage());
-            return error(BAD_REQUEST, BundleUtil.getStringFromBundle("access.api.grantAccess.failure.commandError", args));
+            return commandExceptionResponse(ex, BAD_REQUEST,
+                    BundleUtil.getStringFromBundle("access.api.grantAccess.failure.commandError"));
         }
 
         try {
@@ -2215,7 +2174,7 @@ public class Access extends AbstractApiBean {
 
         dataverseRequest = createDataverseRequest(getRequestUser(crc));
 
-        if (!(dataverseRequest.getAuthenticatedUser().isSuperuser() || permissionService.requestOn(dataverseRequest, dataFile).has(Permission.ManageFilePermissions))) {
+        if (!(permissionService.isSuperuserOn(dataverseRequest.getAuthenticatedUser(), dataFile) || permissionService.requestOn(dataverseRequest, dataFile).has(Permission.ManageFilePermissions))) {
             return error(BAD_REQUEST, BundleUtil.getStringFromBundle("access.api.rejectAccess.failure.noPermissions"));
         }
         FileAccessRequest far = dataFile.getAccessRequestForAssignee(ra);
@@ -2287,6 +2246,7 @@ public class Access extends AbstractApiBean {
         jsonObjectBuilder.add("canDownloadFile", permissionService.userOn(requestUser, dataFile).has(Permission.DownloadFile));
         jsonObjectBuilder.add("canManageFilePermissions", permissionService.userOn(requestUser, dataFile).has(Permission.ManageFilePermissions));
         jsonObjectBuilder.add("canEditOwnerDataset", permissionService.userOn(requestUser, dataFile.getOwner()).has(Permission.EditDataset));
+        jsonObjectBuilder.add("canActAsSuperuser", permissionService.userOn(requestUser, dataFile.getOwner()).has(Permission.ActAsSuperuser));
         return ok(jsonObjectBuilder);
     }
     private boolean checkGuestbookRequiredResponse(UriInfo uriInfo, DataFile df, String gbrids, Long externalToolId) throws WebApplicationException {
@@ -2503,7 +2463,9 @@ public class Access extends AbstractApiBean {
         return false; 
     }
 
-    private URI handleCustomZipDownload(User user, String customZipServiceUrl, List<DataFile> authorizedDatafiles, UriInfo uriInfo, HttpHeaders headers, boolean donotwriteGBResponse, boolean orig) throws WebApplicationException {
+    private URI handleCustomZipDownload(User user, String customZipServiceUrl, List<DataFile> authorizedDatafiles,
+            UriInfo uriInfo, HttpHeaders headers, boolean donotwriteGBResponse, boolean orig,
+            Map<Long, FileMetadata> visibleFileMetadata) throws WebApplicationException {
 
         String zipServiceKey = null;
         Timestamp timestamp = null;
@@ -2527,7 +2489,8 @@ public class Access extends AbstractApiBean {
                 timestamp = new Timestamp(new Date().getTime());
             }
 
-            fileDownloadService.addFileToCustomZipJob(zipServiceKey, file, timestamp, orig);
+            fileDownloadService.addFileToCustomZipJob(zipServiceKey, file, timestamp, orig,
+                    visibleFileMetadata.get(file.getId()));
         }
 
         URI redirectUri = null;
@@ -2553,8 +2516,15 @@ public class Access extends AbstractApiBean {
                                                     @Parameter(description = "Dataverse featured item id.", required = true)
                                                     @PathParam("itemId") Long itemId) {
         DataverseFeaturedItem dataverseFeaturedItem;
+        DataverseRequest request = createDataverseRequest(getRequestUser(crc));
         try {
-            dataverseFeaturedItem = execCommand(new GetDataverseFeaturedItemCommand(createDataverseRequest(getRequestUser(crc)), dataverseFeaturedItemServiceBean.findById(itemId)));
+            dataverseFeaturedItem = dataverseFeaturedItemServiceBean.findById(itemId);
+            if (dataverseFeaturedItem == null) {
+                return null;
+            }
+            ensureDvoUserCanSeeOrDie(dataverseFeaturedItem.getDataverse(), request);
+            ensureDvoUserCanSeeOrDie(dataverseFeaturedItem.getDvObject(), request);
+            dataverseFeaturedItem = execCommand(new GetDataverseFeaturedItemCommand(request, dataverseFeaturedItem));
         } catch (WrappedResponse wr) {
             logger.warning("Cannot locate a dataverse featured item with id " + itemId);
             return null;
