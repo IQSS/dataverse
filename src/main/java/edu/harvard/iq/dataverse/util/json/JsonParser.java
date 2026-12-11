@@ -444,7 +444,7 @@ public class JsonParser {
         if (mdl == null || settingsService.getBaseMetadataLanguageMap(new HashMap<>(), true).containsKey(mdl)) {
             dataset.setMetadataLanguage(mdl);
         } else {
-            logger.warning("Specified metadatalanguage not allowed: '" + mdl + "'. Ignoring.");
+            logger.warning(String.format("Specified metadatalanguage not allowed: '%s'. Ignoring.", mdl));
         }
 
         if (obj.containsKey("templateId")) {
