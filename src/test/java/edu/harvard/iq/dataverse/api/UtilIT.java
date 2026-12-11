@@ -1270,13 +1270,18 @@ public class UtilIT {
         if (byteRange != null) {
             requestSpecification.header("Range", "bytes=" + byteRange);
         }
-        String optionalFormat = "";
         if (format != null) {
-            optionalFormat = "&format=" + format;
+            requestSpecification.queryParam("format", format);
         }
-        String optionalImageThumb = "";
-        if (format != null) {
-            optionalImageThumb = "&imageThumb=" + imageThumb;
+        if (imageThumb != null) {
+            if (imageThumb.isEmpty()) { // &imageThumb&...
+                requestSpecification.queryParam("imageThumb");
+            } else {  // &imageThumb=true&... or &imageThumb=false&...
+                requestSpecification.queryParam("imageThumb", imageThumb.equalsIgnoreCase("true"));
+            }
+        }
+        if (apiToken != null) {
+            requestSpecification.queryParam("key", apiToken);
         }
         /**
          * Data Access API does not support X-Dataverse-key header -
@@ -1285,7 +1290,7 @@ public class UtilIT {
          * Actually, these days it does. We could switch.
          */
         //.header(API_TOKEN_HTTP_HEADER, apiToken)
-        return requestSpecification.get("/api/access/datafile/" + fileId + "?key=" + apiToken + optionalFormat + optionalImageThumb);
+        return requestSpecification.get("/api/access/datafile/" + fileId);
     }
 
     static Response downloadFile(Integer fileId, String queryParams, String apiToken) {
@@ -1386,13 +1391,32 @@ public class UtilIT {
         }
         return given().get(getString);
     }
-    
+
     static Response downloadFiles(Integer[] fileIds, String apiToken) {
+        return downloadFiles(fileIds, null, null, apiToken);
+    }
+
+    static Response downloadFiles(Integer[] fileIds, String format, String imageThumb, String apiToken) {
         String getString = "/api/access/datafiles/";
         for(Integer fileId : fileIds) {
             getString += fileId + ",";
         }
-        return given().get(getString + "?key=" + apiToken);
+        RequestSpecification requestSpecification = given();
+        if (format != null) {
+            requestSpecification.queryParam("format", format);
+        }
+        if (imageThumb != null) {
+            if (imageThumb.isEmpty()) { // &imageThumb&...
+                requestSpecification.queryParam("imageThumb");
+            } else {  // &imageThumb=true&... or &imageThumb=false&...
+                requestSpecification.queryParam("imageThumb", imageThumb.equalsIgnoreCase("true"));
+            }
+        }
+        if (apiToken != null) {
+            requestSpecification.queryParam("key", apiToken);
+        }
+
+        return requestSpecification.get(getString);
     }
     
     static Response downloadFilesOriginal(Integer[] fileIds) {
