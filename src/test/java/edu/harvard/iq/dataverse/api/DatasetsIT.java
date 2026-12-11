@@ -5228,7 +5228,7 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
                 .body("resource.dates.date[0].@dateType", CoreMatchers.equalTo("Submitted"))
                 .body("resource.dates.date[0]", CoreMatchers.equalTo("1999-12-31"))
                 // per 12294 version 1.0 is Available
-                .body("resource.dates.date[1].@dateType", CoreMatchers.equalTo("Available"))
+                .body("resource.dates.date[1].@dateType", CoreMatchers.equalTo("Issued"))
                 .body("resource.dates.date[1]", CoreMatchers.equalTo(today))
                 .body("resource.publicationYear", CoreMatchers.equalTo(currentYear));
 

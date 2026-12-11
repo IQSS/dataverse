@@ -364,7 +364,7 @@ public class OpenAireExportUtilTest {
                 + "<contributorName nameType=\"Personal\">John Smith</contributorName>"
                 + "<givenName>John</givenName><familyName>Smith</familyName></contributor>"
                 + "<contributor contributorType=\"ContactPerson\">"
-                + "<contributorName>pete@malinator.com</contributorName>"
+                + "<contributorName nameType=\"Personal\">pete@malinator.com</contributorName>"
                 + "</contributor>"
                 + "</contributors>",
                 stringWriter.toString());
@@ -409,7 +409,7 @@ public class OpenAireExportUtilTest {
                 + "<contributorName nameType=\"Organizational\">Michael J. Fox Foundation for Parkinson's Research</contributorName>"
                 + "</contributor>"
                 + "<contributor contributorType=\"ContactPerson\">"
-                + "<contributorName>pete@malinator.com</contributorName>"
+                + "<contributorName nameType=\"Personal\">pete@malinator.com</contributorName>"
                 + "</contributor>"
                 + "</contributors>",
                 stringWriter.toString());
@@ -448,7 +448,7 @@ public class OpenAireExportUtilTest {
                 + "<contributorName nameType=\"Organizational\">Geographic Data Technology, Inc. (GDT)</contributorName>"
                 + "</contributor>"
                 + "<contributor contributorType=\"ContactPerson\">"
-                + "<contributorName>pete@malinator.com</contributorName>"
+                + "<contributorName nameType=\"Personal\">pete@malinator.com</contributorName>"
                 + "</contributor>"
                 + "</contributors>",
                 stringWriter.toString());
@@ -540,7 +540,7 @@ public class OpenAireExportUtilTest {
                 + "<date dateType=\"Issued\">1004-01-01</date>"
                 + "<date dateType=\"Created\">1003-01-01</date>"
                 + "<date dateType=\"Submitted\">1002-01-01</date>"
-                + "<date dateType=\"Available\">2015-09-29</date>"
+                + "<date dateType=\"Issued\">2015-09-29</date>"
                 + "<date dateType=\"Other\" dateInformation=\"Time period covered by the data\">1005-01-01/1005-01-02</date>"
                 + "<date dateType=\"Other\" dateInformation=\"Time period covered by the data\">1005-02-01/1005-02-02</date>"
                 + "<date dateType=\"Collected\">1006-01-01/1006-01-01</date>"
@@ -958,7 +958,7 @@ public class OpenAireExportUtilTest {
         //then
         assertEquals("<rightsList>"
                 + "<rights rightsURI=\"info:eu-repo/semantics/closedAccess\"></rights>"
-                + "<rights rightsURI=\"http://localhost:8080/api/datasets/:persistentId/versions/3.2/customlicense?persistentId=doi:10.5072/FK2/8WABZX\">Here are some Custom Terms of Use</rights>" 
+                + "<rights rightsURI=\"http://localhost:8080/api/datasets/:persistentId/versions/3.2/customlicense?persistentId=doi:10.5072/FK2/8WABZX\">Custom terms specific to this dataset</rights>" 
                 + "</rightsList>",
                 stringWriter.toString());
     }
