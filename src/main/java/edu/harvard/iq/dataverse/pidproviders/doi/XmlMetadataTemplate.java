@@ -1648,7 +1648,6 @@ public class XmlMetadataTemplate {
                             }
                             xmlw.writeEndElement(); // </geoLocation>
                         }
-                        break;
                     }
                 }
             }
