@@ -1592,7 +1592,6 @@ public class XmlMetadataTemplate {
                 geoLocationsWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "geoLocations", geoLocationsWritten);
                 for (String[] place : places) {
                     xmlw.writeStartElement("geoLocation"); // <geoLocation>
-                    
                     ArrayList<String> placeList = new ArrayList<String>();
                     for (String placePart : place) {
                         if (!StringUtils.isBlank(placePart)) {
@@ -1602,14 +1601,10 @@ public class XmlMetadataTemplate {
                     XmlWriterUtil.writeFullElement(xmlw, "geoLocationPlace", Strings.join(placeList, ", "));
                     xmlw.writeEndElement(); // </geoLocation>
                 }
-                
             }
-            boolean boundingBoxFound = false;
-            boolean productionPlaceFound = false;
+            //Splitting into two for loops 
             for (DatasetField dsf : dv.getDatasetFields()) {
-                switch (dsf.getDatasetFieldType().getName()) {
-                case DatasetFieldConstant.geographicBoundingBox:
-                    boundingBoxFound = true;
+                if (dsf.getDatasetFieldType().getName().equals(DatasetFieldConstant.geographicBoundingBox)) {
                     for (DatasetFieldCompoundValue dsfcv : dsf.getDatasetFieldCompoundValues()) {
                         List<DatasetField> childDsfs = dsfcv.getChildDatasetFields();
                         String nLatitude = null;
@@ -1618,17 +1613,17 @@ public class XmlMetadataTemplate {
                         String wLongitude = null;
                         for (DatasetField childDsf : childDsfs) {
                             switch (childDsf.getDatasetFieldType().getName()) {
-                            case DatasetFieldConstant.northLatitude:
-                                nLatitude = childDsf.getValue();
-                                break;
-                            case DatasetFieldConstant.southLatitude:
-                                sLatitude = childDsf.getValue();
-                                break;
-                            case DatasetFieldConstant.eastLongitude:
-                                eLongitude = childDsf.getValue();
-                                break;
-                            case DatasetFieldConstant.westLongitude:
-                                wLongitude = childDsf.getValue();
+                                case DatasetFieldConstant.northLatitude:
+                                    nLatitude = childDsf.getValue();
+                                    break;
+                                case DatasetFieldConstant.southLatitude:
+                                    sLatitude = childDsf.getValue();
+                                    break;
+                                case DatasetFieldConstant.eastLongitude:
+                                    eLongitude = childDsf.getValue();
+                                    break;
+                                case DatasetFieldConstant.westLongitude:
+                                    wLongitude = childDsf.getValue();
 
                             }
                         }
@@ -1653,10 +1648,13 @@ public class XmlMetadataTemplate {
                             }
                             xmlw.writeEndElement(); // </geoLocation>
                         }
+                        break;
                     }
-                case DatasetFieldConstant.productionPlace:
-                    productionPlaceFound = true;
-                    // geoLocationPlace
+                }
+            }
+
+            for (DatasetField dsf : dv.getDatasetFields()) {
+                if (dsf.getDatasetFieldType().getName().equals(DatasetFieldConstant.productionPlace)) {
                     geoLocationsWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "geoLocations", geoLocationsWritten);
                     List<String> prodPlaces = dsf.getValues();
                     for (String prodPlace : prodPlaces) {
@@ -1664,10 +1662,6 @@ public class XmlMetadataTemplate {
                         XmlWriterUtil.writeFullElement(xmlw, "geoLocationPlace", prodPlace);
                         xmlw.writeEndElement(); // </geoLocation>
                     }
-                    break;
-                }
-                if (boundingBoxFound && productionPlaceFound) {
-                    break;
                 }
             }
             if (geoLocationsWritten) {
