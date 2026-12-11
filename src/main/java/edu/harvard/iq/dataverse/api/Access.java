@@ -2287,8 +2287,11 @@ public class Access extends AbstractApiBean {
             }
 
             // Check if we are downloading a thumbnail image which doesn't require a guestbook response
-            boolean imageThumb = uriInfo.getQueryParameters().containsKey("imageThumb");
-            if (imageThumb) {
+            // Must have qp "imageThumb(true)"; Must be downloading only 1 file; And that file must be the thumbnail for the dataset (owner of the data file)
+            boolean imageThumb = authorizedFiles.size() == 1 && uriInfo.getQueryParameters().containsKey("imageThumb") &&
+                    (uriInfo.getQueryParameters().getFirst("imageThumb").equalsIgnoreCase("true") || // &imageThumb=true
+                            uriInfo.getQueryParameters().getFirst("imageThumb").isEmpty()); // &imageThumb
+            if (imageThumb && ds.equals(authorizedFiles.get(0).getThumbnailForDataset())) {
                 return false;
             }
 
