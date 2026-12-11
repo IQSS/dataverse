@@ -7,6 +7,11 @@ This API changelog is experimental and we would love feedback on its usefulness.
     :local:
     :depth: 1
 
+v6.14
+-----
+
+- Importing/Harvesting a Dataset from xml will no longer throw an exception if there is a 'xml:lang="en"' in the codebook block that is not defined in the ':MetadataLanguages' setting. A warning will be logged and the language will be ignored.
+
 v6.13
 -----
 
