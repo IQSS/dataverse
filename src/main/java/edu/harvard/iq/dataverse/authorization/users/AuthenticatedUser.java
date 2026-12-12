@@ -251,6 +251,17 @@ public class AuthenticatedUser implements User, Serializable {
      * @param inf the info from which we update the fields.
     */
     public void applyDisplayInfo( AuthenticatedUserDisplayInfo inf ) {
+        applyDisplayInfo(inf, false);
+    }
+
+    /**
+     * Takes the passed info object and updates the internal fields according to it.
+     * @param inf the info from which we update the fields.
+     * @param clearEmptyFields if {@code true}, an empty affiliation or position
+     *        in {@code inf} clears the stored value, as when users edit their
+     *        own account. Otherwise the stored value is kept.
+     */
+    public void applyDisplayInfo( AuthenticatedUserDisplayInfo inf, boolean clearEmptyFields ) {
         setFirstName(inf.getFirstName());
         setLastName(inf.getLastName());
         if ( nonEmpty(inf.getEmailAddress()) ) {
@@ -258,9 +269,13 @@ public class AuthenticatedUser implements User, Serializable {
         }
         if ( nonEmpty(inf.getAffiliation()) ) {
             setAffiliation( inf.getAffiliation() );
+        } else if ( clearEmptyFields ) {
+            setAffiliation(null);
         }
         if ( nonEmpty(inf.getPosition()) ) {
             setPosition( inf.getPosition());
+        } else if ( clearEmptyFields ) {
+            setPosition(null);
         }
         if ( nonEmpty(inf.getOrcid()) ) {
             setAuthenticatedOrcid(inf.getOrcid());
