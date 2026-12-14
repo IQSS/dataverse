@@ -1126,7 +1126,11 @@ public class OpenAireExportUtil {
                                     String protocol = relatedUrl.getProtocol();
                                     String authority = relatedUrl.getAuthority();
                                     String site = String.format("%s://%s", protocol, authority);
-                                    relatedIdentifier = relatedIdentifier.substring(site.length());
+                                    if (site == null){
+                                    } else {
+                                        relatedIdentifier = relatedIdentifier.substring(site.length());
+                                    }
+
                                     relatedIdentifier_map.put("schemeURI", site);
                                     relatedIdentifierType = "URL";
                                     relatedIdentifier_map.put(relatedIdentifierTypeKey, relatedIdentifierType);

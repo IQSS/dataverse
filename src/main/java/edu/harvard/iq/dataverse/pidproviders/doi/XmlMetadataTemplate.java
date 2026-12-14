@@ -1077,7 +1077,11 @@ public class XmlMetadataTemplate {
                                 String protocol = relatedUrl.getProtocol();
                                 String authority = relatedUrl.getAuthority();
                                 String site = String.format("%s://%s", protocol, authority);
-                                relatedIdentifier = relatedIdentifier.substring(site.length());
+                                if (site == null) {
+                                } else {
+                                    relatedIdentifier = relatedIdentifier.substring(site.length());
+                                }
+
                                 if (relatedIdentifier.isBlank()) {
                                     relatedIdentifier = url;
                                 }
