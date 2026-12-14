@@ -1121,6 +1121,7 @@ public class OpenAireExportUtil {
                                     writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, relatedIdentifier, language);
                                 }
                             } else {
+                                
                                 //12307 guess at type
                                 // See if it is a GlobalID we know
                                 Map<String, String> relatedIdentifier_map = new HashMap();
@@ -1148,6 +1149,7 @@ public class OpenAireExportUtil {
 
                                 }
                                 if (StringUtils.isNotBlank(relatedIdentifier) && StringUtils.isNotBlank(relatedIdentifierType)) {
+                                    relatedIdentifier_check = writeOpenTag(xmlw, "relatedIdentifiers", relatedIdentifier_check);
                                     writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, relatedIdentifier, language);              
                                 }
                             }
