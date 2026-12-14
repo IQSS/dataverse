@@ -1077,10 +1077,9 @@ public class XmlMetadataTemplate {
                                 String protocol = relatedUrl.getProtocol();
                                 String authority = relatedUrl.getAuthority();
                                 String site = String.format("%s://%s", protocol, authority);
-                                if (site == null) {
-                                } else {
+                                if (site != null) {
                                     relatedIdentifier = relatedIdentifier.substring(site.length());
-                                }
+                                } 
 
                                 if (relatedIdentifier.isBlank()) {
                                     relatedIdentifier = url;
@@ -1114,8 +1113,10 @@ public class XmlMetadataTemplate {
                                     String protocol = relatedUrl.getProtocol();
                                     String authority = relatedUrl.getAuthority();
                                     String site = String.format("%s://%s", protocol, authority);
-                                    relatedIdentifier = relatedIdentifier.substring(site.length());
-                                    attributes.put("schemeURI", site);
+                                    if (site != null) {
+                                        relatedIdentifier = relatedIdentifier.substring(site.length());
+                                        attributes.put("schemeURI", site);
+                                    }
                                     pubIdType = "URL";
                                 } catch (URISyntaxException | MalformedURLException | IllegalArgumentException e) {
                                     // Just an identifier but without a pubIdType we won't include it
