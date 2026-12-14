@@ -1584,7 +1584,7 @@ public class DataversesIT {
         testInputLevelNames = new String[]{};
         updateDataverseInputLevelsResponse = UtilIT.updateDataverseInputLevels(dataverseAlias, testInputLevelNames, testRequiredInputLevels, testIncludedInputLevels, apiToken);
         updateDataverseInputLevelsResponse.then().assertThat()
-                .body("message", equalTo("Error while updating dataverse input levels: Input level list cannot be null or empty"))
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.internalServerError")))
                 .statusCode(INTERNAL_SERVER_ERROR.getStatusCode());
         
         //Add new types and see that previously changed ones remain as before... #11387

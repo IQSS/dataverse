@@ -580,6 +580,10 @@ public class AccessIT {
         String apiTokenRando = UtilIT.getApiTokenFromResponse(createUser);
         String apiIdentifierRando = UtilIT.getUsernameFromResponse(createUser);
 
+        Response deniedRestriction = UtilIT.restrictFile(tabFile3IdRestrictedNew.toString(), false, apiTokenRando);
+        assertEquals(FORBIDDEN.getStatusCode(), deniedRestriction.getStatusCode());
+        assertFalse(deniedRestriction.asString().contains(tabFile3NameRestrictedNew));
+
         Response randoDownload = UtilIT.downloadFile(tabFile3IdRestrictedNew, apiTokenRando);
         assertEquals(403, randoDownload.getStatusCode());
 
@@ -615,6 +619,10 @@ public class AccessIT {
         assertTrue(listAccessRequestWithHistoryResponse.prettyPrint().contains("\"requestState\": \"rejected\""));
 
         requestFileAccessResponse = UtilIT.requestFileAccess(tabFile3IdRestrictedNew.toString(), apiTokenRando);
+        Response deniedGrant = UtilIT.grantFileAccess(tabFile3IdRestrictedNew.toString(), "@" + apiIdentifierRando, apiTokenRando);
+        assertEquals(FORBIDDEN.getStatusCode(), deniedGrant.getStatusCode());
+        assertFalse(deniedGrant.asString().contains(tabFile3NameRestrictedNew));
+
         //grant file access
         Response grantFileAccessResponse = UtilIT.grantFileAccess(tabFile3IdRestrictedNew.toString(), "@" + apiIdentifierRando, apiToken);
         assertEquals(200, grantFileAccessResponse.getStatusCode());

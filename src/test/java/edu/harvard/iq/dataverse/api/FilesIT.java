@@ -1041,7 +1041,7 @@ public class FilesIT {
         Response restrictResponseBad = UtilIT.restrictFile(origFileId.toString(), restrict, apiToken);
         restrictResponseBad.prettyPrint();
         restrictResponseBad.then().assertThat()
-                .body("message", equalTo("Problem trying to update restriction status on dataverseproject.png: File dataverseproject.png is already restricted"))
+                .body("message", equalTo(BundleUtil.getStringFromBundle("files.api.restrict.failure.commandError")))
                 .statusCode(BAD_REQUEST.getStatusCode());
 
         //unrestrict file using json with missing "restrict"
@@ -1597,7 +1597,7 @@ public class FilesIT {
         getFileDataResponse.prettyPrint();
         getFileDataResponse.then().assertThat()
                 .body("status", equalTo("ERROR"))
-                .body("message", containsString("is not permitted to perform requested action."))
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")))
                 .statusCode(UNAUTHORIZED.getStatusCode());
 
         // Publish the dataset with 1 file
@@ -2723,7 +2723,9 @@ public class FilesIT {
         // Delete file 1
         Response deleteResponseFail = UtilIT.deleteFileApi(fileId1, apiTokenNoPerms);
         deleteResponseFail.prettyPrint();
-        deleteResponseFail.then().assertThat().statusCode(BAD_REQUEST.getStatusCode());
+        deleteResponseFail.then().assertThat()
+                .statusCode(FORBIDDEN.getStatusCode())
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")));
 
         Response deleteResponse1 = UtilIT.deleteFileApi(fileId1, apiToken);
         deleteResponse1.then().assertThat().statusCode(OK.getStatusCode());

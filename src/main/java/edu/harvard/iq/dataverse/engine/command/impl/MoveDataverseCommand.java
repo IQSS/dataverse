@@ -17,6 +17,7 @@ import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissionsMap;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.PermissionException;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import java.util.ArrayList;
@@ -70,13 +71,13 @@ public class MoveDataverseCommand extends AbstractVoidCommand {
 
         // validate the move makes sense
         if (destination.getOwners().contains(moved)) {
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataverses.api.move.dataverse.failure.descendent"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataverses.api.move.dataverse.failure.descendent"), this);
         }
         if (moved.getOwner().equals(destination)) {
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataverses.api.move.dataverse.failure.already.member"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataverses.api.move.dataverse.failure.already.member"), this);
         }
         if (moved.equals(destination)) {
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataverses.api.move.dataverse.failure.itself"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataverses.api.move.dataverse.failure.itself"), this);
         }
         // if dataverse is published make sure that its destination is published
         if (moved.isReleased() && !destination.isReleased()) {

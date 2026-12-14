@@ -10,6 +10,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.ListSplitUtil;
@@ -52,11 +53,11 @@ public class CreateDataverseCommand extends AbstractWriteDataverseCommand {
         Dataverse owner = dataverse.getOwner();
         if (owner == null) {
             if (ctxt.dataverses().isRootDataverseExists()) {
-                throw new IllegalCommandException("Root Dataverse already exists. Cannot create another one", this);
+                throw new UserFacingIllegalCommandException("Root Dataverse already exists. Cannot create another one", this);
             }
         }
         if (!ctxt.permissions().isSuperuserOn(getUser(), owner) && dataverse.isDatasetFileCountLimitSet(dataverse.getDatasetFileCountLimit())) {
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("file.dataset.error.set.file.count.limit"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("file.dataset.error.set.file.count.limit"), this);
         }
 
         if (metadataBlocks != null && !metadataBlocks.isEmpty()) {
@@ -73,7 +74,7 @@ public class CreateDataverseCommand extends AbstractWriteDataverseCommand {
             if (user.isAuthenticated()) {
                 dataverse.setCreator((AuthenticatedUser) user);
             } else {
-                throw new IllegalCommandException("Guest users cannot create a Dataverse.", this);
+                throw new UserFacingIllegalCommandException("Guest users cannot create a Dataverse.", this);
             }
         }
 
@@ -93,7 +94,7 @@ public class CreateDataverseCommand extends AbstractWriteDataverseCommand {
         }
 
         if (dataverse.getFilePIDsEnabled() != null && !ctxt.settings().isTrueForKey(SettingsServiceBean.Key.AllowEnablingFilePIDsPerCollection, false)) {
-            throw new IllegalCommandException("File PIDs cannot be enabled per collection", this);
+            throw new UserFacingIllegalCommandException("File PIDs cannot be enabled per collection", this);
         }
 
         // Save the dataverse

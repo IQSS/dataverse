@@ -8,6 +8,7 @@ import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.workflow.Workflow;
 import edu.harvard.iq.dataverse.workflow.WorkflowContext;
@@ -102,7 +103,7 @@ public class PublishDatasetCommand extends AbstractPublishDatasetCommand<Publish
             
                 if (!result) {
                     String rejectionMessage = ctxt.systemConfig().getDatasetValidationFailureMsg();
-                    throw new IllegalCommandException(rejectionMessage, this);
+                    throw new UserFacingIllegalCommandException(rejectionMessage, this);
                 }
             } 
         }
@@ -190,13 +191,13 @@ public class PublishDatasetCommand extends AbstractPublishDatasetCommand<Publish
         }
         
         if ( ! getUser().isAuthenticated() ) {
-            throw new IllegalCommandException("Only authenticated users can release a Dataset. Please authenticate and try again.", this);
+            throw new UserFacingIllegalCommandException("Only authenticated users can release a Dataset. Please authenticate and try again.", this);
         }
         
         if (getDataset().getLatestVersion().getTermsOfUseAndAccess() == null
                 || (getDataset().getLatestVersion().getTermsOfUseAndAccess().getLicense() == null 
                 && StringUtil.isEmpty(getDataset().getLatestVersion().getTermsOfUseAndAccess().getTermsOfUse()))) {
-            throw new IllegalCommandException("Dataset must have a valid license or Custom Terms Of Use configured before it can be published.", this);
+            throw new UserFacingIllegalCommandException("Dataset must have a valid license or Custom Terms Of Use configured before it can be published.", this);
         }
         
         if ( (getDataset().isLockedFor(DatasetLock.Reason.Workflow)&&!ctxt.permissions().isMatchingWorkflowLock(getDataset(),request.getUser().getIdentifier(),request.getWFInvocationId())) 
@@ -209,7 +210,7 @@ public class PublishDatasetCommand extends AbstractPublishDatasetCommand<Publish
         }
         
         if ( getDataset().isLockedFor(DatasetLock.Reason.FileValidationFailed)) {
-            throw new IllegalCommandException("This dataset cannot be published because some files have been found missing or corrupted. " 
+            throw new UserFacingIllegalCommandException("This dataset cannot be published because some files have been found missing or corrupted. "
                     + ". Please contact support to address this.", this);
         }
         
@@ -225,16 +226,16 @@ public class PublishDatasetCommand extends AbstractPublishDatasetCommand<Publish
 
             // prevent publishing of 0.1 version
             if (minorRelease && getDataset().getVersions().size() == 1 && getDataset().getLatestVersion().isDraft()) {
-                throw new IllegalCommandException("Cannot publish as minor version. Re-try as major release.", this);
+                throw new UserFacingIllegalCommandException("Cannot publish as minor version. Re-try as major release.", this);
             }
 
             if (minorRelease && !getDataset().getLatestVersion().isMinorUpdate()) {
-                throw new IllegalCommandException("Cannot release as minor version. Re-try as major release.", this);
+                throw new UserFacingIllegalCommandException("Cannot release as minor version. Re-try as major release.", this);
             }
 
             List<FileMetadata> files = getDataset().getLatestVersion().getFileMetadatas();
             if ((files == null || files.isEmpty()) && getRequiresFilesToPublishOrReviewDataset(ctxt)) {
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.mayNotPublish.FilesRequired"), this);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.mayNotPublish.FilesRequired"), this);
             }
         }
     }

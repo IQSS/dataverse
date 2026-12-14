@@ -2711,6 +2711,7 @@ public class Datasets extends AbstractApiBean {
      * The s3 code was written later and is set to only support import as packages. It takes a lot from FileRecordWriter.
      * -MAD 4.9.1
      */
+    @Deprecated(forRemoval = true)
     @POST
     @AuthRequired
     @Path("{identifier}/dataCaptureModule/checksumValidation")

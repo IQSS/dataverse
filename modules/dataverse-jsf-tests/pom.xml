@@ -188,8 +188,8 @@
                 <!--
                     Necessary to run the Playwright CLI (install-deps, show-trace, codegen)
                     through Maven: exec:java with -Dexec.mainClass=com.microsoft.playwright.CLI.
-                    CI invocation: "install-deps <browser>", which installs that browser's
-                    system libraries before its test run. See .github/actions/run-jsf-tests.
+                    CI doesn't use it: it runs the browser in Microsoft's Playwright image,
+                    whose tag follows playwright.version. See .github/actions/run-jsf-tests.
                 -->
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>

@@ -27,6 +27,9 @@ final class BrowserSession implements ExtensionContext.Store.CloseableResource {
 
     private static final Map<String, String> SKIP_DOWNLOAD = Map.of("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1");
 
+    /** Environment variable with the WebSocket URL of a Playwright browser server to use. */
+    private static final String WS_ENDPOINT = "PLAYWRIGHT_WS_ENDPOINT";
+
     private final String browserName;
     private final Playwright playwright;
     private final Browser browser;
@@ -48,7 +51,13 @@ final class BrowserSession implements ExtensionContext.Store.CloseableResource {
                 throw new IllegalArgumentException("Unknown browser \"" + browserName
                         + "\". Valid options are: chromium, firefox, webkit.");
             }
-            installBrowser(browserName);
+            // A browser server to connect to (CI runs one in Microsoft's Playwright image,
+            // see .github/actions/run-jsf-tests), or none to launch a local browser.
+            String wsEndpoint = System.getenv(WS_ENDPOINT);
+            boolean remote = wsEndpoint != null && !wsEndpoint.isBlank();
+            if (!remote) {
+                installBrowser(browserName);
+            }
             // Playwright would otherwise download every browser on start-up.
             playwright = Playwright.create(new Playwright.CreateOptions().setEnv(SKIP_DOWNLOAD));
             BrowserType type = switch (browserName) {
@@ -56,9 +65,20 @@ final class BrowserSession implements ExtensionContext.Store.CloseableResource {
                 case "webkit" -> playwright.webkit();
                 default -> playwright.chromium();
             };
-            browser = type.launch(new BrowserType.LaunchOptions()
-                    .setHeadless(!JsfTestConfig.headed())
-                    .setSlowMo(JsfTestConfig.slowMo()));
+            if (remote) {
+                logger.info("Connecting to the " + browserName + " server at " + wsEndpoint);
+                // slowMo goes to the server as a launch option, where it delays input actions
+                // (click, fill, ...) just as launch() does. ConnectOptions.setSlowMo would instead
+                // delay every message on the connection, assertions and trace/video transfers
+                // included.
+                browser = type.connect(wsEndpoint, new BrowserType.ConnectOptions()
+                        .setHeaders(Map.of("x-playwright-launch-options",
+                                "{\"headless\":true,\"slowMo\":" + JsfTestConfig.slowMo() + "}")));
+            } else {
+                browser = type.launch(new BrowserType.LaunchOptions()
+                        .setHeadless(!JsfTestConfig.headed())
+                        .setSlowMo(JsfTestConfig.slowMo()));
+            }
             AuthSetup.authenticate(browser, browserName);
             return new BrowserSession(browserName, playwright, browser, null);
         } catch (IOException | RuntimeException | AssertionError e) {

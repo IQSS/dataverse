@@ -671,7 +671,7 @@ public class UsersIT {
         );
         registerOidcUserResponse.then().assertThat()
                 .statusCode(BAD_REQUEST.getStatusCode())
-                .body("message", equalTo("Error parsing the POSTed User json: Invalid token=CURLYOPEN at (line no=1, column no=2, offset=1). Expected tokens are: [STRING]"));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("users.api.errors.invalidUserJson")));
 
         // Should return error when the provided User JSON is valid but the provided Bearer token is invalid
         registerOidcUserResponse = UtilIT.registerOidcUser(

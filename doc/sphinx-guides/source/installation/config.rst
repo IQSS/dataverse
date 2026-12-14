@@ -467,6 +467,8 @@ The path to the directory where JAR files containing additional types of PID Pro
 Dataverse includes providers that support DOIs (DataCite, EZId, or FAKE), Handles, and PermaLinks.
 PID provider jar files added to this directory can replace any of these or add new PID Providers.
 
+For an example of a community-contributed SPI provider that adds initial Archival Resource Key (ARK) support, see `pids-ark <https://github.com/gdcc/pids-ark>`_.
+
 Per-Provider Settings
 ^^^^^^^^^^^^^^^^^^^^^
 
@@ -477,7 +479,7 @@ Each Provider listed by id in the dataverse.pid.providers setting must be config
 dataverse.pid.*.type
 ^^^^^^^^^^^^^^^^^^^^
 
-The Provider type, currently one of ``datacite``, ``ezid``, ``FAKE``, ``hdl``, or ``perma``. The type defines which protocol a service supports (DOI, Handle, or PermaLink) and, for DOI Providers, which 
+The Provider type, currently one of ``datacite``, ``ezid``, ``FAKE``, ``hdl``, or ``perma`` (or a custom type supplied by an external SPI plugin in ``dataverse.spi.pidproviders.directory``, such as ``ark`` from `pids-ark <https://github.com/gdcc/pids-ark>`_). The type defines which protocol a service supports (DOI, Handle, PermaLink, or ARK) and, for DOI Providers, which 
 DOI service is used.
 
 .. _dataverse.pid.*.label:
@@ -3492,12 +3494,12 @@ This setting specifies the timeout between posting a Guestbook Response and down
 
 ``./asadmin create-jvm-options '-Ddataverse.api.guestbook-response-timeout-minutes=1'``
 
-. _dataverse.api.guestbook-response-timeout-minutes:
+.. _dataverse.api.guestbook-response-external-tool-timeout-minutes:
 
 dataverse.api.guestbook-response-external-tool-timeout-minutes
 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
-This setting specifies the timeout between posting a Guestbook Response and downloading the file from an external tool. The default, if not set, is 60 minute. For example:
+This setting specifies the timeout between posting a Guestbook Response and downloading the file from an external tool. The default, if not set, is 60 minutes. For example:
 
 ``./asadmin create-jvm-options '-Ddataverse.api.guestbook-response-external-tool-timeout-minutes=60'``
 
@@ -4272,7 +4274,7 @@ A Shibboleth-using Dataverse instance needs to make network calls to the locally
 dataverse.feature.add-local-contexts-permission-check
 +++++++++++++++++++++++++++++++++++++++++++++++++++++
 
-Adds a permission check to ensure that the user calling the /api/localcontexts/datasets/{id} API can edit the dataset with that id. This is currently the only use case - see https://github.com/gdcc/dataverse-external-vocab-support/tree/main/packages/local_contexts. The flag adds additional security to stop other uses, but would currently have to be used in conjunction with the api-session-auth feature flag (the security implications of which have not been fully investigated) to still allow adding Local Contexts metadata to a dataset.
+Adds a permission check to ensure that the user calling the /api/localcontexts/datasets/{id} API can edit the dataset with that id. This is currently the only use case - see https://github.com/gdcc/dataverse-external-vocab-support/tree/main/services/local-contexts. The flag adds additional security to stop other uses, but would currently have to be used in conjunction with the api-session-auth feature flag (the security implications of which have not been fully investigated) to still allow adding Local Contexts metadata to a dataset.
 
 .. _dataverse.feature.enable-pid-failure-log:
 
@@ -4753,6 +4755,10 @@ Application Terms of Use (called "General Terms of Use" in the UI) are shown to 
 You can set terms like this:
 
 ``curl -X PUT http://localhost:8080/api/admin/settings/:ApplicationTermsOfUse --upload-file /tmp/apptou.html``
+
+Save the file with UTF-8 encoding. Files saved in another encoding, such as Windows-1252 or ISO-8859-1 (common for files created on Windows), may not display accented characters correctly. On Linux, you can check the encoding of the file with ``file /tmp/apptou.html`` and convert it to UTF-8 with ``iconv -f WINDOWS-1252 -t UTF-8 /tmp/apptou.html > /tmp/apptou_utf8.html``.
+
+If curl reports that it cannot open or read the file, check the path and the file permissions before trying again, so that the terms are not left blank. To check the terms that were saved, see :ref:`api-get-app-tou` in the API Guide.
 
 To delete terms:
 
@@ -5818,7 +5824,7 @@ That repository also includes scripts that implement the lookup for specific ser
 
 The commands below should give you an idea of how to load the configuration, but you'll want to study the examples and make decisions about which configuration to use:
 
-``wget https://gdcc.github.io/dataverse-external-vocab-support/examples/config/cvoc-conf.json``
+``wget https://gdcc.github.io/dataverse-external-vocab-support/services/skosmos/examples/cvoc-conf.json``
 
 ``curl -X PUT --upload-file cvoc-conf.json http://localhost:8080/api/admin/settings/:CVocConf``
 

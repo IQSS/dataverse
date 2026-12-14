@@ -11,6 +11,7 @@ import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.FileUtil;
 import java.io.File;
@@ -61,7 +62,7 @@ public class UpdateDatasetThumbnailCommand extends AbstractCommand<DatasetThumbn
 //            throw new CommandException("Just testing what an error would look like in the GUI.", this);
 //        }
         if (userIntent == null) {
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("datasets.api.thumbnail.noChange"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("datasets.api.thumbnail.noChange"), this);
         }
         switch (userIntent) {
 
@@ -104,7 +105,7 @@ public class UpdateDatasetThumbnailCommand extends AbstractCommand<DatasetThumbn
                 try {
                     uploadedFile = FileUtil.inputStreamToFile(inputStream, uploadLogoSizeLimit);
                 } catch (FileUtil.FileSizeLimitExceededException ex) {
-                    throw new IllegalCommandException(BundleUtil.getStringFromBundle(
+                    throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle(
                             "datasets.api.thumbnail.fileToLarge", List.of(String.valueOf(uploadLogoSizeLimit))), this);
                 } catch (IOException ex) {
                     throw new CommandException(BundleUtil.getStringFromBundle("datasets.api.thumbnail.inputStreamToFile.exception", List.of(ex.getMessage())), this);
@@ -113,7 +114,7 @@ public class UpdateDatasetThumbnailCommand extends AbstractCommand<DatasetThumbn
                     throw new CommandException(BundleUtil.getStringFromBundle("datasets.api.thumbnail.nonDatasetsFileIsNull"), this);
                 }
                 if (uploadedFile.length() > uploadLogoSizeLimit) {
-                    throw new IllegalCommandException(BundleUtil.getStringFromBundle("datasets.api.thumbnail.fileToLarge", List.of(String.valueOf(uploadLogoSizeLimit))), this);
+                    throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("datasets.api.thumbnail.fileToLarge", List.of(String.valueOf(uploadLogoSizeLimit))), this);
                 }
                 FileInputStream fileAsStream = null;
                 try {

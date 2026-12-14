@@ -12,12 +12,14 @@ import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException
 import edu.harvard.iq.dataverse.engine.command.impl.SignUpBuiltinUserCommand;
 import edu.harvard.iq.dataverse.settings.JvmSettings;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
+import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.cache.CacheFactoryBean;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import edu.harvard.iq.dataverse.util.testing.JvmSetting;
 import edu.harvard.iq.dataverse.util.testing.LocalJvmSettings;
 import jakarta.json.JsonObject;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -181,8 +183,29 @@ class UsersSignUpTest {
 
     @Test
     void signUpRejectsInvalidJson() {
-        assertEquals(400, users.signUpBuiltinUser("{not json").getStatus());
-        assertEquals(400, users.signUpBuiltinUser("{\"username\":\"alovelace\"}").getStatus());
+        Response malformedJsonResponse = users.signUpBuiltinUser("{not json");
+        assertEquals(400, malformedJsonResponse.getStatus());
+        assertEquals(BundleUtil.getStringFromBundle("users.api.errors.invalidUserJson"),
+                body(malformedJsonResponse).getString("message"));
+
+        Response response = users.signUpBuiltinUser("{\"username\":\"alovelace\"}");
+
+        assertEquals(400, response.getStatus());
+        assertEquals("Error parsing the POSTed User json: Field 'termsAccepted' is mandatory",
+                body(response).getString("message"));
+    }
+
+    @Test
+    @JvmSetting(key = JvmSettings.FEATURE_FLAG, value = "true", varArgs = "api-bearer-auth")
+    void registerReturnsUserFacingUserDtoParseErrors() throws Exception {
+        when(httpRequest.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer testBearerToken");
+
+        Response response = users.registerOIDCUser("{\"username\":\"alovelace\"}");
+
+        assertEquals(400, response.getStatus());
+        assertEquals("Error parsing the POSTed User json: Field 'termsAccepted' is mandatory",
+                body(response).getString("message"));
+        verify(engineSvc, never()).submit(any());
     }
 
     @Test
