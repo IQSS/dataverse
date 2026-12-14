@@ -1108,8 +1108,7 @@ public class OpenAireExportUtil {
                                     }
                                     writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, relatedIdentifier, language);
                                 }
-                            } else {
-                                
+                            } else if(relatedIdentifier != null) {
                                 //12307 guess at type
                                 // See if it is a GlobalID we know
                                 Map<String, String> relatedIdentifier_map = new HashMap();
@@ -1119,6 +1118,7 @@ public class OpenAireExportUtil {
                                     relatedIdentifierType = XmlMetadataTemplate.getCanonicalPublicationType(pid.getProtocol());
                                     relatedIdentifier_map.put(relatedIdentifierTypeKey, relatedIdentifierType); 
                                 } catch (IllegalArgumentException e) {
+                                    System.out.print("IllegalArgumentException: " + e.getMessage());
                                 }
                                 // For non-URL types, if a URL is given, split the string to get a schemeUri
                                 try {
@@ -1128,9 +1128,8 @@ public class OpenAireExportUtil {
                                     String site = String.format("%s://%s", protocol, authority);
                                     if (site != null){
                                         relatedIdentifier = relatedIdentifier.substring(site.length());
+                                        relatedIdentifier_map.put("schemeURI", site);
                                     } 
-
-                                    relatedIdentifier_map.put("schemeURI", site);
                                     relatedIdentifierType = "URL";
                                     relatedIdentifier_map.put(relatedIdentifierTypeKey, relatedIdentifierType);
                                 } catch (URISyntaxException | MalformedURLException | IllegalArgumentException e) {

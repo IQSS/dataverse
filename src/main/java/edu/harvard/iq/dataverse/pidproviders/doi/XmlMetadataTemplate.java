@@ -1078,7 +1078,7 @@ public class XmlMetadataTemplate {
                                 String authority = relatedUrl.getAuthority();
                                 String site = String.format("%s://%s", protocol, authority);
                                 if (site != null) {
-                                    relatedIdentifier = relatedIdentifier.substring(site.length());
+                                    //relatedIdentifier = relatedIdentifier.substring(site.length());
                                 } 
 
                                 if (relatedIdentifier.isBlank()) {
@@ -1114,8 +1114,8 @@ public class XmlMetadataTemplate {
                                     String authority = relatedUrl.getAuthority();
                                     String site = String.format("%s://%s", protocol, authority);
                                     if (site != null) {
-                                        relatedIdentifier = relatedIdentifier.substring(site.length());
-                                        attributes.put("schemeURI", site);
+                                       // relatedIdentifier = relatedIdentifier.substring(site.length());
+                                       // attributes.put("schemeURI", site);
                                     }
                                     pubIdType = "URL";
                                 } catch (URISyntaxException | MalformedURLException | IllegalArgumentException e) {
