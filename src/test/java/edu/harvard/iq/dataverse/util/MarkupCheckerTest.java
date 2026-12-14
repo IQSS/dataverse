@@ -5,6 +5,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 public class MarkupCheckerTest {
 
@@ -28,7 +29,12 @@ public class MarkupCheckerTest {
         "NULL, NULL"
     }, nullValues = {"NULL"})
     public void testSanitizeBasicHTML(String unsafe, String safe) {
-        assertEquals(safe, MarkupChecker.sanitizeBasicHTML(unsafe));
+        String actual = MarkupChecker.sanitizeBasicHTML(unsafe);
+        MarkupCheckerUtil.assertHtmlEqual(safe, actual);
+        // Sanity check that the key tag we strip is truly gone
+        if(actual != null) {
+            assertFalse(actual.toLowerCase().contains("script"));
+        }
     }
 
     /**
@@ -51,25 +57,16 @@ public class MarkupCheckerTest {
         "NULL, NULL"
     }, nullValues = {"NULL"})
     public void testSanitizeAdvancedHTML(String unsafe, String safe) {
-        String sanitizedOutput = MarkupChecker.sanitizeAdvancedHTML(unsafe);
-
-        // Normalize both the expected and actual content by removing whitespaces
-
-        String normalizedSafe = null;
-        if (safe != null) {
-            normalizedSafe = safe.replaceAll("\\s+", "").trim();
+        String actual = MarkupChecker.sanitizeAdvancedHTML(unsafe);
+        MarkupCheckerUtil.assertHtmlEqual(safe, actual);
+        // Sanity check that the key tag we strip is truly gone
+        if(actual != null) {
+            assertFalse(actual.toLowerCase().contains("script"));
         }
-
-        String normalizedOutput = null;
-        if (sanitizedOutput != null) {
-            normalizedOutput = sanitizedOutput.replaceAll("\\s+", "").trim();
-        }
-
-        assertEquals(normalizedSafe, normalizedOutput);
     }
 
     /**
-     * Test of stripAllTags method, of class MarkupChecker.
+     * Test of plainTextWithAllTagsStripped method, of class MarkupChecker.
      */
     @ParameterizedTest
     @CsvSource(value = {
@@ -79,16 +76,38 @@ public class MarkupCheckerTest {
         "<p>Johnson & Johnson</p>, Johnson & Johnson",
         "Johnson && Johnson <&>&, Johnson && Johnson <&>&"
     }, nullValues = {"NULL"})
-    public void testStripAllTags(String unsafe, String safe) {
-        assertEquals(safe, MarkupChecker.stripAllTags(unsafe));
+    public void testPlainTextWithAllTagsStripped(String unsafe, String safe) {
+        assertEquals(safe, MarkupChecker.plainTextWithAllTagsStripped(unsafe));
+    }
+
+    @Test
+    public void testPlainTextWithAllTagsStrippedRemovesMarkupButKeepsText() {
+        assertEquals("Hello bold world", MarkupChecker.plainTextWithAllTagsStripped("<p>Hello <b>bold</b> world</p>"));
+    }
+
+    @Test
+    public void testPlainTextWithAllTagsStrippedPreservesEntityEncodedMarkupAsText() {
+        assertEquals("Hello <script>alert('xss')</script> World",
+                MarkupChecker.plainTextWithAllTagsStripped("Hello &lt;script&gt;alert('xss')&lt;/script&gt; World"));
+    }
+
+    @Test
+    public void testPlainTextWithAllTagsStrippedDoesNotRecursivelyDecodeEntities() {
+        assertEquals("Hello &lt;script&gt;alert('xss')&lt;/script&gt; World",
+                MarkupChecker.plainTextWithAllTagsStripped("Hello &amp;lt;script&amp;gt;alert('xss')&amp;lt;/script&amp;gt; World"));
+    }
+
+    @Test
+    public void testPlainTextWithAllTagsStrippedPreservesPlainTextCharacters() {
+        assertEquals("Rock & Roll", MarkupChecker.plainTextWithAllTagsStripped("Rock & Roll"));
+        assertEquals("x < y > z", MarkupChecker.plainTextWithAllTagsStripped("x < y > z"));
     }
     
     /**
-     * Test of stripAllTags method, of class MarkupChecker.
+     * Test of plainTextWithAllTagsStripped method, of class MarkupChecker.
      */
     @Test
     public void testEscapeHtml() {
         assertEquals("foo&lt;br&gt;bar", MarkupChecker.escapeHtml("foo<br>bar"));
     }
-
 }

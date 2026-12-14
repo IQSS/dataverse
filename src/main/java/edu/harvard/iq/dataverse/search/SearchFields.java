@@ -14,7 +14,7 @@ package edu.harvard.iq.dataverse.search;
  * at doc/sphinx-guides/source/admin/metadatacustomization.rst
  *
  * Generally speaking, we want the search fields to be readable. This is a
- * challenge for long field names but a power user should be able to type
+ * challenge for long field names but a scoped superuser should be able to type
  * "authorAffiliation:Harvard" into the general search box. A regular user is
  * much more likely to used Advanced Search to populate that field
  * automatically.
@@ -85,6 +85,9 @@ public class SearchFields {
      * Internal boolean used when creating OAI sets, for example.
      */
     public static final String IS_HARVESTED = "isHarvested";
+
+    public static final String IS_LINKED = "isLinked";
+
     /**
      * Such as https://doi.org/10.5072/FK2/HXI35W
      *
@@ -227,6 +230,11 @@ public class SearchFields {
      * search on it, avoiding an expensive join for those (common) users.
      */
     public static final String PUBLIC_OBJECT = "publicObject_b";
+
+    /** Whether the collection/dataset/file is locally FAIR (discoverable_by only certain groups/users when published)
+     *
+     */
+    public static final String LOCALLY_FAIR = "locallyFair_b";
 
     /**
      * i.e. "Unpublished", "Draft" (multivalued)

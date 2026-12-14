@@ -7,12 +7,13 @@ package edu.harvard.iq.dataverse;
 
 import edu.harvard.iq.dataverse.authorization.Permission;
 import edu.harvard.iq.dataverse.authorization.groups.impl.builtin.AuthenticatedUsers;
+import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
+import edu.harvard.iq.dataverse.authorization.users.GuestUser;
 import edu.harvard.iq.dataverse.authorization.users.User;
 import edu.harvard.iq.dataverse.engine.command.Command;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.impl.*;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
 import jakarta.ejb.EJB;
@@ -31,6 +32,12 @@ public class PermissionsWrapper implements java.io.Serializable {
 
     @EJB
     PermissionServiceBean permissionService;
+
+    @EJB
+    DatasetVersionServiceBean  datasetVersionService;
+
+    @EJB
+    DataverseServiceBean dataverseService;
 
     @Inject
     DataverseSession session;
@@ -56,6 +63,7 @@ public class PermissionsWrapper implements java.io.Serializable {
     private final Map<Long, Boolean> fileDownloadPermissionMap = new HashMap<>(); // { DvObject.id : Boolean }
     private final Map<String, Boolean> datasetPermissionMap = new HashMap<>(); // { Permission human_name : Boolean }
     
+    Boolean hasLocallyFAIRAccess;
     /**
      * Check if the current Dataset can Issue Commands
      *
@@ -255,35 +263,42 @@ public class PermissionsWrapper implements java.io.Serializable {
     // PUBLISH DATASET
     public boolean canIssuePublishDatasetCommand(DvObject dvo){
         User u = session.getUser();
-        if (u != null && u.isSuperuser()) {
+        if (dvo == null || u == null || u instanceof GuestUser || !(dvo instanceof Dataset)) {
+            return false; // guests can not publish
+        }
+        if (permissionService.isSuperuserOn(u, dvo)) {
             return true;
         }
         // Return false if dataset has 0 files and user want to 'publish' or 'submit for review' and 'publish dataset requires files' flag is set
-        if (dvo.isInstanceofDataset()) {
-            Dataverse dv =((Dataset)dvo).getOwner();
-            if (dv != null) {
-                List<FileMetadata> metadataList = ((Dataset) dvo).getLatestVersion().getFileMetadatas();
-                if (metadataList.size() == 0 && dv.getEffectiveRequiresFilesToPublishDataset()) {
-                    return false;
-                }
-            }
+        Dataset ds = (Dataset)dvo;
+        Dataverse dv = ds.getOwner();
+        if (dv != null && !datasetVersionHasFiles(ds.getLatestVersion()) && dv.getEffectiveRequiresFilesToPublishDataset()) {
+            return false;
         }
-        return canIssueCommand(dvo, PublishDatasetCommand.class);
+        return canIssueCommand(ds, PublishDatasetCommand.class);
     }
 
     // SUBMIT DATASET FOR REVIEW
-    public boolean canIssueSubmitDatasetForReviewCommand(DvObject dvo){
-        // Return false if dataset has 0 files and user want to 'publish' or 'submit for review' and 'publish dataset requires files' flag is set
-        if (dvo.isInstanceofDataset()) {
-            Dataverse dv =((Dataset)dvo).getOwner();
-            if (dv != null) {
-                List<FileMetadata> metadataList = ((Dataset) dvo).getLatestVersion().getFileMetadatas();
-                if (metadataList.size() == 0 && dv.getEffectiveRequiresFilesToPublishDataset()) {
-                    return false;
-                }
-            }
+    public boolean canIssueSubmitDatasetForReviewCommand(DvObject dvo) {
+        User u = session.getUser();
+        if (dvo == null || u == null || u instanceof GuestUser || !(dvo instanceof Dataset)) {
+            return false; // guests can not submit for review
         }
-        return canIssueCommand(dvo, SubmitDatasetForReviewCommand.class);
+        // Return false if dataset has 0 files and user want to 'publish' or 'submit for review' and 'publish dataset requires files' flag is set
+        Dataset ds = (Dataset)dvo;
+        Dataverse dv = ds.getOwner();
+        if (dv != null && !datasetVersionHasFiles(ds.getLatestVersion()) && dv.getEffectiveRequiresFilesToPublishDataset()) {
+            return false;
+        }
+        return canIssueCommand(ds, SubmitDatasetForReviewCommand.class);
+    }
+
+    // cache the hasFiles in the ds version for performance reasons
+    private boolean datasetVersionHasFiles(DatasetVersion dsv) {
+        if (dsv.hasFiles() == null) {
+            dsv.setHasFiles(datasetVersionService.hasFiles(dsv.getId()));
+        }
+        return dsv.hasFiles();
     }
 
     // For the dataverse_header fragment (and therefore, most of the pages),
@@ -316,8 +331,24 @@ public class PermissionsWrapper implements java.io.Serializable {
     public boolean authUsersCanCreateDataversesInDataverse(Dataverse dataverse) {
         return authenticatedUsersCanIssueCommand(dataverse, CreateDataverseCommand.class);
     }
-    
-    // todo: move any calls to this to call NavigationWrapper   
+
+    public boolean isSuperuserOn(DvObject dvo) {
+        User u = session.getUser();
+        return (permissionService.isSuperuserOn(u, dvo));
+    }
+
+    public boolean isSuperuserOnSomeDvObject() {
+        User u = session.getUser();
+        if (u.isSuperuser()) {
+            return true;
+        }
+        if (!(u instanceof AuthenticatedUser)) {
+            return false;
+        }
+        return permissionService.isSuperuserOnSomeDvObject((AuthenticatedUser) u);
+    }
+
+    // todo: move any calls to this to call NavigationWrapper
     @Inject NavigationWrapper navigationWrapper;
     
     public String notAuthorized(){
@@ -326,5 +357,13 @@ public class PermissionsWrapper implements java.io.Serializable {
     
     public String notFound() {
         return navigationWrapper.notFound();
+    }
+
+    // The locallyFAIRraIds should not change within a given view (they are set in the parent Dataverse of whatever object the view is for)
+    public boolean hasLocallyFAIRAccess(DataverseRequest req, DvObject dvo) {
+        if(hasLocallyFAIRAccess == null ) {
+            hasLocallyFAIRAccess = permissionService.hasLocallyFAIRAccess(req, dvo);
+        }
+        return hasLocallyFAIRAccess;
     }
 }

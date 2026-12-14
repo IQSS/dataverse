@@ -7,7 +7,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.PermissionException;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import java.util.logging.Logger;
@@ -16,7 +16,7 @@ import java.util.logging.Logger;
  *
  * @author landreev
  *
- * A superuser-only command:
+ * A scoped-superuser-only command:
  */
 @RequiredPermissions({})
 public class SetCollectionQuotaCommand  extends AbstractVoidCommand {
@@ -34,18 +34,18 @@ public class SetCollectionQuotaCommand  extends AbstractVoidCommand {
         
     @Override
     public void executeImpl(CommandContext ctxt) throws CommandException {
-        // Check if user is a superuser:
-        if ( (!(getUser() instanceof AuthenticatedUser) || !getUser().isSuperuser() ) ) {      
-            throw new PermissionException(BundleUtil.getStringFromBundle("dataverse.storage.quota.superusersonly"),
+        // Check if user is a scoped superuser:
+        if ( !ctxt.permissions().isSuperuserOn(getUser(), dataverse) ) {
+            throw new PermissionException(BundleUtil.getStringFromBundle("dataverse.storage.quota.scopedSuperuserOnly"),
                 this,  null, dataverse);                
         }
         
         if (dataverse == null) {
-            throw new IllegalCommandException("Must specify valid collection", this);
+            throw new UserFacingIllegalCommandException("Must specify valid collection", this);
         }
         
         if (allocation == null) {
-            throw new IllegalCommandException("Must specify valid allocation in bytes", this);
+            throw new UserFacingIllegalCommandException("Must specify valid allocation in bytes", this);
         }
         
         ctxt.dataverses().saveStorageQuota(dataverse, allocation);

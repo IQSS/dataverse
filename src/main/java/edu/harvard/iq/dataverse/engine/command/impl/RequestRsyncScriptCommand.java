@@ -14,7 +14,7 @@ import edu.harvard.iq.dataverse.datacapturemodule.ScriptRequestResponse;
 import edu.harvard.iq.dataverse.datacapturemodule.UploadRequestResponse;
 import edu.harvard.iq.dataverse.engine.command.AbstractCommand;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.PermissionException;
 import static edu.harvard.iq.dataverse.settings.SettingsServiceBean.Key.DataCaptureModuleUrl;
 import java.util.Collections;
@@ -45,10 +45,10 @@ public class RequestRsyncScriptCommand extends AbstractCommand<ScriptRequestResp
     @Override
     public ScriptRequestResponse execute(CommandContext ctxt) throws CommandException {       
         if (request == null) {
-            throw new IllegalCommandException("DataverseRequest cannot be null.", this);
+            throw new UserFacingIllegalCommandException("DataverseRequest cannot be null.", this);
         }
         if(!dataset.getFiles().isEmpty()){
-            throw new IllegalCommandException("Cannot get script for a dataset that already has a file", this);
+            throw new UserFacingIllegalCommandException("Cannot get script for a dataset that already has a file", this);
         }
         String dcmBaseUrl = ctxt.settings().getValueForKey(DataCaptureModuleUrl);
         if (dcmBaseUrl == null) {

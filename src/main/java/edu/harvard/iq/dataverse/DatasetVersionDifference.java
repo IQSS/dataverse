@@ -14,6 +14,7 @@ import java.util.Map.Entry;
 import java.util.Set;
 import java.util.logging.Logger;
 
+import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import edu.harvard.iq.dataverse.util.json.NullSafeJsonBuilder;
 import jakarta.json.Json;
 import jakarta.json.JsonArrayBuilder;
@@ -796,8 +797,8 @@ public final class DatasetVersionDifference {
         String value2;
 
         // filename:
-        value1 = fm1.getLabel();
-        value2 = fm2.getLabel();
+        value1 = fm1.getLabelForOriginal();
+        value2 = fm2.getLabelForOriginal();
 
         if (value1 == null || value1.isEmpty() || value1.equals(" ")) {
             value1 = "";
@@ -811,8 +812,8 @@ public final class DatasetVersionDifference {
         }
 
         // file type:
-        value1 = fm1.getDataFile().getFriendlyType();
-        value2 = fm2.getDataFile().getFriendlyType();
+        value1 = fm1.getDataFile().getFriendlyOriginalType();
+        value2 = fm2.getDataFile().getFriendlyOriginalType();
 
         if (value1 == null || value1.isEmpty() || value1.equals(" ")) {
             value1 = "";
@@ -900,8 +901,8 @@ public final class DatasetVersionDifference {
 
                 return fdi;
             }
-            fdi.setFileName1(fm1.getLabel());
-            fdi.setFileType1(fm1.getDataFile().getFriendlyType());
+            fdi.setFileName1(fm1.getLabelForOriginal());
+            fdi.setFileType1(fm1.getDataFile().getFriendlyOriginalType());
             //fdi.setFileSize1(FileUtil. (new File(fm1.getDataFile().getFileSystemLocation()).length()));
 
             // deprecated: fdi.setFileCat1(fm1.getCategory());
@@ -917,8 +918,8 @@ public final class DatasetVersionDifference {
         } else if (fm1 == null) {
             fdi.setFile1Empty(true);
 
-            fdi.setFileName2(fm2.getLabel());
-            fdi.setFileType2(fm2.getDataFile().getFriendlyType());
+            fdi.setFileName2(fm2.getLabelForOriginal());
+            fdi.setFileType2(fm2.getDataFile().getFriendlyOriginalType());
             
             //fdi.setFileSize2(FileUtil.byteCountToDisplaySize(new File(fm2.getStudyFile().getFileSystemLocation()).length()));
             // deprecated: fdi.setFileCat2(fm2.getCategory());
@@ -938,8 +939,8 @@ public final class DatasetVersionDifference {
             String value2;
 
             // filename:
-            value1 = fm1.getLabel();
-            value2 = fm2.getLabel();
+            value1 = fm1.getLabelForOriginal();
+            value2 = fm2.getLabelForOriginal();
 
             if (value1 == null || value1.isEmpty() || value1.equals(" ")) {
                 value1 = "";
@@ -1794,10 +1795,10 @@ public final class DatasetVersionDifference {
         job.add("newVersion", jobVersion);
 
         if (!this.detailDataByBlock.isEmpty()) {
-            JsonArrayBuilder jabMetadata = Json.createArrayBuilder();
+            JsonArrayBuilder jabMetadata = JsonUtil.createArrayBuilder();
             for (List<DatasetField[]> blocks : detailDataByBlock) {
                 JsonObjectBuilder jobMetadata = new NullSafeJsonBuilder();
-                JsonArrayBuilder jab = Json.createArrayBuilder();
+                JsonArrayBuilder jab = JsonUtil.createArrayBuilder();
                 String blockDisplay = blocks.get(0)[0].getDatasetFieldType().getMetadataBlock().getDisplayName();
                 for (DatasetField[] dsfArray : blocks) {
                     JsonObjectBuilder jb = new NullSafeJsonBuilder();
@@ -1822,23 +1823,23 @@ public final class DatasetVersionDifference {
         }
 
         // Format added, removed, and modified files
-        JsonArrayBuilder jabDiffFiles = Json.createArrayBuilder();
+        JsonArrayBuilder jabDiffFiles = JsonUtil.createArrayBuilder();
         if (!addedFiles.isEmpty()) {
-            JsonArrayBuilder jab = Json.createArrayBuilder();
+            JsonArrayBuilder jab = JsonUtil.createArrayBuilder();
             addedFiles.forEach(f -> {
                 jab.add(filesDiffJson(f));
             });
             job.add("filesAdded", jab);
         }
         if (!removedFiles.isEmpty()) {
-            JsonArrayBuilder jab = Json.createArrayBuilder();
+            JsonArrayBuilder jab = JsonUtil.createArrayBuilder();
             removedFiles.forEach(f -> {
                 jab.add(filesDiffJson(f));
             });
             job.add("filesRemoved", jab);
         }
         if (!replacedFiles.isEmpty()) {
-            JsonArrayBuilder jabReplaced = Json.createArrayBuilder();
+            JsonArrayBuilder jabReplaced = JsonUtil.createArrayBuilder();
             replacedFiles.forEach(fm -> {
                 if (fm.length == 2) {
                     JsonObjectBuilder jobReplaced = new NullSafeJsonBuilder();
@@ -1851,7 +1852,7 @@ public final class DatasetVersionDifference {
         }
         if (!changedFileMetadata.isEmpty()) {
             changedFileMetadataDiff.entrySet().forEach(entry -> {
-                JsonArrayBuilder jab = Json.createArrayBuilder();
+                JsonArrayBuilder jab = JsonUtil.createArrayBuilder();
                 JsonObjectBuilder jobChanged = new NullSafeJsonBuilder();
                 jobChanged.add("fileName", entry.getKey().getDataFile().getDisplayName());
                 jobChanged.add(entry.getKey().getDataFile().getChecksumType().name(), entry.getKey().getDataFile().getChecksumValue());
@@ -1872,7 +1873,7 @@ public final class DatasetVersionDifference {
         // Format Terms Of Access changes
         if (!changedTermsAccess.isEmpty()) {
             JsonObjectBuilder jobTOA = new NullSafeJsonBuilder();
-            JsonArrayBuilder jab = Json.createArrayBuilder();
+            JsonArrayBuilder jab = JsonUtil.createArrayBuilder();
             changedTermsAccess.forEach(toa -> {
                 JsonObjectBuilder jobValue = new NullSafeJsonBuilder();
                 jobValue.add("fieldName",toa[0]);
@@ -1897,12 +1898,12 @@ public final class DatasetVersionDifference {
                 .add("description", fileMetadata.getDescription())
                 .add("isRestricted", df.isRestricted());
         if (fileMetadata.getCategories() != null && !fileMetadata.getCategories().isEmpty()) {
-            JsonArrayBuilder jabCategories = Json.createArrayBuilder();
+            JsonArrayBuilder jabCategories = JsonUtil.createArrayBuilder();
             fileMetadata.getCategories().forEach(c -> jabCategories.add(c.getName()));
             job.add("categories", jabCategories);
         }
         if (df.getTags() != null && !df.getTags().isEmpty()) {
-            JsonArrayBuilder jabTags = Json.createArrayBuilder();
+            JsonArrayBuilder jabTags = JsonUtil.createArrayBuilder();
             df.getTags().forEach(t -> jabTags.add(t.getTypeLabel()));
             job.add("tags", jabTags);
         }

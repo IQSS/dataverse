@@ -684,7 +684,7 @@ public class SettingsServiceBean {
          * the states in an organizations curation process(es) and are intended to help
          * users/curators track the progress of a dataset through an externally defined
          * curation process. Only one set of labels are allowed per dataset (defined via
-         * API by a superuser per collection (UI or API) or per dataset (API only)). A
+         * API by a scoped superuser per collection (UI or API) or per dataset (API only)). A
          * dataset may only have one label at a time and if a label is set, it will be
          * removed at publication time. This functionality is disabled when this setting
          * is empty/not set.
@@ -1217,7 +1217,7 @@ public class SettingsServiceBean {
      */
     public JsonObject listAllAsJson() {
         Set<Setting> settings = new HashSet<>(em.createNamedQuery("Setting.findAll", Setting.class).getResultList());
-        JsonObjectBuilder response = Json.createObjectBuilder();
+        JsonObjectBuilder response = JsonUtil.createObjectBuilder();
         
         // Iterate over all the settings and add them to the response.
         settings.forEach(setting -> {
@@ -1326,11 +1326,11 @@ public class SettingsServiceBean {
         
         static JsonObjectBuilder convertToJson(Map<Setting, Op> operationalDetails) {
             // Create a nice represenation of what happened as Json
-            JsonObjectBuilder jbo = Json.createObjectBuilder();
-            JsonArrayBuilder created = Json.createArrayBuilder();
-            JsonArrayBuilder updated = Json.createArrayBuilder();
-            JsonArrayBuilder deleted = Json.createArrayBuilder();
-            JsonArrayBuilder unchanged = Json.createArrayBuilder();
+            JsonObjectBuilder jbo = JsonUtil.createObjectBuilder();
+            JsonArrayBuilder created = JsonUtil.createArrayBuilder();
+            JsonArrayBuilder updated = JsonUtil.createArrayBuilder();
+            JsonArrayBuilder deleted = JsonUtil.createArrayBuilder();
+            JsonArrayBuilder unchanged = JsonUtil.createArrayBuilder();
             
             operationalDetails.forEach((setting, op) -> {
                 String name = convertToJsonKey(setting);

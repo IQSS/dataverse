@@ -11,7 +11,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.privateurl.PrivateUrl;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 
@@ -37,21 +37,21 @@ public class CreatePrivateUrlCommand extends AbstractCommand<PrivateUrl> {
         logger.fine("Executing CreatePrivateUrlCommand...");
         if (dataset == null) {
             logger.info("Can't create Private URL. Dataset is null.");
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("datasets.api.privateurl.error.datasetnotfound"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("datasets.api.privateurl.error.datasetnotfound"), this);
         }
         PrivateUrl existing = ctxt.privateUrl().getPrivateUrlFromDatasetId(dataset.getId());
         if (existing != null) {
             logger.info("Private URL already exists for dataset id " + dataset.getId() + ".");
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("datasets.api.privateurl.error.alreadyexists"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("datasets.api.privateurl.error.alreadyexists"), this);
         }
         DatasetVersion latestVersion = dataset.getLatestVersion();
         if (!latestVersion.isDraft()) {
             logger.info("Can't create Private URL because the latest version of dataset id" + dataset.getId() + " is not a draft.");
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("datasets.api.privateurl.error.notdraft"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("datasets.api.privateurl.error.notdraft"), this);
         }
         if (dataset.isReleased() && anonymizedAccess) {
             logger.info("Can't create anonymized access Private URL because the dataset id" + dataset.getId() + " has a published version.");
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("datasets.api.privateurl.anonymized.error.released"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("datasets.api.privateurl.anonymized.error.released"), this);
         }
         PrivateUrlUser privateUrlUser = new PrivateUrlUser(dataset.getId(), anonymizedAccess);
         DataverseRole memberRole = ctxt.roles().findBuiltinRoleByAlias(DataverseRole.MEMBER);

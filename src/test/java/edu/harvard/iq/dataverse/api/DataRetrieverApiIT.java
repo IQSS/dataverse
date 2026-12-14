@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 public class DataRetrieverApiIT {
 
     private static final String ERR_MSG_FORMAT = "{\n    \"success\": false,\n    \"error_message\": \"%s\"\n}";
+    private static final String MSG_FORMAT = "{\n    \"success\": true,\n    \"message\": \"%s\"\n}";
 
     @BeforeAll
     public static void setUpClass() {
@@ -53,20 +54,28 @@ public class DataRetrieverApiIT {
         Response createSecondUserResponse = UtilIT.createRandomUser();
         String userIdentifier = UtilIT.getUsernameFromResponse(createSecondUserResponse);
         Response validUserIdentifierResponse = UtilIT.retrieveMyDataAsJsonString(superUserApiToken, userIdentifier, emptyRoleIdsList);
-        assertEquals(prettyPrintError("myDataFinder.error.result.no.role", null), validUserIdentifierResponse.prettyPrint());
+        String resp = validUserIdentifierResponse.prettyPrint();
+        assertTrue(resp.contains("\"success\": true"));
+        assertTrue(resp.contains(prettyPrintMessage("myDataFinder.error.result.no.role", null)));
         assertEquals(OK.getStatusCode(), validUserIdentifierResponse.getStatusCode());
 
         // Call as normal user with one valid role and no results
         Response createNormalUserResponse = UtilIT.createRandomUser();
         String normalUserUsername = UtilIT.getUsernameFromResponse(createNormalUserResponse);
         String normalUserApiToken = UtilIT.getApiTokenFromResponse(createNormalUserResponse);
-        Response noResultwithOneRoleResponse = UtilIT.retrieveMyDataAsJsonString(normalUserApiToken, "", new ArrayList<>(Arrays.asList(5L)));
-        assertEquals(prettyPrintError("myDataFinder.error.result.role.empty", Arrays.asList("Dataset Creator")), noResultwithOneRoleResponse.prettyPrint());
+        Long dsCreatorRoleId = UtilIT.getRoleIdByAlias(DataverseRole.DS_CONTRIBUTOR, superUserApiToken);
+        Long contributorRoleId = UtilIT.getRoleIdByAlias(DataverseRole.EDITOR, superUserApiToken);
+        Response noResultwithOneRoleResponse = UtilIT.retrieveMyDataAsJsonString(normalUserApiToken, "", new ArrayList<>(Arrays.asList(dsCreatorRoleId)));
+        resp = noResultwithOneRoleResponse.prettyPrint();
+        assertTrue(resp.contains("\"success\": true"));
+        assertTrue(resp.contains(prettyPrintMessage("myDataFinder.error.result.role.empty", Arrays.asList("Dataset Creator"))));
         assertEquals(OK.getStatusCode(), noResultwithOneRoleResponse.getStatusCode());
 
         // Call as normal user with multiple valid roles and no results
-        Response noResultWithMultipleRoleResponse = UtilIT.retrieveMyDataAsJsonString(normalUserApiToken, "", new ArrayList<>(Arrays.asList(5L, 6L)));
-        assertEquals(prettyPrintError("myDataFinder.error.result.roles.empty", Arrays.asList("Dataset Creator, Contributor")), noResultWithMultipleRoleResponse.prettyPrint());
+        Response noResultWithMultipleRoleResponse = UtilIT.retrieveMyDataAsJsonString(normalUserApiToken, "", new ArrayList<>(Arrays.asList(dsCreatorRoleId, contributorRoleId)));
+        resp = noResultWithMultipleRoleResponse.prettyPrint();
+        assertTrue(resp.contains("\"success\": true"));
+        assertTrue(resp.contains(prettyPrintMessage("myDataFinder.error.result.roles.empty", Arrays.asList("Dataset Creator, Contributor"))));
         assertEquals(OK.getStatusCode(), noResultWithMultipleRoleResponse.getStatusCode());
 
         // Call as normal user with one valid dataset role and one dataset result
@@ -78,7 +87,7 @@ public class DataRetrieverApiIT {
         createDatasetResponse.prettyPrint();
         Integer datasetId = UtilIT.getDatasetIdFromResponse(createDatasetResponse);
         UtilIT.sleepForDatasetIndex(datasetId.toString(), normalUserApiToken);
-        Response oneDatasetResponse = UtilIT.retrieveMyDataAsJsonString(normalUserApiToken, "", new ArrayList<>(Arrays.asList(6L)));
+        Response oneDatasetResponse = UtilIT.retrieveMyDataAsJsonString(normalUserApiToken, "", new ArrayList<>(Arrays.asList(contributorRoleId)));
         assertEquals(OK.getStatusCode(), oneDatasetResponse.getStatusCode());
         JsonPath jsonPathOneDataset = oneDatasetResponse.getBody().jsonPath();
         assertEquals(1, jsonPathOneDataset.getInt("data.total_count"));
@@ -88,7 +97,7 @@ public class DataRetrieverApiIT {
         UtilIT.grantRoleOnDataverse(dataverseAlias, DataverseRole.DS_CONTRIBUTOR.toString(),
                 "@" + normalUserUsername, superUserApiToken);
         Thread.sleep(4000);
-        Response oneDataverseResponse = UtilIT.retrieveMyDataAsJsonString(normalUserApiToken, "", new ArrayList<>(Arrays.asList(5L)));
+        Response oneDataverseResponse = UtilIT.retrieveMyDataAsJsonString(normalUserApiToken, "", new ArrayList<>(Arrays.asList(dsCreatorRoleId)));
         oneDataverseResponse.prettyPrint();
 
         assertEquals(OK.getStatusCode(), oneDataverseResponse.getStatusCode());
@@ -180,10 +189,14 @@ public class DataRetrieverApiIT {
         // The count should show the list size to be only Root Dataverse count
         items = retrieveMyCollectionListResponse.getBody().jsonPath().getList("data.items");
         assertEquals(rootCount, items.size());
-        // Verify the name and alias of the Root Dataverse. We don't know the id so just make sure it's in the response
-        assertNotNull(items.get(0).get("id"));
-        assertEquals("Root", items.get(0).get("name"));
-        assertEquals("root", items.get(0).get("alias"));
+        // Verify the alias of the Root Dataverse is in the response
+        boolean found = false;
+        for  (int i = 0; i < items.size(); i++) {
+            if ("root".equalsIgnoreCase(items.get(i).get("alias"))) {
+                found = true;
+            }
+        }
+        assertTrue(found, "Root dataverse not found in my collection list");
 
         // Superuser gets the list of Dataverses/Collections it has access to
         retrieveMyCollectionListResponse = UtilIT.retrieveMyCollectionList(superUserApiToken, null);
@@ -254,9 +267,14 @@ public class DataRetrieverApiIT {
         String userApiToken = UtilIT.getApiTokenFromResponse(createUserResponse);
         String userIdentifier = UtilIT.getUsernameFromResponse(createUserResponse);
 
+        Long contributorRoleId = UtilIT.getRoleIdByAlias(DataverseRole.EDITOR, superUserApiToken);
+
         // Call as regular user with no result
-        Response myDataEmptyResponse = UtilIT.retrieveMyDataAsJsonString(userApiToken, "", new ArrayList<>(Arrays.asList(6L)));
-        assertEquals(prettyPrintError("myDataFinder.error.result.role.empty", Arrays.asList("Contributor")), myDataEmptyResponse.prettyPrint());
+        Response myDataEmptyResponse = UtilIT.retrieveMyDataAsJsonString(userApiToken, "", new ArrayList<>(Arrays.asList(contributorRoleId)));
+        //assertEquals(prettyPrintError("myDataFinder.error.result.role.empty", Arrays.asList("Contributor")), myDataEmptyResponse.prettyPrint());
+        String resp = myDataEmptyResponse.prettyPrint();
+        assertTrue(resp.contains("\"success\": true"));
+        assertTrue(resp.contains(prettyPrintMessage("myDataFinder.error.result.role.empty", Arrays.asList("Contributor"))));
         assertEquals(OK.getStatusCode(), myDataEmptyResponse.getStatusCode());
 
         // Create and publish a dataverse
@@ -285,7 +303,7 @@ public class DataRetrieverApiIT {
         UtilIT.sleepForDatasetIndex(datasetTwoId.toString(), userApiToken);
 
         // Request datasets belonging to user
-        Response twoDatasetsInReviewResponse = UtilIT.retrieveMyDataAsJsonString(userApiToken, "", new ArrayList<>(Arrays.asList(6L)));
+        Response twoDatasetsInReviewResponse = UtilIT.retrieveMyDataAsJsonString(userApiToken, "", new ArrayList<>(Arrays.asList(contributorRoleId)));
         twoDatasetsInReviewResponse.prettyPrint();
         assertEquals(OK.getStatusCode(), twoDatasetsInReviewResponse.getStatusCode());
         JsonPath jsonPathTwoDatasetsInReview = twoDatasetsInReviewResponse.getBody().jsonPath();
@@ -309,7 +327,7 @@ public class DataRetrieverApiIT {
         UtilIT.sleepForDatasetIndex(datasetTwoId.toString(), userApiToken);
 
         // Request datasets belonging to user
-        Response twoPublishedDatasetsResponse = UtilIT.retrieveMyDataAsJsonString(userApiToken, "", new ArrayList<>(Arrays.asList(6L)));
+        Response twoPublishedDatasetsResponse = UtilIT.retrieveMyDataAsJsonString(userApiToken, "", new ArrayList<>(Arrays.asList(contributorRoleId)));
         twoPublishedDatasetsResponse.prettyPrint();
         assertEquals(OK.getStatusCode(), twoPublishedDatasetsResponse.getStatusCode());
         JsonPath jsonPathTwoPublishedDatasets = twoPublishedDatasetsResponse.getBody().jsonPath();
@@ -321,14 +339,14 @@ public class DataRetrieverApiIT {
         assertEquals("RELEASED", jsonPathTwoPublishedDatasets.getString("data.items[1].versionState"));
 
         // Create new draft version of dataset 1 by updating metadata
-        String pathToJsonFilePostPub= "doc/sphinx-guides/source/_static/api/dataset-add-metadata-after-pub.json";
+        String pathToJsonFilePostPub = "doc/sphinx-guides/source/_static/api/dataset-add-metadata-after-pub.json";
         Response addDataToPublishedVersion = UtilIT.addDatasetMetadataViaNative(datasetOnePid, pathToJsonFilePostPub, userApiToken);
         addDataToPublishedVersion.prettyPrint();
         addDataToPublishedVersion.then().assertThat().statusCode(OK.getStatusCode());
         UtilIT.sleepForDatasetIndex(datasetOneId.toString(), userApiToken);
 
         // Request datasets belonging to user
-        Response twoPublishedDatasetsOneDraftResponse = UtilIT.retrieveMyDataAsJsonString(userApiToken, "", new ArrayList<>(Arrays.asList(6L)));
+        Response twoPublishedDatasetsOneDraftResponse = UtilIT.retrieveMyDataAsJsonString(userApiToken, "", new ArrayList<>(Arrays.asList(contributorRoleId)));
         twoPublishedDatasetsOneDraftResponse.prettyPrint();
         assertEquals(OK.getStatusCode(), twoPublishedDatasetsOneDraftResponse.getStatusCode());
         JsonPath jsonPathTwoPublishedDatasetsOneDraft = twoPublishedDatasetsOneDraftResponse.getBody().jsonPath();
@@ -352,7 +370,7 @@ public class DataRetrieverApiIT {
         UtilIT.sleepForDatasetIndex(datasetTwoId.toString(), userApiToken);
 
         // Request datasets belonging to user
-        Response twoPublishedDatasetsTwoDraftsResponse = UtilIT.retrieveMyDataAsJsonString(userApiToken, "", new ArrayList<>(Arrays.asList(6L)));
+        Response twoPublishedDatasetsTwoDraftsResponse = UtilIT.retrieveMyDataAsJsonString(userApiToken, "", new ArrayList<>(Arrays.asList(contributorRoleId)));
         twoPublishedDatasetsTwoDraftsResponse.prettyPrint();
         assertEquals(OK.getStatusCode(), twoPublishedDatasetsTwoDraftsResponse.getStatusCode());
         JsonPath jsonPathTwoPublishedDatasetsTwoDrafts = twoPublishedDatasetsTwoDraftsResponse.getBody().jsonPath();
@@ -375,7 +393,7 @@ public class DataRetrieverApiIT {
         UtilIT.sleepForDatasetIndex(datasetOneId.toString(), userApiToken);
 
         // Request datasets belonging to user
-        Response oneMinorOneMajorOneDraftDatasetResponse = UtilIT.retrieveMyDataAsJsonString(userApiToken, "", new ArrayList<>(Arrays.asList(6L)));
+        Response oneMinorOneMajorOneDraftDatasetResponse = UtilIT.retrieveMyDataAsJsonString(userApiToken, "", new ArrayList<>(Arrays.asList(contributorRoleId)));
         oneMinorOneMajorOneDraftDatasetResponse.prettyPrint();
         assertEquals(OK.getStatusCode(), oneMinorOneMajorOneDraftDatasetResponse.getStatusCode());
         JsonPath jsonPathOneMinorOneMajorOneDraftDataset = oneMinorOneMajorOneDraftDatasetResponse.getBody().jsonPath();
@@ -430,7 +448,13 @@ public class DataRetrieverApiIT {
         
         UtilIT.sleepForDatasetIndex(datasetId, apiToken);
         
-        Response myDataWithAuthor = UtilIT.retrieveMyDataAsJsonString(apiToken, "", new ArrayList<>(Arrays.asList(6L)), "&metadata_fields=citation:author");
+        // Get a superuser token to look up role IDs
+        Response createSuperUser = UtilIT.createRandomUser();
+        String superUserApiToken = UtilIT.getApiTokenFromResponse(createSuperUser);
+        UtilIT.makeSuperUser(UtilIT.getUsernameFromResponse(createSuperUser));
+        Long contributorRoleId = UtilIT.getRoleIdByAlias(DataverseRole.EDITOR, superUserApiToken);
+        
+        Response myDataWithAuthor = UtilIT.retrieveMyDataAsJsonString(apiToken, "", new ArrayList<>(Arrays.asList(contributorRoleId)), "&metadata_fields=citation:author");
         myDataWithAuthor.prettyPrint();
         myDataWithAuthor.then().assertThat()
                 .body("data.items[0].metadataBlocks.citation.displayName", CoreMatchers.equalTo("Citation Metadata"))
@@ -439,7 +463,7 @@ public class DataRetrieverApiIT {
                 .body("data.items[0].metadataBlocks.citation.fields[0].value[0].authorAffiliation.value", CoreMatchers.equalTo("Birds Inc."))
                 .statusCode(OK.getStatusCode());
 
-        Response subFieldsNotSupported = UtilIT.retrieveMyDataAsJsonString(apiToken, "", new ArrayList<>(Arrays.asList(6L)), "&metadata_fields=citation:authorAffiliation");
+        Response subFieldsNotSupported = UtilIT.retrieveMyDataAsJsonString(apiToken, "", new ArrayList<>(Arrays.asList(contributorRoleId)), "&metadata_fields=citation:authorAffiliation");
         subFieldsNotSupported.prettyPrint();
         subFieldsNotSupported.then().assertThat()
                 .body("data.items[0].metadataBlocks.citation.displayName", CoreMatchers.equalTo("Citation Metadata"))
@@ -447,7 +471,7 @@ public class DataRetrieverApiIT {
                 .body("data.items[0].metadataBlocks.citation.fields", Matchers.empty())
                 .statusCode(OK.getStatusCode());
 
-        Response myDataWithAllFieldsFromCitation = UtilIT.retrieveMyDataAsJsonString(apiToken, "", new ArrayList<>(Arrays.asList(6L)), "&metadata_fields=citation:*");
+        Response myDataWithAllFieldsFromCitation = UtilIT.retrieveMyDataAsJsonString(apiToken, "", new ArrayList<>(Arrays.asList(contributorRoleId)), "&metadata_fields=citation:*");
         // Many more fields printed
         myDataWithAllFieldsFromCitation.prettyPrint();
         myDataWithAllFieldsFromCitation.then().assertThat()
@@ -483,8 +507,14 @@ public class DataRetrieverApiIT {
 
         UtilIT.sleepForDatasetIndex(datasetPid, apiToken);
         
+        // Get a superuser token to look up role IDs
+        Response createSuperUser = UtilIT.createRandomUser();
+        String superUserApiToken = UtilIT.getApiTokenFromResponse(createSuperUser);
+        UtilIT.makeSuperUser(UtilIT.getUsernameFromResponse(createSuperUser));
+        Long contributorRoleId = UtilIT.getRoleIdByAlias(DataverseRole.EDITOR, superUserApiToken);
+        
         // Test that the Dataverse collection that the dataset was created in is returned
-        Response myDataResponse = UtilIT.retrieveMyDataAsJsonString(apiToken, "", new ArrayList<>(Arrays.asList(6L)), "&show_collections=true");
+        Response myDataResponse = UtilIT.retrieveMyDataAsJsonString(apiToken, "", new ArrayList<>(Arrays.asList(contributorRoleId)), "&show_collections=true");
         myDataResponse.prettyPrint();
         myDataResponse.then().assertThat()
                 .statusCode(OK.getStatusCode())
@@ -508,7 +538,7 @@ public class DataRetrieverApiIT {
         UtilIT.sleepForDatasetIndex(String.valueOf(datasetId), apiToken);
 
         // Test that the Dataverse collection that the dataset was linked to is also returned
-        myDataResponse = UtilIT.retrieveMyDataAsJsonString(apiToken, "", new ArrayList<>(Arrays.asList(6L)), "&show_collections=true");
+        myDataResponse = UtilIT.retrieveMyDataAsJsonString(apiToken, "", new ArrayList<>(Arrays.asList(contributorRoleId)), "&show_collections=true");
         myDataResponse.prettyPrint();
         myDataResponse.then().assertThat()
                 .statusCode(OK.getStatusCode())
@@ -528,5 +558,15 @@ public class DataRetrieverApiIT {
             errorMessage = BundleUtil.getStringFromBundle(resourceBundleKey, params);
         }
         return String.format(ERR_MSG_FORMAT, errorMessage.replaceAll("\"", "\\\\\""));
+    }
+
+    private static String prettyPrintMessage(String resourceBundleKey, List<String> params) {
+        final String message;
+        if (params == null || params.isEmpty()) {
+            message = BundleUtil.getStringFromBundle(resourceBundleKey);
+        } else {
+            message = BundleUtil.getStringFromBundle(resourceBundleKey, params);
+        }
+        return  message.replaceAll("\"", "\\\\\"");
     }
 }

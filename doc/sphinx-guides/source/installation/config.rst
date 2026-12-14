@@ -218,6 +218,20 @@ Dataverse installations are explicity set to "Lax" out of the box by the install
 To inspect cookie attributes like SameSite, you can use ``curl -s -I http://localhost:8080 | grep JSESSIONID``, for example, looking for the "Set-Cookie" header.
 
 
+.. _session-cookie-api-authentication:
+
+Session Cookie API Authentication
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+When a user logs into Dataverse, the browser receives a session cookie (``JSESSIONID``). The Access API -- which handles file downloads -- has always accepted this cookie to identify the user. The :ref:`dataverse.feature.api-session-auth` flag extends that behavior to the entire API, so that front-end code served by the Dataverse installation (for example, React components embedded in the JSF pages) can call any API endpoint on behalf of the logged-in user.
+
+The problem with session cookies is that the browser can send them automatically with every request to the site, even when the request is triggered by a different website. That different site can therefore trigger actions in Dataverse via API, as the logged-in user, without their knowledge -- a cross-site request forgery (CSRF) attack.
+
+The :ref:`samesite-cookie-attribute` set to ``Lax`` (the Dataverse default) already provides significant protection: it blocks cross-site requests for PUT, POST, and DELETE operations, as well as non-top-level GET requests (like AJAX calls). However, it still allows the cookie to be sent with top-level GET requests (e.g. navigations triggered by HTML links from other sites), which leaves a gap. The :ref:`dataverse.feature.api-session-auth-hardening` flag closes this gap and provides a defense-in-depth measure by checking that the request actually came from a page on the Dataverse site itself, using the ``Origin`` and ``Referer`` headers that browsers set automatically.
+
+With hardening enabled, a session-authenticated API request from another site is rejected. A request that carries no ``Origin`` or ``Referer`` header at all -- such as a bookmarked or shared link opened directly -- is treated as an anonymous (guest) request rather than being rejected outright. This means public files remain accessible from shared links, while accessing a restricted file will fail unless the request originates from the Dataverse site.
+
+
 .. _dataverse.cors:
 
 Cross-Origin Resource Sharing (CORS)
@@ -252,16 +266,34 @@ For any resources to be integrated with Dataverse, find documentation how to set
 Ongoing Security of Your Installation
 +++++++++++++++++++++++++++++++++++++
 
-Like any application, you should keep up-to-date with patches to both the Dataverse software and the platform (usually Linux) it runs on. Dataverse releases are announced on the dataverse-community_ mailing list, the Dataverse blog_, and in chat.dataverse.org_.
+New Releases
+^^^^^^^^^^^^
+
+Like any application, you should keep up-to-date with new releases of Dataverse, which often contain security fixes.
+
+Dataverse releases are announced on the dataverse-community_ mailing list, Zulip_, and the Dataverse blog_.
 
 .. _dataverse-community: https://groups.google.com/g/dataverse-community
+.. _Zulip: https://dataverse.zulipchat.com/
 .. _blog: https://dataverse.org/blog
-.. _chat.dataverse.org: https://chat.dataverse.org
 
-In addition to these public channels, you can subscribe to receive security notices via email from the Dataverse team. These notices are sent to the ``contact_email`` in the installation spreadsheet_ and you can open an issue in the dataverse-installations_ repo to add or change the contact email. Security notices are also sent to people and organizations that prefer to remain anonymous. To be added to this private list, please email support@dataverse.org.
+These announcements link to release notes, which can be found on GitHub:
 
-.. _spreadsheet: https://docs.google.com/spreadsheets/d/1bfsw7gnHlHerLXuk7YprUT68liHfcaMxs1rFciA-mEo/edit#gid=0
-.. _dataverse-installations: https://github.com/IQSS/dataverse-installations
+- Backend: https://github.com/IQSS/dataverse/releases
+- Frontend: https://github.com/IQSS/dataverse-frontend/releases
+
+If the release contains a security-related fix, the release notes will mention generically that a fix is included. Some details are provided via private security advisories, described below.
+
+.. _security-advisories:
+
+Security Advisories
+^^^^^^^^^^^^^^^^^^^
+
+We highly recommend signing up to receive security advisories from the Dataverse team. These advisories are not archived publicly because we don't want attackers to use exploits against you. For this reason we also control who is subscribed to the security advisory mailing list.
+
+To subscribe, email support@dataverse.org and ask to be added to the Dataverse security advisory mailing list.
+
+Below you'll see a step called :ref:`map-of-installations` where you can provide a email address we can use to contact you. We typically automatically add this address to the security list but please feel free to reach out early.
 
 For additional details about security practices by the Dataverse team, see the :doc:`/developers/security` section of the Developer Guide.
 
@@ -270,7 +302,7 @@ For additional details about security practices by the Dataverse team, see the :
 Reporting Security Issues
 +++++++++++++++++++++++++
 
-If you have a security issue to report, please email it to security@dataverse.org.
+If you have a security issue to report, please email it to security@dataverse.org. We usually give credit to security researchers in our release notes. We expect security researchers to look for this information in SECURITY.md (:download:`plain-text <../../../../.github/SECURITY.md>`, `HTML <https://github.com/IQSS/dataverse/security>`_) and include it there.
 
 .. _network-ports:
 
@@ -311,6 +343,8 @@ Root Dataverse Collection Permissions
 -------------------------------------
 
 The user who creates a Dataverse collection is given the "Admin" role on that Dataverse collection. The root Dataverse collection is created automatically for you by the installer and the "Admin" is the superuser account ("dataverseAdmin") we used in the :doc:`installation-main` section to confirm that we can log in. These next steps of configuring the root Dataverse collection require the "Admin" role on the root Dataverse collection, but not the much more powerful superuser attribute. In short, users with the "Admin" role are subject to the permission system. A superuser, on the other hand, completely bypasses the permission system. You can give non-superusers the "Admin" role on the root Dataverse collection if you'd like them to configure the root Dataverse collection.
+
+Additionally, instance administrators can grant the "scoped superuser" role to specific users on a per-collection or per-dataset basis. This role allows delegated administrators to perform many tasks that were previously restricted to global superusers, such as moving objects, managing PIDs, and configuring storage drivers, without granting them full superuser status.
 
 In order for non-superusers to start creating Dataverse collections or datasets, you need click "Edit" then "Permissions" and make choices about which users can add Dataverse collections or datasets within the root Dataverse collection. (There is an API endpoint for this operation as well.) Again, the user who creates a Dataverse collection will be granted the "Admin" role on that Dataverse collection. Non-superusers who are not "Admin" on the root Dataverse collection will not be able to do anything useful until the root Dataverse collection has been published.
 
@@ -433,6 +467,8 @@ The path to the directory where JAR files containing additional types of PID Pro
 Dataverse includes providers that support DOIs (DataCite, EZId, or FAKE), Handles, and PermaLinks.
 PID provider jar files added to this directory can replace any of these or add new PID Providers.
 
+For an example of a community-contributed SPI provider that adds initial Archival Resource Key (ARK) support, see `pids-ark <https://github.com/gdcc/pids-ark>`_.
+
 Per-Provider Settings
 ^^^^^^^^^^^^^^^^^^^^^
 
@@ -443,7 +479,7 @@ Each Provider listed by id in the dataverse.pid.providers setting must be config
 dataverse.pid.*.type
 ^^^^^^^^^^^^^^^^^^^^
 
-The Provider type, currently one of ``datacite``, ``ezid``, ``FAKE``, ``hdl``, or ``perma``. The type defines which protocol a service supports (DOI, Handle, or PermaLink) and, for DOI Providers, which 
+The Provider type, currently one of ``datacite``, ``ezid``, ``FAKE``, ``hdl``, or ``perma`` (or a custom type supplied by an external SPI plugin in ``dataverse.spi.pidproviders.directory``, such as ``ark`` from `pids-ark <https://github.com/gdcc/pids-ark>`_). The type defines which protocol a service supports (DOI, Handle, PermaLink, or ARK) and, for DOI Providers, which 
 DOI service is used.
 
 .. _dataverse.pid.*.label:
@@ -1218,7 +1254,7 @@ You can configure this redirect properly in your cloud environment to generate a
 Amazon S3 Storage (or Compatible)
 +++++++++++++++++++++++++++++++++
 
-The Dataverse Software supports Amazon S3 storage as well as other S3-compatible stores (like Minio, Ceph RADOS S3 Gateway and many more) for files uploaded to your Dataverse installation.
+The Dataverse Software supports Amazon S3 storage as well as other S3-compatible stores (like Ceph RADOS S3 Gateway and many more) for files uploaded to your Dataverse installation.
 
 The Dataverse Software S3 driver supports multi-part upload for large files (over 1 GB by default - see the min-part-size option in the table below to change this).
 
@@ -1264,7 +1300,7 @@ Please make note of the following details:
 
 - **Endpoint URL** - consult the documentation of your service on how to find it.
 
-  * Example: https://play.minio.io:9000
+  * Example: http://localhost.localstack.cloud:4566
 
 - **Region:** Optional, but some services might use it. Consult your service documentation.
 
@@ -1399,28 +1435,29 @@ List of S3 Storage Options
 .. table::
     :align: left
 
-    ===========================================  ==================  ===================================================================================  =============
-    JVM Option                                   Value               Description                                                                          Default value
-    ===========================================  ==================  ===================================================================================  =============
-    dataverse.files.storage-driver-id            <id>                Enable <id> as the default storage driver.                                           ``file``
-    dataverse.files.<id>.type                    ``s3``              **Required** to mark this storage as S3 based.                                       (none)
-    dataverse.files.<id>.label                   <?>                 **Required** label to be shown in the UI for this storage                            (none)
-    dataverse.files.<id>.bucket-name             <?>                 The bucket name. See above.                                                          (none)
-    dataverse.files.<id>.download-redirect       ``true``/``false``  Enable direct download or proxy through Dataverse.                                   ``false``
-    dataverse.files.<id>.upload-redirect         ``true``/``false``  Enable direct upload of files added to a dataset in the S3 store.                    ``false``
-    dataverse.files.<id>.upload-out-of-band      ``true``/``false``  Allow upload of files by out-of-band methods (using some tool other than Dataverse)  ``false``
-    dataverse.files.<id>.ingestsizelimit         <size in bytes>     Maximum size of directupload files that should be ingested                           (none)
-    dataverse.files.<id>.url-expiration-minutes  <?>                 If direct uploads/downloads: time until links expire. Optional.                      60
-    dataverse.files.<id>.min-part-size           <?>                 Multipart direct uploads will occur for files larger than this. Optional.            ``1024**3``
-    dataverse.files.<id>.custom-endpoint-url     <?>                 Use custom S3 endpoint. Needs URL either with or without protocol.                   (none)
-    dataverse.files.<id>.custom-endpoint-region  <?>                 Only used when using custom endpoint. Optional.                                      ``dataverse``
-    dataverse.files.<id>.profile                 <?>                 Allows the use of AWS profiles for storage spanning multiple AWS accounts.           (none)
-    dataverse.files.<id>.proxy-url               <?>                 URL of a proxy protecting the S3 store. Optional.                                    (none)
-    dataverse.files.<id>.path-style-access       ``true``/``false``  Use path style buckets instead of subdomains. Optional.                              ``false``
-    dataverse.files.<id>.chunked-encoding        ``true``/``false``  Disable chunked encoding. Optional                                                   ``true``
-    dataverse.files.<id>.connection-pool-size    <?>                 The maximum number of open connections to the S3 server                              ``256``
-    dataverse.files.<id>.disable-tagging         ``true``/``false``  Do not place the ``temp`` tag when redirecting the upload to the S3 server.          ``false``
-    ===========================================  ==================  ===================================================================================  =============
+    =====================================================================  ==================  ===================================================================================  =============
+    JVM Option                                                             Value               Description                                                                          Default value
+    =====================================================================  ==================  ===================================================================================  =============
+    dataverse.files.storage-driver-id                                      <id>                Enable <id> as the default storage driver.                                           ``file``
+    dataverse.files.<id>.type                                              ``s3``              **Required** to mark this storage as S3 based.                                       (none)
+    dataverse.files.<id>.label                                             <?>                 **Required** label to be shown in the UI for this storage                            (none)
+    dataverse.files.<id>.bucket-name                                       <?>                 The bucket name. See above.                                                          (none)
+    dataverse.files.<id>.download-redirect                                 ``true``/``false``  Enable direct download or proxy through Dataverse.                                   ``false``
+    dataverse.files.<id>.upload-redirect                                   ``true``/``false``  Enable direct upload of files added to a dataset in the S3 store.                    ``false``
+    dataverse.files.<id>.upload-out-of-band                                ``true``/``false``  Allow upload of files by out-of-band methods (using some tool other than Dataverse)  ``false``
+    dataverse.files.<id>.ingestsizelimit                                   <size in bytes>     Maximum size of directupload files that should be ingested                           (none)
+    dataverse.files.<id>.url-expiration-minutes                            <?>                 If direct uploads/downloads: time until links expire. Optional.                      60
+    dataverse.files.<id>.min-part-size                                     <?>                 Multipart direct uploads will occur for files larger than this. Optional.            ``1024**3``
+    dataverse.files.<id>.custom-endpoint-url                               <?>                 Use custom S3 endpoint. Needs URL either with or without protocol.                   (none)
+    dataverse.files.<id>.custom-endpoint-region                            <?>                 Only used when using custom endpoint. Optional.                                      ``dataverse``
+    dataverse.files.<id>.profile                                           <?>                 Allows the use of AWS profiles for storage spanning multiple AWS accounts.           (none)
+    dataverse.files.<id>.proxy-url                                         <?>                 URL of a proxy protecting the S3 store. Optional.                                    (none)
+    dataverse.files.<id>.path-style-access                                 ``true``/``false``  Use path style buckets instead of subdomains. Optional.                              ``false``
+    dataverse.files.<id>.chunked-encoding                                  ``true``/``false``  Disable chunked encoding. Optional                                                   ``true``
+    dataverse.files.<id>.connection-pool-size                              <?>                 The maximum number of open connections to the S3 server                              ``256``
+    dataverse.files.<id>.disable-tagging                                   ``true``/``false``  Do not place the ``temp`` tag when redirecting the upload to the S3 server.          ``false``
+    dataverse.files.<id>.disable-multipart-download-for-indirect-download  ``true``/``false``  Disable multipart download for indirect downloads from S3.                           ``false``
+    =====================================================================  ==================  ===================================================================================  =============
 
 .. table::
     :align: left
@@ -1461,10 +1498,9 @@ You may provide the values for these via any `supported MicroProfile Config API 
 Reported Working S3-Compatible Storage
 ######################################
 
-`Minio v2018-09-12 <https://minio.io>`_
-  Set ``dataverse.files.<id>.path-style-access=true``, as Minio works path-based. Works pretty smooth, easy to setup.
-  **Can be used for quick testing, too:** just use the example values above. Uses the public (read: unsecure and
-  possibly slow) https://play.minio.io:9000 service.
+`Ceph Object Gateway <https://docs.ceph.com/en/reef/radosgw/#ceph-object-gateway>`_ (added July 2026/Dataverse v6.12)
+Set ``dataverse.files.<id>.disable-multipart-download-for-indirect-download=true`` if not using direct download. 
+(This forces the S3 server to handle part reassembly and avoid incompatible headers that cause `412` errors from the Ceph Gateway.)
 
 `StorJ Object Store <https://www.storj.io>`_
  StorJ is a distributed object store that can be configured with an S3 gateway. Per the S3 Storage instructions above, you'll first set up the StorJ S3 store by defining the id, type, and label. After following the general installation, set the following configuration to use a StorJ object store: ``dataverse.files.<id>.chunked-encoding=false``. For step-by-step instructions see https://docs.storj.io/dcs/how-tos/dataverse-integration-guide/
@@ -1929,6 +1965,8 @@ Now that you have a "languages.zip" file, you can load it into your Dataverse in
 
 ``curl http://localhost:8080/api/admin/datasetfield/loadpropertyfiles -X POST --upload-file /tmp/languages/languages.zip -H "Content-Type: application/zip"``
 
+The ZIP file must contain only ``*.properties`` files, and they cannot be in a subdirectory. If a file with the same name already exists in the language directory, it will be overwritten (which is useful for updating to a new Dataverse version).
+
 Stop and start Payara and then click on the languages using the drop down in the header to try them out.
 
 .. _help-translate:
@@ -2302,8 +2340,8 @@ Two settings that can be used with all current Archivers are:
 
 These must be included in the \:ArchiverSettings for the Archiver to work
  
-Archival Bags are created per dataset version. By default, if a version is republished (via the superuser-only 'Update Current Version' publication option in the UI/API), a new archival bag is not created for the version.
-If the archiver used is capable of deleting existing bags (Google, S3, and File Archivers) superusers can trigger a manual update of the archival bag, and, if the :ref:`dataverse.bagit.archive-on-version-update` flag is set to true, this will be done automatically when 'Update Current Version' is used.
+Archival Bags are created per dataset version. By default, if a version is republished (via the 'Update Current Version' publication option in the UI/API, available to a superuser account or a user with the ActAsSuperuser permission on the relevant dvobject), a new archival bag is not created for the version.
+If the archiver used is capable of deleting existing bags (Google, S3, and File Archivers) a superuser account or a user with the ActAsSuperuser permission on the relevant dvobject can trigger a manual update of the archival bag, and, if the :ref:`dataverse.bagit.archive-on-version-update` flag is set to true, this will be done automatically when 'Update Current Version' is used.
 
 .. _Duracloud Configuration:
 
@@ -2577,6 +2615,8 @@ One way to submit your sitemap URL to Google is by using their "Search Console" 
 
 .. _Google's "submit a sitemap" instructions: https://support.google.com/webmasters/answer/183668
 
+.. _map-of-installations:
+
 Putting Your Dataverse Installation on the Map at dataverse.org
 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
@@ -2736,7 +2776,7 @@ Configure a limit to the maximum number of Datafiles that can be uploaded to a D
 Notes:
 
 - This is a default that can be overwritten in any Dataverse/Collection or Dataset.
-- A value less than 1 will be treated as no limit set.
+- A value less than 0 will be treated as no limit set.
 - Changing this value will not delete any existing files. It is only intended for preventing new files from being uploaded.
 - Superusers will not be governed by this rule.
 
@@ -3346,18 +3386,20 @@ dataverse.api.signing-secret
 Context: Dataverse has the ability to create "Signed URLs" for it's API calls. Using a signed URLs is more secure than
 providing API tokens, which are long-lived and give the holder all of the permissions of the user. In contrast, signed URLs
 are time limited and only allow the action of the API call in the URL. See :ref:`api-exttools-auth` and
-:ref:`api-native-signed-url` for more details. 
+:ref:`api-native-signed-url` for more details.
 
-The key used to sign a URL is created from the API token of the creating user plus a signing-secret provided by an administrator.
-**Using a signing-secret is highly recommended.** This setting defaults to an empty string. Using a non-empty 
-signing-secret makes it impossible for someone who knows an API token from forging signed URLs and provides extra security by 
-making the overall signing key longer.
+The key used to sign a URL is created from the API token of the creating user plus a server-side signing secret. By
+default, the secret is generated automatically at startup and kept only in memory: no configuration is needed, but
+signed URLs do not survive a server restart, and on a multi-server installation each server signs with its own secret.
+Set this option (to a value of at least 36 characters - shorter ones are ignored with a warning) to use a persistent
+secret instead: previously issued signed URLs then stay valid across restarts, and all servers sign and validate with
+the same key.
 
 **WARNING**:
 *Since the signing-secret is sensitive, you should treat it like a password.*
 *See* :ref:`secure-password-storage` *to learn about ways to safeguard it.*
 
-Can also be set via any `supported MicroProfile Config API source`_, e.g. the environment variable ``DATAVERSE_API_SIGNATURE_SECRET`` (although you shouldn't use environment variables for passwords) .
+Can also be set via any `supported MicroProfile Config API source`_, e.g. the environment variable ``DATAVERSE_API_SIGNING_SECRET`` (although you shouldn't use environment variables for passwords) .
 
 .. _dataverse.api.allow-incomplete-metadata:
 
@@ -3372,6 +3414,20 @@ Defaults to ``false``.
 Can also be set via any `supported MicroProfile Config API source`_, e.g. the environment variable
 ``DATAVERSE_API_ALLOW_INCOMPLETE_METADATA``. Will accept ``[tT][rR][uU][eE]|1|[oO][nN]`` as "true" expressions.
 
+.. _dataverse.api.last-api-use-interval:
+
+dataverse.api.last-api-use-interval
++++++++++++++++++++++++++++++++++++
+
+The minimum interval, in seconds, between updates of an authenticated user's "last API use time" in the database.
+Only takes effect when the :ref:`dataverse.feature.delay-lastapiuse-update` feature flag is enabled.
+With the flag enabled, the timestamp is only updated on an authenticated API call if the currently recorded value is at least this old.
+
+Defaults to ``3600`` (one hour).
+
+Can also be set via any `supported MicroProfile Config API source`_, e.g. the environment variable
+``DATAVERSE_API_LAST_API_USE_INTERVAL``.
+
 .. _dataverse.api.blocked.endpoints:
 
 dataverse.api.blocked.endpoints
@@ -3379,11 +3435,11 @@ dataverse.api.blocked.endpoints
 
 A comma-separated list of API endpoints that should be blocked. A minimal example that blocks endpoints for security reasons:
 
-``./asadmin create-jvm-options '-Ddataverse.api.blocked.endpoints=api/admin,api/builtin-users'``
+``./asadmin create-jvm-options '-Ddataverse.api.blocked.endpoints=admin,builtin-users'``
 
 Another example:
 
-``./asadmin create-jvm-options '-Ddataverse.api.blocked.endpoints=api/admin,api/builtin-users,api/datasets/:persistentId/versions/:versionId/files,api/files/:id'``
+``./asadmin create-jvm-options '-Ddataverse.api.blocked.endpoints=admin,builtin-users,datasets/:persistentId/versions/:versionId/files,files/:id'``
 
 Defaults to an empty string (no endpoints blocked), but, in almost all cases, should include at least ``admin, builtin-users`` as a security measure.
 
@@ -3429,6 +3485,49 @@ Can also be set via any `supported MicroProfile Config API source`_, e.g. the en
 .. note::
    This setting will be ignored unless the :ref:`dataverse.api.blocked.policy` is set to ``unblock-key``.  Otherwise the deprecated :ref:`:BlockedApiKey` will be used
 
+.. _dataverse.api.guestbook-response-timeout-minutes:
+
+dataverse.api.guestbook-response-timeout-minutes
+++++++++++++++++++++++++++++++++++++++++++++++++
+
+This setting specifies the timeout between posting a Guestbook Response and downloading the file. The default, if not set, is 1 minute. For example:
+
+``./asadmin create-jvm-options '-Ddataverse.api.guestbook-response-timeout-minutes=1'``
+
+.. _dataverse.api.guestbook-response-external-tool-timeout-minutes:
+
+dataverse.api.guestbook-response-external-tool-timeout-minutes
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+This setting specifies the timeout between posting a Guestbook Response and downloading the file from an external tool. The default, if not set, is 60 minutes. For example:
+
+``./asadmin create-jvm-options '-Ddataverse.api.guestbook-response-external-tool-timeout-minutes=60'``
+
+
+.. _dataverse.legacy.api-response-message-style:
+
+dataverse.legacy.api-response-message-style
++++++++++++++++++++++++++++++++++++++++++++
+
+Opt-out of no longer nesting an object in the "message" field, carrying the actual notification in its "message" field.
+Enabling this will re-activate the legacy message style using ``{"message":{"message":"..."}}``, instead of the aligned format ``{"message": "..."}``.
+
+This option is provided as a temporary workaround for integrations that may have implemented
+workarounds for the buggy behavior. The following endpoints are affected:
+
+- ``POST /api/datasets/{id}/add`` (just the duplicate file warning)
+- ``PUT /api/admin/settings``
+- ``PUT /api/dataverses/{id}``
+- ``PUT /api/dataverses/{id}/inputLevels``
+- ``POST /api/admin/savedsearches``
+- ``PUT /api/harvest/clients/{nickName}``
+- ``PUT /api/harvest/server/oaisets/{specname}``
+
+Please update your integrations to expect the corrected message format and deactivate this setting.
+In a future version of Dataverse, the legacy format is expected to be removed completely.
+See also :ref:`dataverse.feature.unify-api-response-message-style`.
+
+Can also be set via any `supported MicroProfile Config API source`_, e.g. the environment variable ``DATAVERSE_LEGACY_API_RESPONSE_MESSAGE_STYLE``.
 
 .. _dataverse.ui.show-validity-label-when-published:
 
@@ -3916,6 +4015,32 @@ Example: ``dataverse.api.mdc.min-delay-ms=100`` (enforces a minimum 100ms delay 
 
 Can also be set via any `supported MicroProfile Config API source`_, e.g. the environment variable ``DATAVERSE_API_MDC_MIN_DELAY_MS``.
 
+.. _dataverse.api.signup.rate-limit-per-hour:
+
+dataverse.api.signup.rate-limit-per-hour
+++++++++++++++++++++++++++++++++++++++++
+
+Maximum number of requests per hour that a single client IP address can make to the :ref:`sign-up-builtin-user` API endpoint. Set to ``0`` to disable the limit. Failed attempts, such as requests with invalid fields, also count.
+
+Behind a proxy such as Apache or nginx, set :ref:`useripaddresssourceheader` so that each client's own IP address is used. Otherwise all clients share the proxy's address, and therefore one limit for the whole installation.
+
+Default: ``10``
+
+Can also be set via any `supported MicroProfile Config API source`_, e.g. the environment variable ``DATAVERSE_API_SIGNUP_RATE_LIMIT_PER_HOUR``.
+
+.. _dataverse.api.signup.orcid-redirect-uris:
+
+dataverse.api.signup.orcid-redirect-uris
+++++++++++++++++++++++++++++++++++++++++
+
+A comma-separated list of the exact URLs that ORCID may redirect to when a new user connects their ORCID iD while signing up through the :ref:`sign-up-builtin-user` API, typically the SPA's sign-up page, e.g. ``https://dataverse.example.edu/spa/sign-up``. Each URL must also be registered as a redirect URI of the ORCID client configured in Dataverse.
+
+Only needed when the SPA's sign-up page is not at the default URL: if unset, the only allowed URL is the :ref:`dataverse.siteUrl` followed by ``/modern/sign-up``, e.g. ``https://dataverse.example.edu/modern/sign-up``.
+
+The same applies to production ORCID and the ORCID sandbox; the provider's ``userEndpoint`` decides which one is used.
+
+Can also be set via any `supported MicroProfile Config API source`_, e.g. the environment variable ``DATAVERSE_API_SIGNUP_ORCID_REDIRECT_URIS``.
+
 .. _dataverse.legacy.schemaorg-in-html-head:
 
 dataverse.legacy.schemaorg-in-html-head
@@ -3931,8 +4056,10 @@ Linked Data Notifications (LDN) Allowed Hosts
 +++++++++++++++++++++++++++++++++++++++++++++
 
 Dataverse supports receiving LDN notifications via the /api/inbox endpoint. The dataverse.ldn.allowed-hosts allows you to specify the list of host IP addresses from which LDN notifications can be received, or ``*`` to receive messages from anywhere.
+Note that since the Inbox endpoint does not require authentication, allowing un-trusted hosts via ``*`` is not recommended for production.
 
 Example: ``dataverse.ldn.allowed-hosts=*``
+Example: ``dataverse.ldn.allowed-hosts=172.16.234.56,172.16.234.57``
 
 COAR Notify Relationship Announcement Notify Superusers Only
 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
@@ -3978,7 +4105,35 @@ To check the status of feature flags via API, see :ref:`list-all-feature-flags` 
 dataverse.feature.api-session-auth
 ++++++++++++++++++++++++++++++++++
 
-Enables API authentication via session cookie (JSESSIONID). **Caution: Enabling this feature flag exposes the installation to CSRF risks!** We expect this feature flag to be temporary (only used by frontend developers, see `#9063 <https://github.com/IQSS/dataverse/issues/9063>`_) and for the feature to be removed in the future.
+Enables API authentication via session cookie (``JSESSIONID``). When a user is logged into Dataverse, the browser holds a session cookie. This flag allows that cookie to authenticate API requests, so that front-end code served by the Dataverse installation -- such as React components embedded in the JSF pages -- can call the API on behalf of the logged-in user without managing a separate credential. See `#9063 <https://github.com/IQSS/dataverse/issues/9063>`_ for background.
+
+The Access API (used for file downloads) has always accepted the session cookie, so this flag does not change file download behavior. It extends session authentication to the rest of the API.
+
+**Important:** Without the companion :ref:`dataverse.feature.api-session-auth-hardening` flag, enabling this setting allows any website to force a logged-in user's browser to make API calls on Dataverse -- a cross-site request forgery (CSRF) attack. For that reason, this flag was historically recommended only for local testing. Enabling the hardening flag alongside it blocks cross-site requests, making session-based API authentication safe for production use.
+
+.. _dataverse.feature.api-session-auth-hardening:
+
+dataverse.feature.api-session-auth-hardening
+++++++++++++++++++++++++++++++++++++++++++++
+
+Adds a same-site check to API requests authenticated via session cookie (``JSESSIONID``). When enabled, the browser must prove the request originated from the same site configured in ``dataverse.siteUrl`` (same scheme, host, and port). The check uses the ``Origin`` and ``Referer`` headers, which browsers set automatically and which page scripts cannot forge -- no client-side code changes are needed.
+
+**What this means in practice:**
+
+- Requests from the Dataverse site itself work exactly as before.
+- Requests triggered by a different website are rejected with a 403 error.
+- Requests with no ``Origin`` or ``Referer`` header -- such as a bookmarked or shared link opened directly in the browser -- are treated as anonymous (guest) requests. Public files remain downloadable from shared links; restricted files will not download because the request cannot prove it came from the site.
+
+Guest sessions and private URL preview sessions are exempt from this check. Authentication via bearer token, API token, or signed URL is not affected.
+
+**When to use this flag:**
+
+- **On its own** to harden the Access API (file downloads), which has always accepted session cookies without any same-site check.
+- **Together with** :ref:`dataverse.feature.api-session-auth` to safely enable session-based API authentication in production. This is the recommended configuration when front-end code -- such as React components embedded in the JSF pages -- needs to call the full API on behalf of the logged-in user.
+
+**Configuration note:** Because every check is compared against ``dataverse.siteUrl``, confirm that this setting matches the URL users actually type into their browser. If your installation is reachable under multiple hostnames, ensure ``dataverse.siteUrl`` matches the one browsers use.
+
+See :ref:`session-cookie-api-authentication` for background on how this check works.
 
 .. _dataverse.feature.api-bearer-auth:
 
@@ -4021,6 +4176,28 @@ dataverse.feature.api-bearer-auth-use-oauth-user-on-id-match
 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
 Allows the use of an OAuth user account (GitHub, Google, or ORCID) when an identity match is found during API bearer authentication. This feature enables automatic association of an incoming IdP identity with an existing OAuth user account, bypassing the need for additional user registration steps. This feature only works when the feature flag ``api-bearer-auth`` is also enabled. **Caution: Enabling this flag could result in impersonation risks if (and only if) used with a misconfigured IdP.**
+
+.. _dataverse.feature.unify-api-response-message-style:
+
+dataverse.feature.unify-api-response-message-style
+++++++++++++++++++++++++++++++++++++++++++++++++++
+
+When activated, the "message" in API responses will no longer be nested in the "data" field.
+For any response carrying a notification, these will be found within a top-level "message" field of the JSON returned.
+This affects about 230 endpoints and is likely to break existing integrations and clients.
+It is mandatory to test instance clients and integrations thoroughly and it is not recommended to be used in production.
+In a future Dataverse version, the (currently) experimental response message style will be made the only supported one.
+
+See also :ref:`dataverse.legacy.api-response-message-style`.
+
+.. _dataverse.feature.do-not-assume-default-license:
+
+dataverse.feature.do-not-assume-default-license
++++++++++++++++++++++++++++++++++++++++++++++++
+
+When creating a dataset via API, if neither a license nor any terms of use are provided, the system normally assigns the default license. If this feature flag is enabled, no license is assigned (and no terms) in this case.
+
+Defaults to ``false``.
 
 .. _dataverse.feature.avoid-expensive-solr-join:
 
@@ -4097,7 +4274,7 @@ A Shibboleth-using Dataverse instance needs to make network calls to the locally
 dataverse.feature.add-local-contexts-permission-check
 +++++++++++++++++++++++++++++++++++++++++++++++++++++
 
-Adds a permission check to ensure that the user calling the /api/localcontexts/datasets/{id} API can edit the dataset with that id. This is currently the only use case - see https://github.com/gdcc/dataverse-external-vocab-support/tree/main/packages/local_contexts. The flag adds additional security to stop other uses, but would currently have to be used in conjunction with the api-session-auth feature flag (the security implications of which have not been fully investigated) to still allow adding Local Contexts metadata to a dataset.
+Adds a permission check to ensure that the user calling the /api/localcontexts/datasets/{id} API can edit the dataset with that id. This is currently the only use case - see https://github.com/gdcc/dataverse-external-vocab-support/tree/main/services/local-contexts. The flag adds additional security to stop other uses, but would currently have to be used in conjunction with the api-session-auth feature flag (the security implications of which have not been fully investigated) to still allow adding Local Contexts metadata to a dataset.
 
 .. _dataverse.feature.enable-pid-failure-log:
 
@@ -4126,6 +4303,38 @@ dataverse.feature.require-embargo-reason
 ++++++++++++++++++++++++++++++++++++++++
 
 Require an embargo reason when a user creates an embargo on one or more files. See :ref:`embargoes`.
+
+.. _dataverse.feature.croissant-with-local-reviews:
+
+dataverse.feature.croissant-with-local-reviews
+++++++++++++++++++++++++++++++++++++++++++++++
+
+Have the croissant and croissantSlim metadata export formats include an extra "reviews" array if local reviews exist. See :ref:`croissant-head`, :ref:`review-datasets-user`, :ref:`creating-a-review-dataset`, and :ref:`api-list-reviews`.
+
+.. _dataverse.feature.allow-locally-fair-data:
+
+dataverse.feature.allow-locally-fair-data
++++++++++++++++++++++++++++++++++++++++++
+
+Allows support for Locally FAIR collections and datasets.
+When enabled, selected content can remain visible only to authorized users or groups within a Dataverse installation.
+See :ref:`locally-fair` for more information.
+
+.. _dataverse.feature.api-builtin-user-signup:
+
+dataverse.feature.api-builtin-user-signup
++++++++++++++++++++++++++++++++++++++++++
+
+Enables the unauthenticated :ref:`sign-up-builtin-user` API endpoint, which lets new users create a builtin account, for example from the SPA sign-up form. The endpoint also honors :ref:`conf-allow-signup`. Requests are rate-limited per client IP address, see :ref:`dataverse.api.signup.rate-limit-per-hour`.
+
+.. _dataverse.feature.delay-lastapiuse-update:
+
+dataverse.feature.delay-lastapiuse-update
++++++++++++++++++++++++++++++++++++++++++
+
+By default, Dataverse updates an authenticated user's "last API use time" in the database after every authenticated API call.
+With this flag enabled, the timestamp is only updated if the currently recorded value is older than the interval set with :ref:`dataverse.api.last-api-use-interval` (one hour by default).
+This avoids a database update after every call from clients that make frequent API requests, at the cost of the recorded time being up to that interval out of date.
 
 .. _:ApplicationServerSettings:
 
@@ -4486,12 +4695,14 @@ If you don't want to register file-based PIDs for your entire installation::
 
 ``curl -X PUT -d 'false' http://localhost:8080/api/admin/settings/:FilePIDsEnabled``
 
+If you are using DataCite as your PID provider, resourceTypeGeneral will be "Other". See discussion at https://github.com/IQSS/dataverse/issues/5086.
+
 .. _:AllowEnablingFilePIDsPerCollection:
 
 :AllowEnablingFilePIDsPerCollection
 +++++++++++++++++++++++++++++++++++
 
-Toggles whether superusers can change the File PIDs policy per collection. By default this setting is absent and Dataverse Software assumes it to be false.
+Toggles whether a superuser account or a user with the ActAsSuperuser permission on the relevant dvobject can change the File PIDs policy per collection. By default this setting is absent and Dataverse Software assumes it to be false.
 
 For example, if this setting is true, registration of PIDs for files can be enabled in a specific collection when it is disabled instance-wide. Or it can be disabled in specific collections where it is enabled by default. See :ref:`collection-attributes-api` for details. 
 
@@ -4544,6 +4755,10 @@ Application Terms of Use (called "General Terms of Use" in the UI) are shown to 
 You can set terms like this:
 
 ``curl -X PUT http://localhost:8080/api/admin/settings/:ApplicationTermsOfUse --upload-file /tmp/apptou.html``
+
+Save the file with UTF-8 encoding. Files saved in another encoding, such as Windows-1252 or ISO-8859-1 (common for files created on Windows), may not display accented characters correctly. On Linux, you can check the encoding of the file with ``file /tmp/apptou.html`` and convert it to UTF-8 with ``iconv -f WINDOWS-1252 -t UTF-8 /tmp/apptou.html > /tmp/apptou_utf8.html``.
+
+If curl reports that it cannot open or read the file, check the path and the file permissions before trying again, so that the terms are not left blank. To check the terms that were saved, see :ref:`api-get-app-tou` in the API Guide.
 
 To delete terms:
 
@@ -5609,7 +5824,7 @@ That repository also includes scripts that implement the lookup for specific ser
 
 The commands below should give you an idea of how to load the configuration, but you'll want to study the examples and make decisions about which configuration to use:
 
-``wget https://gdcc.github.io/dataverse-external-vocab-support/examples/config/cvoc-conf.json``
+``wget https://gdcc.github.io/dataverse-external-vocab-support/services/skosmos/examples/cvoc-conf.json``
 
 ``curl -X PUT --upload-file cvoc-conf.json http://localhost:8080/api/admin/settings/:CVocConf``
 
@@ -5736,7 +5951,7 @@ For example:
 :ExternalValidationAdminOverride
 ++++++++++++++++++++++++++++++++
 
-When set to ``true``, this setting allows a superuser to publish and/or update Dataverse collections and datasets bypassing the external validation checks (specified by the settings above). In an event where an external script is reporting validation failures that appear to be in error, this option gives an admin with superuser privileges a quick way to publish the dataset or update a collection for the user. 
+When set to ``true``, this setting allows a superuser account or a user with the ActAsSuperuser permission on the relevant dvobject to publish and/or update Dataverse collections and datasets bypassing the external validation checks (specified by the settings above). In an event where an external script is reporting validation failures that appear to be in error, this option gives an admin with superuser privileges a quick way to publish the dataset or update a collection for the user.
 
 .. _:FileCategories:
 

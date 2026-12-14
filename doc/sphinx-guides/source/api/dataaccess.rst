@@ -271,8 +271,12 @@ Usage example:
   export SERVER_URL=https://demo.dataverse.org
   export DATAFILE_ID=99
   export FORMAT=EndNote
+  export VERSION=1.0
+  export API_TOKEN=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
 
-  curl "$SERVER_URL/api/access/datafile/$DATAFILE_ID/citation/$FORMAT"
+  curl -H "X-Dataverse-key:$API_TOKEN" "$SERVER_URL/api/access/datafile/$DATAFILE_ID/citation/$FORMAT?version=$VERSION"
+
+The ``version`` query parameter is optional. It will default to ``:latest``. See :ref:`dataset-version-specifiers` for the list of possible values. If you request a draft, an API token with access must be provided.
 
 .. _data-variable-metadata-access:
 
@@ -494,7 +498,7 @@ Get User Permissions on a File:
 
 ``/api/access/datafile/{id}/userPermissions``
 
-This method returns the permissions that the calling user has on a particular file.
+This method returns the permissions that the calling user has on a particular file. 
 
 In particular, the user permissions that this method checks, returned as booleans, are the following:
 
@@ -505,3 +509,5 @@ In particular, the user permissions that this method checks, returned as boolean
 A curl example using an ``id``::
 
     curl -H "X-Dataverse-key:$API_TOKEN" -X GET "http://$SERVER/api/access/datafile/{id}/userPermissions"
+
+Authentication is required for this API. 
