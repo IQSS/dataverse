@@ -1023,6 +1023,7 @@ public class XmlMetadataTemplate {
                     String identifier = relatedPub.getIdNumber();
                     String url = relatedPub.getUrl();
                     String relationType = relatedPub.getRelationType();
+
                     if(StringUtils.isBlank(relationType)) {
                         relationType = "IsSupplementTo";
                     }
@@ -1077,6 +1078,9 @@ public class XmlMetadataTemplate {
                                 String authority = relatedUrl.getAuthority();
                                 String site = String.format("%s://%s", protocol, authority);
                                 relatedIdentifier = relatedIdentifier.substring(site.length());
+                                if (relatedIdentifier.isBlank()) {
+                                    relatedIdentifier = url;
+                                }
                                 attributes.put("schemeURI", site);
                             } catch (URISyntaxException | MalformedURLException | IllegalArgumentException e) {
                                 // Just an identifier but without a pubIdType we won't include it
@@ -1085,12 +1089,10 @@ public class XmlMetadataTemplate {
                             }
                             break;
                         case "cstr":
-                            //12306 export cstr as Related Publication - no validation of PID
+                            //12306 export cstr as Related Publication - no validation of PID                         
                             if (!(relatedIdentifier.toLowerCase().startsWith("cstr:") || relatedIdentifier.startsWith("http"))) {
                                 relatedIdentifier = "cstr:" + relatedIdentifier;
-                            } else {
-                                 relatedIdentifier = null;                               
-                            }
+                            }                       
                             break;    
                         case "none":
                             //Try to identify PIDs and URLs and send them as related identifiers
@@ -1196,6 +1198,7 @@ public class XmlMetadataTemplate {
             // Add entry for Handle,Perma protocols so this can be used with GlobalId/getProtocol()
             relatedIdentifierTypeMap.put("hdl".toLowerCase(), "Handle");
             relatedIdentifierTypeMap.put("perma".toLowerCase(), "URL");
+            relatedIdentifierTypeMap.put("cstr".toLowerCase(), "cstr");
             
         }
         return relatedIdentifierTypeMap.get(pubIdType);

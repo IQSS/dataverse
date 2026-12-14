@@ -663,18 +663,6 @@ public class OpenAireExportUtil {
 
                             if (StringUtils.isNotBlank(distributorName)) {
                                 contributor_check = writeOpenTag(xmlw, "contributors", contributor_check);
-                                /*
-                                        //12298 change logic here (change org if tied to false) to match Datacite
-        JsonObject distributorObj = PersonOrOrgUtil.getPersonOrOrganization(distributorName,
-                false, false);
-                Map<String, String> distributor_map = new HashMap<>();
-        if (distributorObj.getBoolean("isPerson")) {
-            if (distributorObj.containsKey("givenName")) {
-                distributor_map.put("nameType", "Personal");
-            }
-        } else {
-            distributor_map.put("nameType", "Organizational");
-        }*/
                                 writeContributorElement(xmlw, "Distributor", distributorName, distributorAffiliation, language);
                             }
                         }
@@ -1107,7 +1095,7 @@ public class OpenAireExportUtil {
                                 relatedIdentifier_map.put("relationType", relationType);
                                 //12309 update handling of PURL type identifiers 
                                 // by differentiating with "url"
-                                if (StringUtils.containsOnly(relatedIdentifierType, "url")) {
+                                if (StringUtils.containsOnly(relatedIdentifierType, "URL")) {
                                     writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, relatedURL, language);
                                 } else {
                                     if (StringUtils.contains(relatedIdentifier, "http")) {
