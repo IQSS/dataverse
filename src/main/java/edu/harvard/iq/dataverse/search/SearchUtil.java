@@ -20,6 +20,9 @@ public class SearchUtil {
         if (query == null) {
             return null;
         }
+        if (query.contains("{!")) {
+            throw new IllegalArgumentException("Solr local parameters are not allowed in search queries.");
+        }
         String[] colonParts = query.split(":");
         if (colonParts.length > 0) {
             String first = colonParts[0];
@@ -43,6 +46,13 @@ public class SearchUtil {
             }
         }
         return query;
+    }
+
+    public static String sanitizeFilterQuery(String filterQuery) {
+        if (filterQuery != null && filterQuery.contains("{!")) {
+            throw new IllegalArgumentException("Solr local parameters are not allowed in filter queries.");
+        }
+        return filterQuery;
     }
 
     public static SolrInputDocument createSolrDoc(DvObjectSolrDoc dvObjectSolrDoc) {

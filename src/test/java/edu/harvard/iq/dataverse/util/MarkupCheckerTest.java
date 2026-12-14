@@ -1,6 +1,5 @@
 package edu.harvard.iq.dataverse.util;
 
-import org.jsoup.Jsoup;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -67,7 +66,7 @@ public class MarkupCheckerTest {
     }
 
     /**
-     * Test of stripAllTags method, of class MarkupChecker.
+     * Test of plainTextWithAllTagsStripped method, of class MarkupChecker.
      */
     @ParameterizedTest
     @CsvSource(value = {
@@ -77,12 +76,35 @@ public class MarkupCheckerTest {
         "<p>Johnson & Johnson</p>, Johnson & Johnson",
         "Johnson && Johnson <&>&, Johnson && Johnson <&>&"
     }, nullValues = {"NULL"})
-    public void testStripAllTags(String unsafe, String safe) {
-        assertEquals(safe, MarkupChecker.stripAllTags(unsafe));
+    public void testPlainTextWithAllTagsStripped(String unsafe, String safe) {
+        assertEquals(safe, MarkupChecker.plainTextWithAllTagsStripped(unsafe));
+    }
+
+    @Test
+    public void testPlainTextWithAllTagsStrippedRemovesMarkupButKeepsText() {
+        assertEquals("Hello bold world", MarkupChecker.plainTextWithAllTagsStripped("<p>Hello <b>bold</b> world</p>"));
+    }
+
+    @Test
+    public void testPlainTextWithAllTagsStrippedPreservesEntityEncodedMarkupAsText() {
+        assertEquals("Hello <script>alert('xss')</script> World",
+                MarkupChecker.plainTextWithAllTagsStripped("Hello &lt;script&gt;alert('xss')&lt;/script&gt; World"));
+    }
+
+    @Test
+    public void testPlainTextWithAllTagsStrippedDoesNotRecursivelyDecodeEntities() {
+        assertEquals("Hello &lt;script&gt;alert('xss')&lt;/script&gt; World",
+                MarkupChecker.plainTextWithAllTagsStripped("Hello &amp;lt;script&amp;gt;alert('xss')&amp;lt;/script&amp;gt; World"));
+    }
+
+    @Test
+    public void testPlainTextWithAllTagsStrippedPreservesPlainTextCharacters() {
+        assertEquals("Rock & Roll", MarkupChecker.plainTextWithAllTagsStripped("Rock & Roll"));
+        assertEquals("x < y > z", MarkupChecker.plainTextWithAllTagsStripped("x < y > z"));
     }
     
     /**
-     * Test of stripAllTags method, of class MarkupChecker.
+     * Test of plainTextWithAllTagsStripped method, of class MarkupChecker.
      */
     @Test
     public void testEscapeHtml() {

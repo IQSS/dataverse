@@ -39,6 +39,7 @@ import edu.harvard.iq.dataverse.pidproviders.AbstractPidProvider;
 import edu.harvard.iq.dataverse.pidproviders.PidUtil;
 import edu.harvard.iq.dataverse.pidproviders.handle.HandlePidProvider;
 import edu.harvard.iq.dataverse.pidproviders.perma.PermaLinkPidProvider;
+import edu.harvard.iq.dataverse.util.AffiliationResolverUtil;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.PersonOrOrgUtil;
 import edu.harvard.iq.dataverse.util.xml.XmlPrinter;
@@ -256,7 +257,12 @@ public class XmlMetadataTemplate {
                     if (nameIdentifier != null) {
                         // Normalizes to the URL form of the identifier, returns null if the identifier
                         // is not valid given the type
-                        nameIdentifier = author.getIdentifierAsUrl();
+                        if (author.getIdentifierAsUrl() != null) {
+                            nameIdentifier = author.getIdentifierAsUrl();
+                            //12296 if it's DAI it's cool OK otherwise back to null 
+                        } else if (!author.getIdType().equals("DAI")) {
+                            nameIdentifier = null;
+                        }
                     }
                     nameIdentifierScheme = author.getIdType();
                 }
@@ -607,33 +613,23 @@ public class XmlMetadataTemplate {
                 attributeMap.put("nameIdentifierScheme", nameIdentifierScheme);
                 XmlWriterUtil.writeFullElementWithAttributes(xmlw, "nameIdentifier", attributeMap, nameIdentifier);
             } catch (MalformedURLException e) {
+                //122956  show DAI 
+                //if the nameIdentifier attribute is not a valid url (DAI) just show without schemeURL
+                attributeMap.put("nameIdentifierScheme", nameIdentifierScheme);
+                XmlWriterUtil.writeFullElementWithAttributes(xmlw, "nameIdentifier", attributeMap, nameIdentifier);
                 logger.warning("DatasetAuthor.getIdentifierAsUrl returned a Malformed URL: " + nameIdentifier);
             }
         }
 
         if (StringUtils.isNotBlank(affiliation)) {
+            
+            RorAffiliationDetails details = AffiliationResolverUtil.resolveRorDetails(
+                    affiliation
+            );
+            
             attributeMap.clear();
-            boolean isROR=false;
-            String orgName = affiliation;
-            ExternalIdentifier externalIdentifier = ExternalIdentifier.ROR;
-            if (externalIdentifier.isValidIdentifier(orgName)) {
-                isROR = true;
-                JsonObject jo = getExternalVocabularyValue(orgName);
-                // Some ext. cvv configs store a JsonArray of multiple objects/values. In such cases, we'll leave orgName blank 
-                if (jo != null && jo.containsKey("termName")) {
-                    JsonValue termName = jo.get("termName");
-                    if (termName.getValueType() == ValueType.STRING) {
-                        orgName = ((JsonString) termName).getString();
-                    }
-                }
-            }
-          
-            if (isROR) {
-
-                attributeMap.put("schemeURI", "https://ror.org");
-                attributeMap.put("affiliationIdentifierScheme", "ROR");
-                attributeMap.put("affiliationIdentifier", affiliation);
-            }
+            attributeMap.putAll(details.getAttributes());
+            String orgName = details.getOrgName();
 
             XmlWriterUtil.writeFullElementWithAttributes(xmlw, "affiliation", attributeMap, StringEscapeUtils.escapeXml10(orgName));
         }
@@ -659,7 +655,6 @@ public class XmlMetadataTemplate {
         String dateOfProduction = null;
         String dateOfDeposit = null;
         Date releaseDate = null;
-        String publicationDate = null;
         boolean isAnUpdate=false;
         List<DatasetFieldCompoundValue> datesOfCollection = new ArrayList<DatasetFieldCompoundValue>();
         List<DatasetFieldCompoundValue> timePeriods = new ArrayList<DatasetFieldCompoundValue>();
@@ -672,7 +667,6 @@ public class XmlMetadataTemplate {
                 DatasetVersion dv = fmd.getDatasetVersion();
                 if (dv.isReleased()) {
                     initialVersion = dv;
-                    publicationDate = Util.getDateFormat().format(dv.getReleaseTime());
                     break;
                 }
             }
@@ -691,8 +685,7 @@ public class XmlMetadataTemplate {
             if (versionNumber != null && !(versionNumber.equals(1L) && dv.getMinorVersionNumber().equals(0L))) {
                 isAnUpdate = true;
             }
-            releaseDate = dv.getReleaseTime();
-            publicationDate = d.getPublicationDateFormattedYYYYMMDD();
+            releaseDate = dv.getReleaseTime();            
             for (DatasetField dsf : dv.getDatasetFields()) {
                 switch (dsf.getDatasetFieldType().getName()) {
                 case DatasetFieldConstant.distributionDate:
@@ -712,8 +705,16 @@ public class XmlMetadataTemplate {
                     break;
                 }
             }
+            //per 12361 this should be the citation date if available
+            //modified by embargo date if applicable
+            if (d.getCitationDateFormattedYYYYMMDD() != null){
+                dateOfDistribution = d.getCitationDateFormattedYYYYMMDD();
+            }
+            
         }
         Map<String, String> attributes = new HashMap<String, String>();
+ 
+        //per 12361 this should be the citation date       
         if (StringUtils.isNotBlank(dateOfDistribution)) {
             datesWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "dates", datesWritten);
             attributes.put("dateType", "Issued");
@@ -732,12 +733,8 @@ public class XmlMetadataTemplate {
             XmlWriterUtil.writeFullElementWithAttributes(xmlw, "date", attributes, dateOfDeposit);
         }
 
-        if (publicationDate != null) {
-            datesWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "dates", datesWritten);
-
-            attributes.put("dateType", "Available");
-            XmlWriterUtil.writeFullElementWithAttributes(xmlw, "date", attributes, publicationDate);
-        }
+        // Per #12360 we no longer write the publication date with dateType "Available".
+        // Note that DataCite requires a dateType on every date (see #12987).
         if (isAnUpdate) {
             String date = Util.getDateFormat().format(releaseDate);
             datesWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "dates", datesWritten);
@@ -1088,6 +1085,14 @@ public class XmlMetadataTemplate {
                                 relatedIdentifier = null;
                             }
                             break;
+                        case "cstr":
+                            //12306 export cstr as Related Publication - no validation of PID
+                            if (!(relatedIdentifier.toLowerCase().startsWith("cstr:") || relatedIdentifier.startsWith("http"))) {
+                                relatedIdentifier = "cstr:" + relatedIdentifier;
+                            } else {
+                                 relatedIdentifier = null;                               
+                            }
+                            break;    
                         case "none":
                             //Try to identify PIDs and URLs and send them as related identifiers
                             if (relatedIdentifier != null) {

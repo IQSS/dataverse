@@ -32,6 +32,7 @@ import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.ConstraintViolationUtil;
 import edu.harvard.iq.dataverse.util.FileUtil;
+import edu.harvard.iq.dataverse.util.ManagedFieldsValidator;
 import edu.harvard.iq.dataverse.util.StringUtil;
 import static edu.harvard.iq.dataverse.util.StringUtil.nonEmpty;
 import static edu.harvard.iq.dataverse.util.json.JsonPrinter.*;
@@ -76,7 +77,6 @@ import static jakarta.ws.rs.core.Response.Status.BAD_REQUEST;
 import jakarta.ws.rs.core.StreamingOutput;
 import org.apache.commons.lang3.StringUtils;
 import org.glassfish.jersey.media.multipart.FormDataBodyPart;
-import org.glassfish.jersey.media.multipart.FormDataContentDisposition;
 import org.glassfish.jersey.media.multipart.FormDataParam;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
@@ -421,7 +421,10 @@ public class Dataverses extends AbstractApiBean {
             logger.fine("Json is: " + jsonBody);
             User u = getRequestUser(crc);
             Dataverse owner = findDataverseOrDie(parentIdtf);
-            Dataset ds = parseDataset(jsonBody, owner);
+            boolean isSuperuserOnOwner = permissionService.isSuperuserOn(u,owner);
+            Dataset ds = parseDataset(jsonBody, owner, isSuperuserOnOwner, true);
+            ManagedFieldsValidator.validateManagedFields(ds, new Dataset());
+            ManagedFieldsValidator.validateManagedFields(ds.getVersions().get(0), new DatasetVersion());
             // Will make validation happen always except for the (rare) occasion of all three conditions are true
             boolean validate = ! ( u.isAuthenticated() && StringUtil.isTrue(doNotValidateParam) &&
                 JvmSettings.API_ALLOW_INCOMPLETE_METADATA.lookupOptional(Boolean.class).orElse(false) );
@@ -430,8 +433,8 @@ public class Dataverses extends AbstractApiBean {
                 return badRequest(BundleUtil.getStringFromBundle("dataverses.api.create.dataset.error.mustIncludeVersion"));
             }
             
-            if (!ds.getFiles().isEmpty() && !u.isSuperuser()){
-                return badRequest(BundleUtil.getStringFromBundle("dataverses.api.create.dataset.error.superuserFiles"));
+            if (!ds.getFiles().isEmpty() && !isSuperuserOnOwner){
+                return badRequest(BundleUtil.getStringFromBundle("dataverses.api.create.dataset.error.scopedSuperuserFiles"));
             }
 
             //Throw BadRequestException if metadataLanguage isn't compatible with setting
@@ -444,17 +447,11 @@ public class Dataverses extends AbstractApiBean {
                 return badRequest(BundleUtil.getStringFromBundle("dataverses.api.create.dataset.error.mustIncludeAuthorName"));
             }
 
-            version.setMinorVersionNumber(null);
-            version.setVersionNumber(null);
             version.setVersionState(DatasetVersion.VersionState.DRAFT);
             version.getTermsOfAccess().setFileAccessRequest(true);
             version.getTermsOfAccess().setDatasetVersion(version);
             version.getDefaultTermsOfUseOrLicense().setDatasetVersion(version);
 
-            ds.setAuthority(null);
-            ds.setIdentifier(null);
-            ds.setProtocol(null);
-            ds.setGlobalIdCreateTime(null);
             Dataset managedDs;
             try {
                 managedDs = execCommand(new CreateNewDatasetCommand(ds, createDataverseRequest(u), validate, true));
@@ -484,7 +481,13 @@ public class Dataverses extends AbstractApiBean {
                             .add("persistentId", managedDs.getGlobalId().asString())
             );
 
+        } catch (JsonParseException ex) {
+            return error(Response.Status.BAD_REQUEST, "Error parsing dataset version: " + ex.getMessage());
         } catch (WrappedResponse ex) {
+            if (ex.getCause() instanceof JsonParseException jsonParseException
+                    && BundleUtil.getStringFromBundle("jsonparser.error.parsing.files").equals(jsonParseException.getMessage())) {
+                return badRequest(BundleUtil.getStringFromBundle("dataverses.api.create.dataset.error.scopedSuperuserFiles"));
+            }
             return ex.getResponse();
         }
     }
@@ -510,19 +513,16 @@ public class Dataverses extends AbstractApiBean {
             
             ds.setOwner(owner);
 
+            // validate managed fields
+            ManagedFieldsValidator.validateManagedFields(ds, new Dataset());
+            ManagedFieldsValidator.validateManagedFields(ds.getVersions().get(0), new DatasetVersion());
+
             // clean possible dataset/version metadata
             DatasetVersion version = ds.getVersions().get(0);
-            version.setMinorVersionNumber(null);
-            version.setVersionNumber(null);
             version.setVersionState(DatasetVersion.VersionState.DRAFT);
             version.getTermsOfAccess().setFileAccessRequest(true);
             version.getTermsOfAccess().setDatasetVersion(version);
             version.getDefaultTermsOfUseOrLicense().setDatasetVersion(version);
-
-            ds.setAuthority(null);
-            ds.setIdentifier(null);
-            ds.setProtocol(null);
-            ds.setGlobalIdCreateTime(null);
             
             //Throw BadRequestException if metadataLanguage isn't compatible with setting
             DataverseUtil.checkMetadataLangauge(ds, owner, settingsService.getBaseMetadataLanguageMap(null, true));
@@ -557,11 +557,11 @@ public class Dataverses extends AbstractApiBean {
             @QueryParam("release") String releaseParam) {
         try {
             User u = getRequestUser(crc);
-            if (!u.isSuperuser()) {
-                return error(Status.FORBIDDEN, "Not a superuser");
-            }
             Dataverse owner = findDataverseOrDie(parentIdtf);
-            Dataset ds = parseDataset(jsonBody, owner);
+            if (!permissionSvc.isSuperuserOn(u, owner)) {
+                return error(Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
+            }
+            Dataset ds = parseDataset(jsonBody, owner, true);
 
             if (ds.getVersions().isEmpty()) {
                 return badRequest("Supplied json must contain a single dataset version.");
@@ -647,13 +647,13 @@ public class Dataverses extends AbstractApiBean {
             @QueryParam("release") String releaseParam) {
         try {
             User u = getRequestUser(crc);
-            if (!u.isSuperuser()) {
-                return error(Status.FORBIDDEN, "Not a superuser");
-            }
             Dataverse owner = findDataverseOrDie(parentIdtf);
+            if (!permissionSvc.isSuperuserOn(u, owner)) {
+                return error(Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
+            }
             Dataset ds;
             try {
-                ds = jsonParser().parseDataset(importService.ddiToJson(xml), owner);
+                ds = jsonParser().parseDataset(importService.ddiToJson(xml), owner, true);
                 DataverseUtil.checkMetadataLangauge(ds, owner, settingsService.getBaseMetadataLanguageMap(null, true));
             } catch (JsonParseException jpe) {
                 return badRequest("Error parsing data as Json: "+jpe.getMessage());
@@ -728,11 +728,11 @@ public class Dataverses extends AbstractApiBean {
             @PathParam("identifier") String parentIdtf) {
         try {
             User u = getRequestUser(crc);
-            if (!u.isSuperuser()) {
-                return error(Status.FORBIDDEN, "Not a superuser");
-            }
             Dataverse owner = findDataverseOrDie(parentIdtf);
-            
+            if (!permissionSvc.isSuperuserOn(u, owner)) {
+                return error(Status.FORBIDDEN, "Not a superuser or scoped superuser");
+            }
+
             Dataset ds = new Dataset();
 
             ds.setOwner(owner);
@@ -776,13 +776,31 @@ public class Dataverses extends AbstractApiBean {
     }
     
     private Dataset parseDataset(String datasetJson, Dataverse owner) throws WrappedResponse {
+        return parseDataset(datasetJson, owner, false);
+    }
+
+    private Dataset parseDataset(String datasetJson, Dataverse owner, boolean allowFiles) throws WrappedResponse {
+        return parseDataset(datasetJson, owner, allowFiles, false);
+    }
+
+    private Dataset parseDataset(String datasetJson, Dataverse owner, boolean allowFiles, boolean validateUnparsedManagedFields) throws WrappedResponse {
         try {
-            return jsonParser().parseDataset(JsonUtil.getJsonObject(datasetJson), owner);
+            JsonObject datasetJsonObject = JsonUtil.getJsonObject(datasetJson);
+            if (validateUnparsedManagedFields) {
+                /* Throws if managed fields not parsed by JsonParser are included.
+                 * Including them has no effect, but checking and triggering a 400 response for them makes
+                 * the API consistent as we reject other managed fields that JsonParser does parse.
+                 * In both cases, throwing a 400 indicates to the user that fields they're sending with the
+                 * intention of having them set in the dataset will not work.
+                 */
+                ManagedFieldsValidator.validateManagedFieldsForNewDataset(datasetJsonObject);
+            }
+            return jsonParser().parseDataset(datasetJsonObject, owner, allowFiles);
         } catch (JsonParsingException | JsonParseException jpe) {
             String message = jpe.getLocalizedMessage();
             logger.log(Level.SEVERE, "Error parsing dataset JSON. message: {0}", message);
             logger.log(Level.SEVERE, "Error parsing dataset json. Json: {0}", datasetJson);
-            throw new WrappedResponse(error(Status.BAD_REQUEST, "Error parsing Json: " + jpe.getMessage()));
+            throw new WrappedResponse(jpe, error(Status.BAD_REQUEST, "Error parsing Json: " + jpe.getMessage()));
         }
     }
 
@@ -1939,8 +1957,8 @@ public class Dataverses extends AbstractApiBean {
             User u = getRequestUser(crc);
             DataverseRequest req = createDataverseRequest(u);
             Dataverse dv = findDataverseUserCanSeeOrDie(dvIdtf, req);
-            if (!u.isSuperuser()) {
-                return error(Status.FORBIDDEN, "Not a superuser");
+            if (!permissionSvc.isSuperuserOn(u, dv)) {
+                return error(Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
             }
 
             List<Dataverse> dvsThisDvHasLinkedToList = dataverseSvc.findDataversesThisIdHasLinkedTo(dv.getId());
@@ -2103,6 +2121,7 @@ public class Dataverses extends AbstractApiBean {
         jsonObjectBuilder.add("canManageDataversePermissions", permissionService.userOn(requestUser, dataverse).has(Permission.ManageDataversePermissions));
         jsonObjectBuilder.add("canPublishDataverse", permissionService.userOn(requestUser, dataverse).has(Permission.PublishDataverse));
         jsonObjectBuilder.add("canDeleteDataverse", permissionService.userOn(requestUser, dataverse).has(Permission.DeleteDataverse));
+        jsonObjectBuilder.add("canActAsSuperuser", permissionService.userOn(requestUser, dataverse).has(Permission.ActAsSuperuser));
         return ok(jsonObjectBuilder);
     }
 
@@ -2122,26 +2141,25 @@ public class Dataverses extends AbstractApiBean {
                                        @FormDataParam("dvObjectIdentifier") String dvObjectIdtf,
                                        @Parameter(description = "Featured item text or link content.")
                                        @FormDataParam("content") String content,
-                                       @Parameter(description = "Display order for the featured item.")
-                                       @FormDataParam("displayOrder") int displayOrder,
-                                       @Parameter(description = "Featured item image file.")
-                                       @FormDataParam("file") InputStream imageFileInputStream,
-                                       @Parameter(description = "Uploaded image file metadata.")
-                                       @FormDataParam("file") FormDataContentDisposition contentDispositionHeader) {
+                                        @Parameter(description = "Display order for the featured item.")
+                                        @FormDataParam("displayOrder") int displayOrder,
+                                        @Parameter(description = "Featured item image file.")
+                                        @FormDataParam("file") InputStream imageFileInputStream) {
         Dataverse dataverse;
         DvObject dvObject = null;
+        DataverseRequest request = createDataverseRequest(getRequestUser(crc));
         try {
             dataverse = findDataverseOrDie(dvIdtf);
             if (dvObjectIdtf != null) {
-                dvObject = findDvoByIdAndTypeOrDie(dvObjectIdtf, type, true);
+                dvObject = findDvoUserCanSeeOrDie(dvObjectIdtf, type, true, request);
             }
         } catch (WrappedResponse wr) {
             return wr.getResponse();
         }
         try {
-            NewDataverseFeaturedItemDTO newDataverseFeaturedItemDTO = NewDataverseFeaturedItemDTO.fromFormData(content, displayOrder, imageFileInputStream, contentDispositionHeader, type, dvObject);
+            NewDataverseFeaturedItemDTO newDataverseFeaturedItemDTO = NewDataverseFeaturedItemDTO.fromFormData(content, displayOrder, imageFileInputStream, type, dvObject);
             DataverseFeaturedItem dataverseFeaturedItem = execCommand(new CreateDataverseFeaturedItemCommand(
-                    createDataverseRequest(getRequestUser(crc)),
+                    request,
                     dataverse,
                     newDataverseFeaturedItemDTO
             ));
@@ -2160,8 +2178,12 @@ public class Dataverses extends AbstractApiBean {
             @Parameter(description = "Dataverse alias, id, or persistent identifier.", required = true)
             @PathParam("identifier") String dvIdtf) {
         try {
-            Dataverse dataverse = findDataverseOrDie(dvIdtf);
-            List<DataverseFeaturedItem> featuredItems = execCommand(new ListDataverseFeaturedItemsCommand(createDataverseRequest(getRequestUser(crc)), dataverse));
+            DataverseRequest request = createDataverseRequest(getRequestUser(crc));
+            Dataverse dataverse = findDataverseUserCanSeeOrDie(dvIdtf, request);
+            List<DataverseFeaturedItem> featuredItems = execCommand(new ListDataverseFeaturedItemsCommand(request, dataverse));
+            for (DataverseFeaturedItem featuredItem : featuredItems) {
+                ensureDvoUserCanSeeOrDie(featuredItem.getDvObject(), request);
+            }
             return ok(jsonDataverseFeaturedItems(featuredItems));
         } catch (WrappedResponse e) {
             return e.getResponse();
@@ -2216,13 +2238,13 @@ public class Dataverses extends AbstractApiBean {
             }
 
             Dataverse dataverse = findDataverseOrDie(dvIdtf);
+            DataverseRequest request = createDataverseRequest(getRequestUser(crc));
             List<NewDataverseFeaturedItemDTO> newItems = new ArrayList<>();
             Map<DataverseFeaturedItem, UpdatedDataverseFeaturedItemDTO> itemsToUpdate = new HashMap<>();
 
             for (int i = 0; i < contents.size(); i++) {
                 String fileName = fileNames.get(i);
                 InputStream fileInputStream = null;
-                FormDataContentDisposition contentDisposition = null;
 
                 if (files != null) {
                     Optional<FormDataBodyPart> matchingFile = files.stream()
@@ -2231,29 +2253,32 @@ public class Dataverses extends AbstractApiBean {
 
                     if (matchingFile.isPresent()) {
                         fileInputStream = matchingFile.get().getValueAs(InputStream.class);
-                        contentDisposition = matchingFile.get().getFormDataContentDisposition();
                     }
                 }
 
                 // ignore dvObject if the id is missing or an empty string
                 DvObject dvObject = dvObjectIdtf.get(i) != null && !dvObjectIdtf.get(i).isEmpty()
-                        ? findDvoByIdAndTypeOrDie(dvObjectIdtf.get(i), types.get(i), true) : null;
+                        ? findDvoUserCanSeeOrDie(dvObjectIdtf.get(i), types.get(i), true, request) : null;
                 if (ids.get(i) == 0) {
                     newItems.add(NewDataverseFeaturedItemDTO.fromFormData(
-                            contents.get(i), displayOrders.get(i), fileInputStream, contentDisposition, types.get(i), dvObject));
+                            contents.get(i), displayOrders.get(i), fileInputStream, types.get(i), dvObject));
                 } else {
                     DataverseFeaturedItem existingItem = dataverseFeaturedItemServiceBean.findById(ids.get(i));
                     if (existingItem == null) {
                         throw new WrappedResponse(error(Response.Status.NOT_FOUND,
                                 MessageFormat.format(BundleUtil.getStringFromBundle("dataverseFeaturedItems.errors.notFound"), ids.get(i))));
                     }
+                    if (!Objects.equals(existingItem.getDataverse().getId(), dataverse.getId())) {
+                        throw new WrappedResponse(error(Response.Status.NOT_FOUND,
+                                MessageFormat.format(BundleUtil.getStringFromBundle("dataverseFeaturedItems.errors.notFound"), ids.get(i))));
+                    }
                     itemsToUpdate.put(existingItem, UpdatedDataverseFeaturedItemDTO.fromFormData(
-                            contents.get(i), displayOrders.get(i), keepFiles.get(i), fileInputStream, contentDisposition, types.get(i), dvObject));
+                            contents.get(i), displayOrders.get(i), keepFiles.get(i), fileInputStream, types.get(i), dvObject));
                 }
             }
 
             List<DataverseFeaturedItem> featuredItems = execCommand(new UpdateDataverseFeaturedItemsCommand(
-                    createDataverseRequest(getRequestUser(crc)),
+                    request,
                     dataverse,
                     newItems,
                     itemsToUpdate
@@ -2359,14 +2384,16 @@ public class Dataverses extends AbstractApiBean {
         try {
             Template template = findTemplateOrDie(templateId);
             Dataverse dataverse = template.getDataverse();
+            DataverseRequest request = createDataverseRequest(getRequestUser(crc));
             boolean nameOnly = false;
+            String templateName = null;
             JsonObject json = JsonUtil.getJsonObject(body);
 
             /*
             You can also set a new name for your template in the json
             */
             if (json.containsKey("name") && !json.getString("name").isBlank()) {
-                template.setName(json.getString("name"));
+                templateName = json.getString("name");
                 nameOnly = true;
             }
 
@@ -2391,7 +2418,8 @@ public class Dataverses extends AbstractApiBean {
                 instructionsMap = template.getInstructionsMap();
             }
 
-            Template updated = execCommand(new UpdateTemplateFieldsCommand(template, dataverse, updatedFields, instructionsMap, replaceData, createDataverseRequest(getRequestUser(crc))));
+            Template updated = execCommand(new UpdateTemplateFieldsCommand(template, dataverse, updatedFields,
+                    instructionsMap, replaceData, templateName, request));
 
             return created("/dataverses/template/" + updated.getId(), jsonTemplate(updated));
         } catch (JsonParseException ex) {
@@ -2669,8 +2697,8 @@ public class Dataverses extends AbstractApiBean {
 
         try {
             AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
-            if (!user.isSuperuser()) {
-                return error(Response.Status.FORBIDDEN, "Superusers only.");
+            if (!permissionSvc.isSuperuserOn(user, dataverse)) {
+                return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
             }
         } catch (WrappedResponse wr) {
             return wr.getResponse();
@@ -2697,8 +2725,8 @@ public class Dataverses extends AbstractApiBean {
         Dataverse dataverse = findDataverseOrDie(id);
         try {
             AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
-            if (!user.isSuperuser()) {
-                return error(Response.Status.FORBIDDEN, "Superusers only.");
+            if (!permissionSvc.isSuperuserOn(user, dataverse)) {
+                return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
             }
         } catch (WrappedResponse wr) {
             return wr.getResponse();
@@ -2744,11 +2772,10 @@ public class Dataverses extends AbstractApiBean {
             @PathParam("identifier") String dvIdtf) {
         try {
             User user = getRequestUser(crc);
-            if (!user.isSuperuser()) {
-                return error(Status.FORBIDDEN, "Not a superuser");
-            }
-
             Dataverse dataverse = findDataverseOrDie(dvIdtf);
+            if (!permissionSvc.isSuperuserOn(user, dataverse)) {
+                return error(Status.FORBIDDEN, "Not a superuser or scoped superuser");
+            }
             JsonArrayBuilder assignees = JsonUtil.createArrayBuilder();
             dataverse.getLocallyFAIRRoleAssigneeIdentifiers().stream()
                     .sorted()
@@ -2774,11 +2801,10 @@ public class Dataverses extends AbstractApiBean {
                                                 List<String> roleAssigneeIdentifiers) {
         try {
             User user = getRequestUser(crc);
-            if (!user.isSuperuser()) {
-                return error(Status.FORBIDDEN, "Not a superuser");
-            }
-
             Dataverse dataverse = findDataverseOrDie(dvIdtf);
+            if (!permissionSvc.isSuperuserOn(user, dataverse)) {
+                return error(Status.FORBIDDEN, "Not a superuser or scoped superuser");
+            }
             Set<String> validatedIdentifiers = validateLocallyFairRoleAssigneeIdentifiers(roleAssigneeIdentifiers);
             dataverse.setLocallyFAIRRoleAssigneeIdentifiers(validatedIdentifiers);
             dataverseService.save(dataverse);
@@ -2803,11 +2829,10 @@ public class Dataverses extends AbstractApiBean {
                                                @PathParam("roleAssigneeIdentifier") String roleAssigneeIdentifier) {
         try {
             User user = getRequestUser(crc);
-            if (!user.isSuperuser()) {
-                return error(Status.FORBIDDEN, "Not a superuser");
-            }
-
             Dataverse dataverse = findDataverseOrDie(dvIdtf);
+            if (!permissionSvc.isSuperuserOn(user, dataverse)) {
+                return error(Status.FORBIDDEN, "Not a superuser or scoped superuser");
+            }
             if (findAssignee(roleAssigneeIdentifier) == null) {
                 return badRequest("Invalid role assignee identifier: " + roleAssigneeIdentifier);
             }
@@ -2835,11 +2860,10 @@ public class Dataverses extends AbstractApiBean {
                                                   @PathParam("roleAssigneeIdentifier") String roleAssigneeIdentifier) {
         try {
             User user = getRequestUser(crc);
-            if (!user.isSuperuser()) {
-                return error(Status.FORBIDDEN, "Not a superuser");
-            }
-
             Dataverse dataverse = findDataverseOrDie(dvIdtf);
+            if (!permissionSvc.isSuperuserOn(user, dataverse)) {
+                return error(Status.FORBIDDEN, "Not a superuser or scoped superuser");
+            }
             if(StringUtils.isBlank(roleAssigneeIdentifier) || !dataverse.getLocallyFAIRRoleAssigneeIdentifiers().contains(roleAssigneeIdentifier)) {
                 return badRequest("Invalid role assignee identifier: " + roleAssigneeIdentifier);
             }

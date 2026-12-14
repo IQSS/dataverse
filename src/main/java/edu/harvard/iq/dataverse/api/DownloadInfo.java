@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.ArrayList;
 
 import edu.harvard.iq.dataverse.DataFile;
+import edu.harvard.iq.dataverse.FileMetadata;
 import edu.harvard.iq.dataverse.dataaccess.OptionalAccessService;
 
 
@@ -35,6 +36,7 @@ import edu.harvard.iq.dataverse.dataaccess.OptionalAccessService;
 public class DownloadInfo {
     
     private DataFile dataFile; 
+    private FileMetadata fileMetadata;
     //private String mimeType; 
     
     private String authUserName = "";
@@ -51,7 +53,16 @@ public class DownloadInfo {
     
     public DownloadInfo(DataFile sf) {
         dataFile = sf;
+        fileMetadata = sf == null ? null : sf.getFileMetadata();
         optionalServicesAvailable = new ArrayList<OptionalAccessService>();       
+    }
+
+    public FileMetadata getFileMetadata() {
+        return fileMetadata;
+    }
+
+    public void setFileMetadata(FileMetadata fileMetadata) {
+        this.fileMetadata = fileMetadata;
     }
 
     public DataFile getDataFile() {
@@ -135,10 +146,8 @@ public class DownloadInfo {
     }
     
     public String getFileName() {
-        if (dataFile != null) {
-            if (dataFile.getFileMetadata() != null) {
-                return dataFile.getFileMetadata().getLabel();
-            }
+        if (fileMetadata != null) {
+            return fileMetadata.getLabel();
         }
         
         return null; 
