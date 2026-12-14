@@ -138,6 +138,7 @@ public class Access extends AbstractApiBean {
     private static final String DEFAULT_BUNDLE_NAME = "dataverse_files.zip";
     private static final int DEFAULT_GUESTBOOK_RESPONSE_SIGNEDURL_TIMEOUT_MINUTES = 1;
     private static final int DEFAULT_GUESTBOOK_RESPONSE_EXTERNAL_TOOL_TIMEOUT_MINUTES = 60;
+    private static final String IMAGE_THUMB = "imageThumb";
     //@EJB
 
     @GET
@@ -426,7 +427,7 @@ public class Access extends AbstractApiBean {
             logger.fine("is download service supported? key=" + key + ", value=" + value);
             // The loop goes through all query params (e.g. including key, gbrecs, persistentId, etc. )
             // So we need to identify when a service is being called and then let checkIfServiceSupportedAndSetConverter see if the required one exists
-            if (key.equals("imageThumb") || key.equals("format") || key.equals("variables") || key.equals("noVarHeader")) {
+            if (key.equals(IMAGE_THUMB) || key.equals("format") || key.equals("variables") || key.equals("noVarHeader")) {
                 serviceRequested = true;
                 //In the dataset file table context a user is allowed to select original as the format
                 //for download
@@ -2288,9 +2289,9 @@ public class Access extends AbstractApiBean {
 
             // Check if we are downloading a thumbnail image which doesn't require a guestbook response
             // Must have qp "imageThumb(true)"; Must be downloading only 1 file; And that file must be the thumbnail for the dataset (owner of the data file)
-            boolean imageThumb = authorizedFiles.size() == 1 && uriInfo.getQueryParameters().containsKey("imageThumb") &&
-                    (uriInfo.getQueryParameters().getFirst("imageThumb").equalsIgnoreCase("true") || // &imageThumb=true
-                            uriInfo.getQueryParameters().getFirst("imageThumb").isEmpty()); // &imageThumb
+            boolean imageThumb = authorizedFiles.size() == 1 && uriInfo.getQueryParameters().containsKey(IMAGE_THUMB) &&
+                    (uriInfo.getQueryParameters().getFirst(IMAGE_THUMB).equalsIgnoreCase("true") || // &imageThumb=true
+                            uriInfo.getQueryParameters().getFirst(IMAGE_THUMB).isEmpty()); // &imageThumb
             if (imageThumb && ds.equals(authorizedFiles.get(0).getThumbnailForDataset())) {
                 return false;
             }
