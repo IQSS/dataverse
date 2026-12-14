@@ -21,6 +21,7 @@ import edu.harvard.iq.dataverse.TermsOfUseOrLicense;
 import edu.harvard.iq.dataverse.api.Util;
 import edu.harvard.iq.dataverse.dataaccess.DataAccess;
 import edu.harvard.iq.dataverse.license.License;
+import edu.harvard.iq.dataverse.license.LicenseServiceBean;
 import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.StringUtil;
@@ -740,12 +741,20 @@ public class OptionalFileParams {
         // ---------------------------
         replaceFileDataTagsInFile(fm.getDataFile());
 
+        // ---------------------------
+        // Add terms of use of license
+        // ---------------------------
         if (hasTermsOfUse() && sharedTermsOfUse != null) {
             fm.setTermsOfUseOrLicense(sharedTermsOfUse);
         }
         else if (hasLicenseName() || hasLicenseUri()) {
-            TermsOfUseOrLicense terms = new TermsOfUseOrLicense();
-            // TODO get from existing fileMetadata if the same, otherwise create new
+            if(license == null) {
+                throw new NullPointerException("License must be resolved before adding to file metadata.");
+            }
+            if (fm.getTermsOfUseOrLicense() == null|| fm.getTermsOfUseOrLicense().getLicense() == null || !fm.getTermsOfUseOrLicense().getLicense().equals(license)) {
+                fm.setTermsOfUseOrLicense(new TermsOfUseOrLicense());
+                fm.getTermsOfUseOrLicense().setLicense(license);
+            }
         }
     }
 
@@ -760,8 +769,8 @@ public class OptionalFileParams {
      * @throws TermsOfUseOrLicenseException If there are existing conflicting terms of use or if validation fails.
      * @throws DataFileTagException If there is an issue with data file tags.
      */
-    public static TermsOfUseOrLicense validateMultipleTermsOfUse(JsonArray files, DatasetVersion datasetVersion,
-                                                  DataFileServiceBean fileService)
+    public static TermsOfUseOrLicense validateMultipleTermsOfUseOrLicense(JsonArray files, DatasetVersion datasetVersion,
+                                                  DataFileServiceBean fileService, LicenseServiceBean licenseService)
             throws TermsOfUseOrLicenseException, DataFileTagException {
         if (!FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
             return null;
@@ -775,6 +784,7 @@ public class OptionalFileParams {
                 OptionalFileParams params = new OptionalFileParams(file.toString());
                 params.validateTerms();
                 if (!params.hasTermsOfUse()) {
+                    resolveLicense(params, licenseService);
                     continue;
                 }
 
@@ -814,6 +824,19 @@ public class OptionalFileParams {
         }
 
         return getNotConflictingExistingTermsOfUse(lastTermsOfUse, updatedFilesWithTermsOfUse, datasetVersion, fileService);
+    }
+
+    private static void resolveLicense(OptionalFileParams params, LicenseServiceBean licenseService) throws TermsOfUseOrLicenseException {
+        if(params.hasLicenseName() || params.hasLicenseUri()) {
+            var nameOrUri = params.licenseName;
+            if (nameOrUri == null) {
+                nameOrUri = params.licenseUri;
+            }
+            params.setLicense(licenseService.getByNameOrUri(nameOrUri));
+            if (params.getLicense() == null) {
+                throw new TermsOfUseOrLicenseException("License with name %s or URI %s not found.".formatted(params.licenseName, params.licenseUri));
+            }
+        }
     }
 
     /**

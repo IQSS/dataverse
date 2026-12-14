@@ -65,6 +65,7 @@ import edu.harvard.iq.dataverse.datasetutility.OptionalFileParams;
 import edu.harvard.iq.dataverse.datasetutility.TermsOfUseOrLicenseException;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.ingest.IngestServiceBean;
+import edu.harvard.iq.dataverse.license.LicenseServiceBean;
 import edu.harvard.iq.dataverse.privateurl.PrivateUrl;
 import edu.harvard.iq.dataverse.privateurl.PrivateUrlServiceBean;
 import edu.harvard.iq.dataverse.settings.FeatureFlags;
@@ -107,6 +108,8 @@ public class GlobusServiceBean implements java.io.Serializable {
     FileDownloadServiceBean fileDownloadService;
     @EJB
     DataFileServiceBean dataFileSvc;
+    @EJB
+    LicenseServiceBean licenseSvc;
     @EJB
     PermissionServiceBean permissionSvc;
     @EJB 
@@ -1081,8 +1084,8 @@ public class GlobusServiceBean implements java.io.Serializable {
             throws IOException, InterruptedException, ExecutionException, TermsOfUseOrLicenseException, DataFileTagException {
         myLogger = myLogger != null ? myLogger : logger; 
 
-        TermsOfUseOrLicense sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUse(
-                filesJsonArray, dataset.getLatestVersion(), dataFileSvc);
+        TermsOfUseOrLicense sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUseOrLicense(
+                filesJsonArray, dataset.getLatestVersion(), dataFileSvc, licenseSvc);
         
         Integer countAll = 0;
         Integer countSuccess = 0;

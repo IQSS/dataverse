@@ -3295,7 +3295,7 @@ public class Datasets extends AbstractApiBean {
             try {
                 var builder = JsonUtil.createArrayBuilder();
                 builder.add((JsonObject) JsonUtil.getJsonValue(jsonData));
-                sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUse(builder.build(), dataset.getLatestVersion(), fileService);
+                sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUseOrLicense(builder.build(), dataset.getLatestVersion(), fileService, licenseSvc);
             } catch (TermsOfUseOrLicenseException | DataFileTagException ex) {
                 return error(BAD_REQUEST, ex.getMessage());
             } catch (JsonException | com.google.gson.JsonParseException | ClassCastException ex) {
@@ -4661,7 +4661,7 @@ public class Datasets extends AbstractApiBean {
         if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
             try {
                 JsonArray files = (JsonArray) jsonObject.get("files");
-                OptionalFileParams.validateMultipleTermsOfUse(files, dataset.getLatestVersion(), fileService);
+                OptionalFileParams.validateMultipleTermsOfUseOrLicense(files, dataset.getLatestVersion(), fileService, licenseSvc);
             } catch (TermsOfUseOrLicenseException | DataFileTagException ex) {
                 return error(BAD_REQUEST, ex.getMessage());
             } catch (JsonException | com.google.gson.JsonParseException | ClassCastException ex) {
@@ -5041,7 +5041,7 @@ public class Datasets extends AbstractApiBean {
         if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
             try {
                 JsonArray files = (JsonArray) JsonUtil.getJsonValue(jsonData);
-                sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUse(files, dataset.getLatestVersion(), fileService);
+                sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUseOrLicense(files, dataset.getLatestVersion(), fileService, licenseSvc);
             } catch (TermsOfUseOrLicenseException | DataFileTagException ex) {
                 return error(BAD_REQUEST, ex.getMessage());
             } catch (JsonException | com.google.gson.JsonParseException | ClassCastException ex) {
@@ -5135,7 +5135,7 @@ public class Datasets extends AbstractApiBean {
         if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
             try {
                 JsonArray files = (JsonArray) JsonUtil.getJsonValue(jsonData);
-                sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUse(files, dataset.getLatestVersion(), fileService);
+                sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUseOrLicense(files, dataset.getLatestVersion(), fileService, licenseSvc);
             } catch (TermsOfUseOrLicenseException | DataFileTagException | ClassCastException ex) {
                 return error(BAD_REQUEST, ex.getMessage());
             } catch (JsonException | com.google.gson.JsonParseException ex) {
@@ -5200,7 +5200,7 @@ public class Datasets extends AbstractApiBean {
             // Parse the JSON array
             JsonArray jsonArray = JsonUtil.getJsonArray(jsonData);
             TermsOfUseOrLicense sharedFileTermsOfUse =
-                    OptionalFileParams.validateMultipleTermsOfUse(jsonArray, dataset.getLatestVersion(), fileService);
+                    OptionalFileParams.validateMultipleTermsOfUseOrLicense(jsonArray, dataset.getLatestVersion(), fileService, licenseSvc);
 
             // Get the latest version of the dataset
             DatasetVersion latestVersion = dataset.getLatestVersion();

@@ -13,6 +13,8 @@ import edu.harvard.iq.dataverse.DataFileTag;
 import edu.harvard.iq.dataverse.DatasetVersion;
 import edu.harvard.iq.dataverse.FileMetadata;
 import edu.harvard.iq.dataverse.TermsOfUseOrLicense;
+import edu.harvard.iq.dataverse.license.License;
+import edu.harvard.iq.dataverse.license.LicenseServiceBean;
 import edu.harvard.iq.dataverse.settings.FeatureFlags;
 
 import java.util.Arrays;
@@ -33,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 @LocalFeatureFlags
 public class OptionalFileParamsTest {
+    private final LicenseServiceBean licenseService = Mockito.mock(LicenseServiceBean.class);
     
     public OptionalFileParamsTest() {
     }
@@ -312,13 +315,41 @@ public class OptionalFileParamsTest {
 
     @Test
     @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
+    public void testValidateMultipleTermsOfUseResolvesLicenses() throws Exception {
+        String uri = "https://example.org/license";
+        License license = new License();
+        Mockito.when(licenseService.getByNameOrUri("License")).thenReturn(license);
+        Mockito.when(licenseService.getByNameOrUri(uri)).thenReturn(license);
+        var files = JsonUtil.getJsonArray("""
+                [{"license":{"name":"License"}},{"license":{"uri":"https://example.org/license"}}]
+                """);
+
+        assertNull(OptionalFileParams.validateMultipleTermsOfUseOrLicense(files, null, null, licenseService));
+        Mockito.verify(licenseService).getByNameOrUri("License");
+        Mockito.verify(licenseService).getByNameOrUri(uri);
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
+    public void testValidateMultipleTermsOfUseRejectsUnknownLicense() {
+        var files = JsonUtil.getJsonArray("""
+                [{"license":{"name":"Missing"}}]
+                """);
+
+        assertThrows(TermsOfUseOrLicenseException.class,
+                () -> OptionalFileParams.validateMultipleTermsOfUseOrLicense(files, null, null, licenseService));
+        Mockito.verify(licenseService).getByNameOrUri("Missing");
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
     public void testValidateMultipleTermsOfUseRejectsDifferentTerms() {
         var files = JsonUtil.getJsonArray("""
                 [{"termsOfUse":"Terms A"},{"termsOfUse":"Terms B"}]
                 """);
 
         var exception = assertThrows(TermsOfUseOrLicenseException.class,
-                () -> OptionalFileParams.validateMultipleTermsOfUse(files, null, null));
+                () -> OptionalFileParams.validateMultipleTermsOfUseOrLicense(files, null, null, licenseService));
 
         assertEquals("Files with terms of use in the request must all have identical custom terms of use.",
                 exception.getMessage());
@@ -336,7 +367,7 @@ public class OptionalFileParamsTest {
         datasetVersion.setDefaultTermsOfUseOrLicense(defaultTerms);
 
         var exception = assertThrows(TermsOfUseOrLicenseException.class,
-                () -> OptionalFileParams.validateMultipleTermsOfUse(files, datasetVersion, null));
+                () -> OptionalFileParams.validateMultipleTermsOfUseOrLicense(files, datasetVersion, null, licenseService));
 
         assertEquals("The dataset version has a default terms of use. Individual files can only specify a license.",
                 exception.getMessage());
@@ -352,7 +383,7 @@ public class OptionalFileParamsTest {
                 """);
 
         assertSame(datasetVersion.getFileMetadatas().get(0).getTermsOfUseOrLicense(),
-                assertDoesNotThrow(() -> OptionalFileParams.validateMultipleTermsOfUse(files, datasetVersion, fileService)));
+                assertDoesNotThrow(() -> OptionalFileParams.validateMultipleTermsOfUseOrLicense(files, datasetVersion, fileService, licenseService)));
         Mockito.verify(fileService, Mockito.never())
                 .findFileWithCustomTermsOutsideDataFiles(Mockito.any(), Mockito.anySet());
     }
@@ -364,8 +395,8 @@ public class OptionalFileParamsTest {
         var files = JsonUtil.getJsonArray("""
                 [{"termsOfUse":"Shared terms"},{"termsOfUse":"Shared terms"},{"description":"unchanged terms"}]
                 """);
-        TermsOfUseOrLicense shared = OptionalFileParams.validateMultipleTermsOfUse(
-                files, version, mockFileService(version.getFileMetadatas()));
+        TermsOfUseOrLicense shared = OptionalFileParams.validateMultipleTermsOfUseOrLicense(
+                files, version, mockFileService(version.getFileMetadatas()), licenseService);
         TermsOfUseOrLicense original = new TermsOfUseOrLicense();
         FileMetadata first = new FileMetadata();
         FileMetadata second = new FileMetadata();
@@ -395,8 +426,8 @@ public class OptionalFileParamsTest {
                 [{"dataFileId":42,"termsOfUse":"New terms","conditions":"Conditions"},
                  {"termsOfUse":"New terms","conditions":"Conditions"}]
                 """);
-        TermsOfUseOrLicense shared = OptionalFileParams.validateMultipleTermsOfUse(
-                files, version, mockFileService(version.getFileMetadatas()));
+        TermsOfUseOrLicense shared = OptionalFileParams.validateMultipleTermsOfUseOrLicense(
+                files, version, mockFileService(version.getFileMetadatas()), licenseService);
         FileMetadata updated = new FileMetadata();
         FileMetadata added = new FileMetadata();
         updated.setDataFile(new DataFile());
@@ -438,7 +469,7 @@ public class OptionalFileParamsTest {
                 """);
 
         var exception = assertThrows(TermsOfUseOrLicenseException.class,
-                () -> OptionalFileParams.validateMultipleTermsOfUse(files, datasetVersion, fileService));
+                () -> OptionalFileParams.validateMultipleTermsOfUseOrLicense(files, datasetVersion, fileService, licenseService));
 
         assertEquals("The dataset version has a file with different terms of use: 42",
                 exception.getMessage());
@@ -453,7 +484,7 @@ public class OptionalFileParamsTest {
                 [{"termsOfUse":"Shared terms","dataFile":{"id":42}}]
                 """);
 
-        assertDoesNotThrow(() -> OptionalFileParams.validateMultipleTermsOfUse(files, datasetVersion, fileService));
+        assertDoesNotThrow(() -> OptionalFileParams.validateMultipleTermsOfUseOrLicense(files, datasetVersion, fileService, licenseService));
     }
 
     @Test
@@ -465,8 +496,8 @@ public class OptionalFileParamsTest {
             var files = JsonUtil.getJsonArray(
                     "[{\"termsOfUse\":\"New terms\",\"" + idProperty + "\":42}]");
             DataFileServiceBean fileService = mockFileService(datasetVersion.getFileMetadatas());
-            assertDoesNotThrow(() -> OptionalFileParams.validateMultipleTermsOfUse(
-                    files, datasetVersion, fileService));
+            assertDoesNotThrow(() -> OptionalFileParams.validateMultipleTermsOfUseOrLicense(
+                    files, datasetVersion, fileService, licenseService));
             Mockito.verify(fileService).findFileWithCustomTermsOutsideDataFiles(
                     Mockito.eq(1L), Mockito.eq(java.util.Set.of(42L)));
         }
@@ -481,7 +512,7 @@ public class OptionalFileParamsTest {
                 """);
         DataFileServiceBean fileService = mockFileService(datasetVersion.getFileMetadatas());
 
-        assertDoesNotThrow(() -> OptionalFileParams.validateMultipleTermsOfUse(files, datasetVersion, fileService));
+        assertDoesNotThrow(() -> OptionalFileParams.validateMultipleTermsOfUseOrLicense(files, datasetVersion, fileService, licenseService));
         Mockito.verify(fileService).findFileWithCustomTermsOutsideDataFiles(
                 Mockito.eq(1L), Mockito.eq(java.util.Set.of(42L)));
     }
@@ -495,8 +526,8 @@ public class OptionalFileParamsTest {
                 """);
 
         DataFileServiceBean fileService = mockFileService(datasetVersion.getFileMetadatas());
-        assertNull(assertDoesNotThrow(() -> OptionalFileParams.validateMultipleTermsOfUse(
-                files, datasetVersion, fileService)).getId());
+        assertNull(assertDoesNotThrow(() -> OptionalFileParams.validateMultipleTermsOfUseOrLicense(
+                files, datasetVersion, fileService, licenseService)).getId());
         Mockito.verify(fileService).findFileWithCustomTermsOutsideDataFiles(
                 Mockito.eq(1L), Mockito.eq(java.util.Set.of(42L)));
     }
@@ -514,7 +545,7 @@ public class OptionalFileParamsTest {
                 """);
 
         var exception = assertThrows(TermsOfUseOrLicenseException.class,
-                () -> OptionalFileParams.validateMultipleTermsOfUse(files, datasetVersion, fileService));
+                () -> OptionalFileParams.validateMultipleTermsOfUseOrLicense(files, datasetVersion, fileService, licenseService));
         assertEquals("The dataset version has a file with different terms of use: 43", exception.getMessage());
         Mockito.verify(fileService).findFileWithCustomTermsOutsideDataFiles(
                 Mockito.eq(1L), Mockito.eq(java.util.Set.of(42L)));
@@ -533,8 +564,8 @@ public class OptionalFileParamsTest {
                 [{"termsOfUse":"Shared terms","dataFileId":42}]
                 """);
 
-        assertDoesNotThrow(() -> OptionalFileParams.validateMultipleTermsOfUse(
-                files, datasetVersion, mockFileService(List.of(metadata))));
+        assertDoesNotThrow(() -> OptionalFileParams.validateMultipleTermsOfUseOrLicense(
+                files, datasetVersion, mockFileService(List.of(metadata)), licenseService));
         Mockito.verify(datasetVersion, Mockito.never()).getFileMetadatas();
     }
 
