@@ -28,6 +28,7 @@ import edu.harvard.iq.dataverse.pidproviders.AbstractPidProvider;
 import edu.harvard.iq.dataverse.util.PersonOrOrgUtil;
 import edu.harvard.iq.dataverse.pidproviders.PidUtil;
 import edu.harvard.iq.dataverse.pidproviders.doi.AbstractDOIProvider;
+import edu.harvard.iq.dataverse.pidproviders.doi.XmlMetadataTemplate;
 import edu.harvard.iq.dataverse.pidproviders.handle.HandlePidProvider;
 import edu.harvard.iq.dataverse.util.AffiliationResolverUtil;
 import edu.harvard.iq.dataverse.util.BundleUtil;
@@ -37,6 +38,8 @@ import java.util.regex.Pattern;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import org.apache.commons.text.StringEscapeUtils;
 import org.ocpsoft.common.util.Strings;
@@ -1116,6 +1119,36 @@ public class OpenAireExportUtil {
                                         relatedIdentifier_map.put("SchemeURI", site);
                                     }
                                     writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, relatedIdentifier, language);
+                                }
+                            } else {
+                                //12307 guess at type
+                                // See if it is a GlobalID we know
+                                Map<String, String> relatedIdentifier_map = new HashMap();
+                                try {
+                                    GlobalId pid = PidUtil.parseAsGlobalID(relatedIdentifier);
+                                    relatedIdentifier = pid.asRawIdentifier();
+                                    relatedIdentifierType = XmlMetadataTemplate.getCanonicalPublicationType(pid.getProtocol());
+                                    relatedIdentifier_map.put(relatedIdentifierTypeKey, relatedIdentifierType); 
+                                } catch (IllegalArgumentException e) {
+                                }
+                                // For non-URL types, if a URL is given, split the string to get a schemeUri
+                                try {
+                                    URL relatedUrl = new URI(relatedIdentifier).toURL();
+                                    String protocol = relatedUrl.getProtocol();
+                                    String authority = relatedUrl.getAuthority();
+                                    String site = String.format("%s://%s", protocol, authority);
+                                    relatedIdentifier = relatedIdentifier.substring(site.length());
+                                    relatedIdentifier_map.put("schemeURI", site);
+                                    relatedIdentifierType = "URL";
+                                    relatedIdentifier_map.put(relatedIdentifierTypeKey, relatedIdentifierType);
+                                } catch (URISyntaxException | MalformedURLException | IllegalArgumentException e) {
+                                    // Just an identifier but without a pubIdType we won't include it
+                                    logger.warning("Related Identifier found without type: " + relatedIdentifier);
+                                    //Won't be sent since pubIdType is null - could also set relatedIdentifier to null
+
+                                }
+                                if (StringUtils.isNotBlank(relatedIdentifier) && StringUtils.isNotBlank(relatedIdentifierType)) {
+                                    writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, relatedIdentifier, language);              
                                 }
                             }
                         }

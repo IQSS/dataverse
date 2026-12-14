@@ -46,7 +46,6 @@ import edu.harvard.iq.dataverse.util.xml.XmlPrinter;
 import edu.harvard.iq.dataverse.util.xml.XmlWriterUtil;
 import jakarta.enterprise.inject.spi.CDI;
 import jakarta.json.JsonObject;
-import jakarta.json.JsonString;
 import jakarta.json.JsonValue;
 import jakarta.json.JsonValue.ValueType;
 
@@ -1172,7 +1171,7 @@ public class XmlMetadataTemplate {
 
     static HashMap<String, String> relatedIdentifierTypeMap = new HashMap<String, String>();
 
-    private static String getCanonicalPublicationType(String pubIdType) {
+    public static String getCanonicalPublicationType(String pubIdType) {
         if (relatedIdentifierTypeMap.isEmpty()) {
             relatedIdentifierTypeMap.put("ARK".toLowerCase(), "ARK");
             relatedIdentifierTypeMap.put("arXiv", "arXiv");
