@@ -559,11 +559,9 @@ public class Datasets extends AbstractApiBean {
                 return notFound("Dataset version not found");
             }
             // Check if private user to see if anonymization is needed
-            if (req.getUser() instanceof PrivateUrlUser) {
-                if (((PrivateUrlUser) req.getUser()).hasAnonymizedAccess()) {
-                    // Use ListSplitUtil for consistent CSV parsing
-                    anonymizedFieldTypeNamesList = new ArrayList<>(ListSplitUtil.split(settingsSvc.getValueForKey(SettingsServiceBean.Key.AnonymizedFieldTypeNames)));
-                }
+            if (req.getUser() instanceof PrivateUrlUser && ((PrivateUrlUser) req.getUser()).hasAnonymizedAccess()) {
+                // Use ListSplitUtil for consistent CSV parsing
+                anonymizedFieldTypeNamesList = new ArrayList<>(ListSplitUtil.split(settingsSvc.getValueForKey(SettingsServiceBean.Key.AnonymizedFieldTypeNames)));
             }
             // Check to see if the caller wants to ignore the ExcludeEmailFromExport setting in the metadata block and that they have permission to do so
             // Let the JsonPrinter know to ignore the ExcludeEmailFromExport setting so the emails will show for this API call by permitted user
