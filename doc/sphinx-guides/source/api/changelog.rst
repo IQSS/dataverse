@@ -100,7 +100,10 @@ v6.13
 
 - The Guestbook API has been fixed to ensure that existing custom questions and their associated responses are preserved when updating a guestbook by correctly reassociating existing questions by ID.
 
+- ``POST /api/sendfeedback`` now checks whether the caller can see the target before composing or sending feedback. A target hidden by Locally FAIR visibility rules returns the same generic ``404 Not Found`` as a missing target; targets denied by the permission check return a generic ``403 Forbidden`` without details about the target.
+
 - Several API error responses, including file restriction, access request, grant, update, and delete failures, now suppress file names and underlying exception details.
+
   - The ``DELETE /api/files/{id}`` endpoint now returns 403/Forbidden instead of 400/Bad Request when the caller does not have permission to delete the file.
 
 - Metadata APIs now reject child fields that are incorrectly sent as if they were top level fields. See `#12829 <https://github.com/IQSS/dataverse/issues/12829>`_.
