@@ -438,11 +438,11 @@ Editing TSV files
 
 Early in Dataverse Software 4.0 development, metadata blocks were edited in the Google spreadsheet mentioned above and then exported in TSV format. This worked fine when there was only one person editing the Google spreadsheet but now that contributions are coming in from all over, the TSV files are edited directly. We are somewhat painfully aware that another format such as XML might make more sense these days. Please see https://github.com/IQSS/dataverse/issues/4451 for a discussion of non-TSV formats.
 
-Please note that metadata fields share a common namespace so they must be unique. The following curl command will print the list of metadata fields already available in the system:
+Please note that metadata fields share a common namespace so they must be unique. The following curl command will print the list of metadata fields already available in the system, including compound (parent) fields such as ``author``:
 
-``curl http://localhost:8080/api/admin/index/solr/schema``
+``curl "http://localhost:8080/api/admin/index/solr/schema?includeUnusedParents=true"``
 
-We'll use this command again below to update the Solr schema to accomodate metadata fields we've added.
+Without ``includeUnusedParents=true``, compound fields are left out, because they are not indexed in Solr themselves (only their child fields, such as ``authorName``, are). That shorter list is the one to use for your Solr schema. We'll use it below to update the Solr schema to accommodate metadata fields we've added.
 
 .. _load-tsv:
 
@@ -530,6 +530,11 @@ An API endpoint of your Dataverse installation provides you with a generated set
 the Solr schema configuration, including any enabled metadata schemas:
 
 ``curl "http://localhost:8080/api/admin/index/solr/schema"``
+
+Compound fields (such as ``author``) are not included, because only their child fields (such as ``authorName``) receive
+values when a dataset is indexed. (Adding ``?includeUnusedParents=true`` lists them too, but don't use that output for your
+Solr schema.) If you have customized the ``qf`` boosts in ``solrconfig.xml``,
+make sure they only list fields in your schema. If any field in ``qf`` is undefined, Solr rejects every search.
 
 You can use :download:`update-fields.sh <../../../../conf/solr/update-fields.sh>` to easily add these to the
 Solr schema you installed for your Dataverse installation.
