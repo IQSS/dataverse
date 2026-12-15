@@ -33,6 +33,7 @@ public class UpdateDataverseAttributeCommand extends AbstractCommand<Dataverse> 
     private static final String ATTRIBUTE_FILE_PIDS_ENABLED = "filePIDsEnabled";
     private static final String ATTRIBUTE_REQUIRE_FILES_TO_PUBLISH_DATASET = "requireFilesToPublishDataset";
     private static final String ATTRIBUTE_ALLOWED_DATASET_TYPES = "allowedDatasetTypes";
+    private static final String ATTRIBUTE_GUESTBOOKROOT = "guestbookRoot";
     private final Dataverse dataverse;
     private final String attributeName;
     private final Object attributeValue;
@@ -55,6 +56,7 @@ public class UpdateDataverseAttributeCommand extends AbstractCommand<Dataverse> 
                 break;
             case ATTRIBUTE_REQUIRE_FILES_TO_PUBLISH_DATASET:
             case ATTRIBUTE_FILE_PIDS_ENABLED:
+            case ATTRIBUTE_GUESTBOOKROOT:
                 setBooleanAttribute(ctxt, true);
                 break;
             case ATTRIBUTE_ALLOWED_DATASET_TYPES:
