@@ -110,7 +110,7 @@ public class SendFeedbackAPI extends AbstractApiBean {
             String supportTeamName = BrandingUtil.getSupportTeamName(systemAddress);
             Feedback feedback = FeedbackUtil.gatherFeedback(feedbackTarget, dataverseSession, messageSubject, userMessage, systemAddress, userEmail, baseUrl, installationBrandName, supportTeamName, SendFeedbackDialog.ccSupport(feedbackTarget));
             mailService.sendMail(feedback.getFromEmail(), feedback.getToEmail(), feedback.getCcEmail(), feedback.getSubject(), feedback.getBody());
-            JsonArrayBuilder response = Json.createArrayBuilder();
+            JsonArrayBuilder response = JsonUtil.createArrayBuilder();
             response.add(feedback.toSanitizedJsonObjectBuilder());
             return ok(response);
         } catch (WrappedResponse resp) {
@@ -131,9 +131,16 @@ public class SendFeedbackAPI extends AbstractApiBean {
 
         Dataset dataset = target instanceof Dataset ? (Dataset) target
                 : target instanceof DataFile dataFile ? dataFile.getOwner() : null;
-        if (dataset != null && !dataset.getLatestVersion().isReleased()
-                && !permissionSvc.requestOn(request, dataset).has(Permission.ViewUnpublishedDataset)) {
-            return error(Response.Status.FORBIDDEN, forbiddenMessage);
+        if (dataset != null) {
+            if (target instanceof DataFile dataFile) {
+                if (dataFile.getLatestReleasedFileMetadata() == null
+                        && !permissionSvc.requestOn(request, dataset).has(Permission.ViewUnpublishedDataset)) {
+                    return error(Response.Status.FORBIDDEN, forbiddenMessage);
+                }
+            } else if (!dataset.getLatestVersionForCopy().isReleased()
+                    && !permissionSvc.requestOn(request, dataset).has(Permission.ViewUnpublishedDataset)) {
+                return error(Response.Status.FORBIDDEN, forbiddenMessage);
+            }
         }
 
         return null;

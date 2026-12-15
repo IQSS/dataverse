@@ -27,6 +27,7 @@ import org.mockito.Mockito;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class FeedbackUtilTest {
@@ -242,6 +243,48 @@ public class FeedbackUtilTest {
         System.out.println("vvvvvvvvvvvvvvvvvvvvvvvvvvvvvv");
         System.out.println("ACTUAL:\n\n" + feedback.getBody());
         assertEquals(expected, feedback.getBody());
+    }
+
+    @Test
+    public void testGatherFeedbackOnDatasetUsesLatestReleasedVersionWhenDraftExists() {
+        Dataset dataset = new Dataset();
+        DatasetVersion.VersionState originalVersionState = dsVersion2.getVersionState();
+        dsVersion2.setVersionState(DatasetVersion.VersionState.RELEASED);
+        dsVersion2.setDataset(dataset);
+        dataset.setVersions(Arrays.asList(dsVersion2));
+        DatasetVersion releasedVersion = dsVersion2.cloneDatasetVersion();
+        dsVersion2.setDataset(null);
+        dsVersion2.setVersionState(originalVersionState);
+        releasedVersion.setVersionState(DatasetVersion.VersionState.RELEASED);
+        releasedVersion.setDataset(dataset);
+        dataset.setVersions(Arrays.asList(releasedVersion));
+        DatasetVersion draftVersion = releasedVersion.cloneDatasetVersion();
+        draftVersion.setVersionState(DatasetVersion.VersionState.DRAFT);
+
+        String draftTitle = "Unpublished draft title";
+        draftVersion.getDatasetFields().stream()
+                .filter(field -> DatasetFieldConstant.title.equals(field.getDatasetFieldType().getName()))
+                .findFirst().orElseThrow().getDatasetFieldValues().get(0).setValue(draftTitle);
+        String draftContactName = "Unpublished Draft Contact";
+        draftVersion.getDatasetFields().stream()
+                .filter(field -> DatasetFieldConstant.datasetContact.equals(field.getDatasetFieldType().getName()))
+                .findFirst().orElseThrow().getDatasetFieldCompoundValues().get(0).getChildDatasetFields().stream()
+                .filter(field -> DatasetFieldConstant.datasetContactName.equals(field.getDatasetFieldType().getName()))
+                .findFirst().orElseThrow().getDatasetFieldValues().get(0).setValue(draftContactName);
+
+        draftVersion.setDataset(dataset);
+        dataset.setVersions(Arrays.asList(draftVersion, releasedVersion));
+        dataset.setProtocol("doi");
+        dataset.setAuthority("10.7910/DVN");
+        dataset.setIdentifier("TJCLKP");
+        dataset.setOwner(new Dataverse());
+
+        Feedback feedback = FeedbackUtil.gatherFeedback(dataset, dataverseSessionNull, "nice dataset", "Let's talk!", systemAddress, userEmail, baseUrl, installationBrandName, supportTeamName, true);
+
+        assertTrue(feedback.getBody().contains("Darwin's Finches"));
+        assertTrue(feedback.getBody().contains("Hello Tom Brady and Homer Simpson"));
+        assertFalse(feedback.getBody().contains(draftTitle));
+        assertFalse(feedback.getBody().contains(draftContactName));
     }
 
     @Test

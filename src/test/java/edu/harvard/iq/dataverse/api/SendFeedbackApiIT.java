@@ -161,11 +161,16 @@ public class SendFeedbackApiIT {
         UtilIT.restrictFile(String.valueOf(fileId), true, apiToken).then().assertThat()
                 .statusCode(OK.getStatusCode());
 
-        // Restricted files remain feedback targets when the dataset is published.
+        String draftTitle = "UNPUBLISHED DRAFT TITLE";
+        UtilIT.updateDatasetTitleViaSword(persistentId, draftTitle, apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode());
+
+        // Files in a released version remain feedback targets after a newer draft is created.
         response = UtilIT.sendFeedback(buildJsonEmail(fileId, null, fromEmail), null);
         response.then().assertThat()
                 .statusCode(OK.getStatusCode());
         assertFeedbackReceipt(response, "Are you interested writing a grant based on this research?");
+        assertFalse(response.body().asString().contains(draftTitle));
 
         // Test guest calling support feedback with no email
         response = UtilIT.sendFeedback(buildJsonEmail(0, null, null), null);
