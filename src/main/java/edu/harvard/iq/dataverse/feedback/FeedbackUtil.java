@@ -106,7 +106,8 @@ public class FeedbackUtil {
                 if (fileMetadata == null) {
                     fileMetadata = datafile.getLatestFileMetadata();
                 }
-                DatasetVersion datasetVersion = fileMetadata.getDatasetVersion();
+                // Still want the title/contacts from the latest released (if available) version of the dataset, even if the file was removed from this version
+                DatasetVersion datasetVersion = datafile.getOwner().getLatestVersionForCopy();
                 String datasetTitle = datasetVersion.getTitle();
                 String datasetPid = datafile.getOwner().getGlobalId().asString();
                 String filename = fileMetadata.getLabel();

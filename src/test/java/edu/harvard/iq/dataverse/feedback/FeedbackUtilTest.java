@@ -405,6 +405,78 @@ public class FeedbackUtilTest {
     }
 
     @Test
+    public void testGatherFeedbackOnFileUsesLatestReleasedDatasetContacts() {
+        Dataset dataset = new Dataset();
+        DatasetVersion.VersionState originalVersionState = dsVersion2.getVersionState();
+        dsVersion2.setVersionState(DatasetVersion.VersionState.RELEASED);
+        dsVersion2.setDataset(dataset);
+        dataset.setVersions(Arrays.asList(dsVersion2));
+        DatasetVersion fileVersion = dsVersion2.cloneDatasetVersion();
+        dsVersion2.setDataset(null);
+        dsVersion2.setVersionState(originalVersionState);
+        fileVersion.setVersionState(DatasetVersion.VersionState.RELEASED);
+        fileVersion.setDataset(dataset);
+        setFirstDatasetFieldValue(fileVersion, DatasetFieldConstant.title, "Historical dataset title");
+        setFirstDatasetContactValue(fileVersion, DatasetFieldConstant.datasetContactName, "Historical Contact");
+        setFirstDatasetContactValue(fileVersion, DatasetFieldConstant.datasetContactEmail, "historical@example.edu");
+
+        DatasetVersion latestReleasedVersion = fileVersion.cloneDatasetVersion();
+        latestReleasedVersion.setVersionState(DatasetVersion.VersionState.RELEASED);
+        latestReleasedVersion.setDataset(dataset);
+        setFirstDatasetFieldValue(latestReleasedVersion, DatasetFieldConstant.title, "Latest released dataset title");
+        setFirstDatasetContactValue(latestReleasedVersion, DatasetFieldConstant.datasetContactName, "Latest Released Contact");
+        setFirstDatasetContactValue(latestReleasedVersion, DatasetFieldConstant.datasetContactEmail, "latest-released@example.edu");
+
+        DatasetVersion draftVersion = latestReleasedVersion.cloneDatasetVersion();
+        draftVersion.setVersionState(DatasetVersion.VersionState.DRAFT);
+        draftVersion.setDataset(dataset);
+        setFirstDatasetFieldValue(draftVersion, DatasetFieldConstant.title, "Unpublished draft dataset title");
+        setFirstDatasetContactValue(draftVersion, DatasetFieldConstant.datasetContactName, "Unpublished Draft Contact");
+        setFirstDatasetContactValue(draftVersion, DatasetFieldConstant.datasetContactEmail, "draft@example.edu");
+        dataset.setVersions(Arrays.asList(draftVersion, latestReleasedVersion, fileVersion));
+
+        FileMetadata fileMetadata = new FileMetadata();
+        fileMetadata.setDatasetVersion(fileVersion);
+        fileMetadata.setLabel("historical-file.txt");
+        DataFile dataFile = new DataFile();
+        dataFile.setId(42L);
+        fileMetadata.setDataFile(dataFile);
+        dataFile.setFileMetadatas(Arrays.asList(fileMetadata));
+        dataFile.setOwner(dataset);
+
+        dataset.setProtocol("doi");
+        dataset.setAuthority("10.7910/DVN");
+        dataset.setIdentifier("TJCLKP");
+
+        Feedback feedback = FeedbackUtil.gatherFeedback(dataFile, dataverseSessionNull, "nice file", "Let's talk!", systemAddress, userEmail, baseUrl, installationBrandName, supportTeamName, false);
+
+        assertTrue(feedback.getToEmail().contains("latest-released@example.edu"));
+        assertFalse(feedback.getToEmail().contains("historical@example.edu"));
+        assertFalse(feedback.getToEmail().contains("draft@example.edu"));
+        assertTrue(feedback.getBody().contains("Hello Latest Released Contact"));
+        assertFalse(feedback.getBody().contains("Historical Contact"));
+        assertFalse(feedback.getBody().contains("Unpublished Draft Contact"));
+        assertTrue(feedback.getBody().contains("Latest released dataset title"));
+        assertFalse(feedback.getBody().contains("Historical dataset title"));
+        assertFalse(feedback.getBody().contains("Unpublished draft dataset title"));
+        assertTrue(feedback.getBody().contains("historical-file.txt"));
+    }
+
+    private void setFirstDatasetContactValue(DatasetVersion version, String fieldName, String value) {
+        version.getDatasetFields().stream()
+                .filter(field -> DatasetFieldConstant.datasetContact.equals(field.getDatasetFieldType().getName()))
+                .findFirst().orElseThrow().getDatasetFieldCompoundValues().get(0).getChildDatasetFields().stream()
+                .filter(field -> fieldName.equals(field.getDatasetFieldType().getName()))
+                .findFirst().orElseThrow().getDatasetFieldValues().get(0).setValue(value);
+    }
+
+    private void setFirstDatasetFieldValue(DatasetVersion version, String fieldName, String value) {
+        version.getDatasetFields().stream()
+                .filter(field -> fieldName.equals(field.getDatasetFieldType().getName()))
+                .findFirst().orElseThrow().getDatasetFieldValues().get(0).setValue(value);
+    }
+
+    @Test
     public void testGatherFeedbackOnFileNoContacts() {
 
         // TODO: Consider switching to MocksFactory.makeDataFile()
