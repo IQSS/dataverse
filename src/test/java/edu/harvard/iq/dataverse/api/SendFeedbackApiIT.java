@@ -51,7 +51,7 @@ public class SendFeedbackApiIT {
         response.prettyPrint();
         response.then().assertThat()
                 .statusCode(OK.getStatusCode());
-        assertFeedbackReceipt(response);
+        assertFeedbackReceipt(response, "I need help.");
     }
 
     @Test
@@ -68,6 +68,7 @@ public class SendFeedbackApiIT {
         response.prettyPrint();
         response.then().assertThat()
                 .statusCode(OK.getStatusCode());
+        assertFeedbackReceipt(response, "Are you interested writing a grant based on this research?");
 
         job = JsonUtil.createObjectBuilder();
         job.add("identifier", "root");
@@ -80,6 +81,7 @@ public class SendFeedbackApiIT {
         response.prettyPrint();
         response.then().assertThat()
                 .statusCode(OK.getStatusCode());
+        assertFeedbackReceipt(response, "Are you interested writing a grant based on this research?");
     }
 
     @Test
@@ -140,7 +142,7 @@ public class SendFeedbackApiIT {
         response.prettyPrint();
         response.then().assertThat()
                 .statusCode(OK.getStatusCode());
-        assertFeedbackReceipt(response);
+        assertFeedbackReceipt(response, "Are you interested writing a grant based on this research?");
 
         // Anonymous users cannot send feedback about an unpublished dataset.
         fromEmail = "testEmail@example.com";
@@ -162,7 +164,7 @@ public class SendFeedbackApiIT {
         response = UtilIT.sendFeedback(buildJsonEmail(fileId, null, fromEmail), null);
         response.then().assertThat()
                 .statusCode(OK.getStatusCode());
-        assertFeedbackReceipt(response);
+        assertFeedbackReceipt(response, "Are you interested writing a grant based on this research?");
 
         // Test guest calling support feedback with no email
         response = UtilIT.sendFeedback(buildJsonEmail(0, null, null), null);
@@ -208,12 +210,14 @@ public class SendFeedbackApiIT {
         }
         return job;
     }
-    private void assertFeedbackReceipt(Response response) {
+    private void assertFeedbackReceipt(Response response, String expectedBodyContent) {
         String responseBody = response.body().asString();
-        assertTrue(responseBody.contains("Feedback sent successfully."));
-        assertFalse(responseBody.contains("fromEmail"));
-        assertFalse(responseBody.contains("toEmail"));
-        assertFalse(responseBody.contains("\"body\""));
+        JsonPath responseJson = JsonPath.from(responseBody);
+        assertTrue(responseJson.getString("data.fromEmail") != null);
+        assertTrue(responseJson.getString("data.subject") != null);
+        assertTrue(responseJson.getString("data.body").contains(expectedBodyContent));
+        assertFalse(responseJson.getMap("data").containsKey("toEmail"));
+        assertFalse(responseJson.getMap("data").containsKey("ccEmail"));
     }
 
     @Test
@@ -257,7 +261,7 @@ public class SendFeedbackApiIT {
         response.prettyPrint();
         response.then().assertThat()
                 .statusCode(OK.getStatusCode());
-        assertFeedbackReceipt(response);
+        assertFeedbackReceipt(response, "Are you interested writing a grant based on this research?");
 
         // Call 1 of the 1 per hour limit
         response = UtilIT.sendFeedback(buildJsonEmail(datasetId, null, "testEmail2@example.com"), null);
@@ -288,6 +292,6 @@ public class SendFeedbackApiIT {
         response.prettyPrint();
         response.then().assertThat()
                 .statusCode(OK.getStatusCode());
-        assertFeedbackReceipt(response);
+        assertFeedbackReceipt(response, "Are you interested writing a grant based on this research?");
     }
 }
