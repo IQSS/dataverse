@@ -77,7 +77,18 @@ public class DatasetFieldWalker {
     public void walk(DatasetField fld, List<DatasetFieldType.FieldType> excludedFieldTypeList) {
         l.startField(fld);
         DatasetFieldType datasetFieldType = fld.getDatasetFieldType();
-        
+
+        // TODO: Consider being more forgiving of metadata blocks that were
+        // loaded before /api/admin/datasetfield/load started rejecting TSV
+        // files with allowControlledVocabulary=TRUE on a compound field (one
+        // with child fields). Such a field is controlled vocabulary AND
+        // compound, so this check sends it down the controlled vocabulary
+        // branch, which finds no values. The compound values (entered via the
+        // UI) are never walked, and the field is silently dropped from
+        // exports. Checking isCompound() before isControlledVocabulary() here
+        // would fix that. JsonParser.parseField has the same problem in
+        // reverse: it demands typeClass "compound" and "controlledVocabulary"
+        // at once, so these fields can't be created via the native API.
         if ( datasetFieldType.isControlledVocabulary() ) {
             for ( ControlledVocabularyValue cvv 
                     : sort(fld.getControlledVocabularyValues(), ControlledVocabularyValue.DisplayOrder) ) {
