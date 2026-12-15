@@ -27,6 +27,7 @@ import edu.harvard.iq.dataverse.datasetutility.AddReplaceFileHelper;
 import edu.harvard.iq.dataverse.datasetutility.DataFileTagException;
 import edu.harvard.iq.dataverse.datasetutility.NoFilesException;
 import edu.harvard.iq.dataverse.datasetutility.OptionalFileParams;
+import edu.harvard.iq.dataverse.datasetutility.TermsOfUseOrLicenseException;
 import edu.harvard.iq.dataverse.datasetversionsummaries.DatasetVersionSummary;
 import edu.harvard.iq.dataverse.engine.command.Command;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
@@ -926,14 +927,16 @@ public class Datasets extends AbstractApiBean {
             // Get existing draft version or create new one as needed
             final DatasetVersion editVersion = ds.getOrCreateEditVersion();
             editVersion.setDatasetFields(incomingVersion.getDatasetFields());
-            editVersion.setTermsOfUseAndAccess(incomingVersion.getTermsOfUseAndAccess());
-            editVersion.getTermsOfUseAndAccess().setDatasetVersion(editVersion);
-            
-            boolean hasValidTerms = TermsOfUseAndAccessValidator.isTOUAValid(editVersion.getTermsOfUseAndAccess(), null);
+            editVersion.setTermsOfAccess(incomingVersion.getTermsOfAccess());
+            editVersion.getTermsOfAccess().setDatasetVersion(editVersion);
+            editVersion.setDefaultTermsOfUseOrLicense(incomingVersion.getDefaultTermsOfUseOrLicense());
+            editVersion.getDefaultTermsOfUseOrLicense().setDatasetVersion(editVersion);
+
+            boolean hasValidTerms = TermsOfAccessValidator.isTOUAValid(editVersion.getTermsOfAccess(), null);
             if (!hasValidTerms) {
                 return error(Status.CONFLICT, BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
             }
-            
+
             Dataset managedDataset = execCommand(new UpdateDatasetVersionCommand(ds, req));
             // Latest version is the draft
             DatasetVersion managedVersion = managedDataset.getLatestVersion();
@@ -1023,8 +1026,9 @@ public class Datasets extends AbstractApiBean {
             //Get the current draft or create a new version to update
             DatasetVersion dsv = ds.getOrCreateEditVersion();
             dsv = JSONLDUtil.updateDatasetVersionMDFromJsonLD(dsv, jsonLDBody, metadataBlockService, datasetFieldSvc, !replaceTerms, false, licenseSvc);
-            dsv.getTermsOfUseAndAccess().setDatasetVersion(dsv);
-            boolean hasValidTerms = TermsOfUseAndAccessValidator.isTOUAValid(dsv.getTermsOfUseAndAccess(), null);
+            dsv.getTermsOfAccess().setDatasetVersion(dsv);
+            dsv.getDefaultTermsOfUseOrLicense().setDatasetVersion(dsv);
+            boolean hasValidTerms = TermsOfAccessValidator.isTOUAValid(dsv.getTermsOfAccess(), null);
             if (!hasValidTerms) {
                 return error(Status.CONFLICT, BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
             }
@@ -1062,7 +1066,8 @@ public class Datasets extends AbstractApiBean {
             //Get the current draft or create a new version to update
             DatasetVersion dsv = ds.getOrCreateEditVersion();
             dsv = JSONLDUtil.deleteDatasetVersionMDFromJsonLD(dsv, jsonLDBody, metadataBlockService, licenseSvc);
-            dsv.getTermsOfUseAndAccess().setDatasetVersion(dsv);
+            dsv.getTermsOfAccess().setDatasetVersion(dsv);
+            dsv.getDefaultTermsOfUseOrLicense().setDatasetVersion(dsv);
             DatasetVersion managedVersion;
             Dataset managedDataset = execCommand(new UpdateDatasetVersionCommand(ds, req));
             managedVersion = managedDataset.getLatestVersion();
@@ -1101,8 +1106,9 @@ public class Datasets extends AbstractApiBean {
             Dataset ds = findDatasetOrDie(id);
             JsonObject json = JsonUtil.getJsonObject(jsonBody);
             //Get the current draft or create a new version to update
-            DatasetVersion dsv = ds.getOrCreateEditVersion();
-            dsv.getTermsOfUseAndAccess().setDatasetVersion(dsv);
+                DatasetVersion dsv = ds.getOrCreateEditVersion();
+                dsv.getTermsOfAccess().setDatasetVersion(dsv);
+                dsv.getDefaultTermsOfUseOrLicense().setDatasetVersion(dsv);
             List<DatasetField> fields = new LinkedList<>();
             DatasetField singleField = null;
 
@@ -1306,13 +1312,13 @@ public class Datasets extends AbstractApiBean {
 
             JsonObject json = JsonUtil.getJsonObject(jsonBody);
 
-            TermsOfUseAndAccess toua = jsonParser().parseTermsOfAccess(json);
+            TermsOfAccess toa = jsonParser().parseTermsOfAccess(json);
 
-            if (publicInstall && (toua.isFileAccessRequest() || !toua.getTermsOfAccess().isEmpty())){
+            if (publicInstall && (toa.isFileAccessRequest() || !toa.getTermsOfAccess().isEmpty())){
                 return error(BAD_REQUEST, "Setting File Access Request or Terms of Access is not permitted on a public installation.");
             }
 
-            DatasetVersion updatedVersion = execCommand(new UpdateDatasetTermsOfAccessCommand(dataset, toua, createDataverseRequest(getRequestUser(crc)))).getLatestVersion();
+            DatasetVersion updatedVersion = execCommand(new UpdateDatasetTermsOfAccessCommand(dataset, toa, createDataverseRequest(getRequestUser(crc)))).getLatestVersion();
 
             return ok(json(updatedVersion, true));
 
@@ -1385,8 +1391,7 @@ public class Datasets extends AbstractApiBean {
 
 
 
-            boolean hasValidTerms = TermsOfUseAndAccessValidator.isTOUAValid(ds.getLatestVersion().getTermsOfUseAndAccess(), null);
-            if (!hasValidTerms) {
+            if (!TermsOfAccessValidator.isTOUAValid(ds.getLatestVersion().getTermsOfAccess(), null)) {
                 return error(Status.CONFLICT, BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
             }
 
@@ -1637,9 +1642,7 @@ public class Datasets extends AbstractApiBean {
             return ex.getResponse();
         }
 
-        boolean hasValidTerms = TermsOfUseAndAccessValidator.isTOUAValid(dataset.getLatestVersion().getTermsOfUseAndAccess(), null);
-
-        if (!hasValidTerms){
+        if (!TermsOfAccessValidator.isTOUAValid(dataset.getLatestVersion().getTermsOfAccess(), null)){
             return error(Status.CONFLICT, BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
         }
 
@@ -1930,9 +1933,7 @@ public class Datasets extends AbstractApiBean {
             return ex.getResponse();
         }
 
-        boolean hasValidTerms = TermsOfUseAndAccessValidator.isTOUAValid(dataset.getLatestVersion().getTermsOfUseAndAccess(), null);
-
-        if (!hasValidTerms){
+        if (!TermsOfAccessValidator.isTOUAValid(dataset.getLatestVersion().getTermsOfAccess(), null)){
             return error(Status.CONFLICT, BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
         }
 
@@ -3289,6 +3290,18 @@ public class Datasets extends AbstractApiBean {
         OptionalFileParams optionalFileParams = null;
         msgt("(api) jsonData: " + jsonData);
 
+        TermsOfUseOrLicense sharedFileTermsOfUse = null;
+        if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+            try {
+                var builder = JsonUtil.createArrayBuilder();
+                builder.add((JsonObject) JsonUtil.getJsonValue(jsonData));
+                sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUseOrLicense(builder.build(), dataset.getLatestVersion(), fileService, licenseSvc);
+            } catch (TermsOfUseOrLicenseException | DataFileTagException ex) {
+                return error(BAD_REQUEST, ex.getMessage());
+            } catch (JsonException | com.google.gson.JsonParseException | ClassCastException ex) {
+                return error(BAD_REQUEST, BundleUtil.getStringFromBundle("file.addreplace.error.parsing"));
+            }
+        }
         try {
             optionalFileParams = new OptionalFileParams(jsonData);
         } catch (DataFileTagException ex) {
@@ -3358,6 +3371,7 @@ public class Datasets extends AbstractApiBean {
                 permissionSvc,
                 commandEngine,
                 systemConfig);
+        addFileHelper.setSharedFileTermsOfUse(sharedFileTermsOfUse);
 
 
         //-------------------
@@ -4601,6 +4615,14 @@ public class Datasets extends AbstractApiBean {
             return badRequest(BundleUtil.getStringFromBundle("datasets.api.globusuploaddisabled"));
         }
 
+        JsonObject jsonObject = null;
+        try {
+            jsonObject = JsonUtil.getJsonObject(jsonData);
+        } catch (Exception ex) {
+            logger.fine("Error parsing json: " + jsonData + " " + ex.getMessage());
+            return badRequest("Error parsing json body");
+        }
+
         // Check if the dataset is already locked
         // We are reusing the code and logic used by various command to determine
         // if there are any locks on the dataset that would prevent the current
@@ -4610,15 +4632,6 @@ public class Datasets extends AbstractApiBean {
             permissionService.checkEditDatasetLock(dataset, dataverseRequest, null);
         } catch (IllegalCommandException icex) {
             return error(Response.Status.FORBIDDEN, "Dataset " + datasetId + " is locked: " + icex.getLocalizedMessage());
-        }
-
-        JsonObject jsonObject = null;
-        try {
-            jsonObject = JsonUtil.getJsonObject(jsonData);
-        } catch (Exception ex) {
-            logger.fine("Error parsing json: " + jsonData + " " + ex.getMessage());
-            return badRequest("Error parsing json body");
-
         }
 
         //------------------------------------
@@ -4632,7 +4645,6 @@ public class Datasets extends AbstractApiBean {
             }
         }
 
-
         String lockInfoMessage = "Globus Upload API started ";
         DatasetLock lock = datasetService.addDatasetLock(dataset.getId(), DatasetLock.Reason.GlobusUpload,
                 (authUser).getId(), lockInfoMessage);
@@ -4644,6 +4656,17 @@ public class Datasets extends AbstractApiBean {
 
         if(uriInfo != null) {
             logger.info(" ====  (api uriInfo.getRequestUri()) jsonData   ====== " + uriInfo.getRequestUri().toString());
+        }
+
+        if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+            try {
+                JsonArray files = (JsonArray) jsonObject.get("files");
+                OptionalFileParams.validateMultipleTermsOfUseOrLicense(files, dataset.getLatestVersion(), fileService, licenseSvc);
+            } catch (TermsOfUseOrLicenseException | DataFileTagException ex) {
+                return error(BAD_REQUEST, ex.getMessage());
+            } catch (JsonException | com.google.gson.JsonParseException | ClassCastException ex) {
+                return error(BAD_REQUEST, BundleUtil.getStringFromBundle("file.addreplace.error.parsing"));
+            }
         }
 
         String requestUrl = SystemConfig.getDataverseSiteUrlStatic();
@@ -5014,6 +5037,18 @@ public class Datasets extends AbstractApiBean {
             return wr.getResponse();
         }
 
+        TermsOfUseOrLicense sharedFileTermsOfUse = null;
+        if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+            try {
+                JsonArray files = (JsonArray) JsonUtil.getJsonValue(jsonData);
+                sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUseOrLicense(files, dataset.getLatestVersion(), fileService, licenseSvc);
+            } catch (TermsOfUseOrLicenseException | DataFileTagException ex) {
+                return error(BAD_REQUEST, ex.getMessage());
+            } catch (JsonException | com.google.gson.JsonParseException | ClassCastException ex) {
+                return error(BAD_REQUEST, BundleUtil.getStringFromBundle("file.addreplace.error.parsing"));
+            }
+        }
+
         dataset.getLocks().forEach(dl -> {
             logger.info(dl.toString());
         });
@@ -5041,6 +5076,7 @@ public class Datasets extends AbstractApiBean {
                 this.commandEngine,
                 this.systemConfig
         );
+        addFileHelper.setSharedFileTermsOfUse(sharedFileTermsOfUse);
 
         return addFileHelper.addFiles(jsonData, dataset, authUser);
 
@@ -5091,12 +5127,28 @@ public class Datasets extends AbstractApiBean {
             return wr.getResponse();
         }
 
+        //------------------------------------
+        // (3) Validate the JSON data and extract existing file terms if applicable
+        // --------------------------------------
+
+        TermsOfUseOrLicense sharedFileTermsOfUse = null;
+        if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+            try {
+                JsonArray files = (JsonArray) JsonUtil.getJsonValue(jsonData);
+                sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUseOrLicense(files, dataset.getLatestVersion(), fileService, licenseSvc);
+            } catch (TermsOfUseOrLicenseException | DataFileTagException | ClassCastException ex) {
+                return error(BAD_REQUEST, ex.getMessage());
+            } catch (JsonException | com.google.gson.JsonParseException ex) {
+                return error(BAD_REQUEST, BundleUtil.getStringFromBundle("file.addreplace.error.parsing"));
+            }
+        }
+
         dataset.getLocks().forEach(dl -> {
             logger.info(dl.toString());
         });
 
         //------------------------------------
-        // (2a) Make sure dataset does not have package file
+        // (4) Make sure dataset does not have package file
         // --------------------------------------
 
         for (DatasetVersion dv : dataset.getVersions()) {
@@ -5118,6 +5170,7 @@ public class Datasets extends AbstractApiBean {
                 this.commandEngine,
                 this.systemConfig
         );
+        addFileHelper.setSharedFileTermsOfUse(sharedFileTermsOfUse);
 
         return addFileHelper.replaceFiles(jsonData, dataset, authUser);
 
@@ -5146,6 +5199,8 @@ public class Datasets extends AbstractApiBean {
 
             // Parse the JSON array
             JsonArray jsonArray = JsonUtil.getJsonArray(jsonData);
+            TermsOfUseOrLicense sharedFileTermsOfUse =
+                    OptionalFileParams.validateMultipleTermsOfUseOrLicense(jsonArray, dataset.getLatestVersion(), fileService, licenseSvc);
 
             // Get the latest version of the dataset
             DatasetVersion latestVersion = dataset.getLatestVersion();
@@ -5248,7 +5303,7 @@ public class Datasets extends AbstractApiBean {
                 }
 
                 // Apply optional params
-                optionalFileParams.addOptionalParams(fmd);
+                optionalFileParams.addOptionalParams(fmd, sharedFileTermsOfUse);
 
                 // Store updated FileMetadata
                 fileMetadataMap.put(fileId, fmd);
@@ -5267,13 +5322,16 @@ public class Datasets extends AbstractApiBean {
         } catch (JsonException ex) {
             logger.log(Level.WARNING, "Dataset metadata update: exception while parsing JSON: {0}", ex);
             return error(BAD_REQUEST, BundleUtil.getStringFromBundle("file.addreplace.error.parsing"));
-        } catch (DataFileTagException de) {
+        } catch (TermsOfUseOrLicenseException | DataFileTagException de) {
             return error(BAD_REQUEST, de.getMessage());
+        } catch (com.google.gson.JsonParseException ex) {
+            return error(BAD_REQUEST, BundleUtil.getStringFromBundle("file.addreplace.error.parsing"));
         }catch (Exception e) {
             logger.log(Level.WARNING, "Dataset metadata update: exception while processing:{0}", e);
             return error(Response.Status.INTERNAL_SERVER_ERROR, "Error updating metadata for DataFiles: " + e);
         }
     }
+
     /**
      * API to retrieve curation assignments and statuses for datasets.
      *
@@ -6714,13 +6772,13 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
 
     @PUT
     @AuthRequired
-    @Path("{id}/license")
-    @Operation(summary = "Change a dataset license",
-            description = "Updates the dataset license by name or URI, or applies custom terms.")
+    @Path("{id}/defaultTermsOfUseOrLicense")
+    @Operation(summary = "Change the default terms of use or license for files without an explicit terms of use or license",
+            description = "Updates the default license by name or URI, or applies custom terms.")
     public Response updateLicense(@Context ContainerRequestContext crc,
                                   @Parameter(description = "Dataset id or persistent identifier.", required = true)
                                   @PathParam("id") String datasetId,
-                                  @RequestBody(description = "License update request containing a license name, URI, or custom terms.")
+                                  @RequestBody(description = "Default license update request containing a license name, URI, or custom terms.")
                                   LicenseUpdateRequest requestBody) {
         return response(req -> {
             Dataset dataset = findDatasetOrDie(datasetId);
@@ -6734,12 +6792,34 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
                 return ok(BundleUtil.getStringFromBundle("datasets.api.updateLicense.success"));
             } else if (requestBody.getCustomTerms() != null) {
                 CustomTermsDTO customTerms = requestBody.getCustomTerms();
-                execCommand(new UpdateDatasetLicenseCommand(req, dataset, customTerms.toTermsOfUseAndAccess()));
+                execCommand(new UpdateDatasetLicenseCommand(req, dataset, customTerms.toTermsOfUseOrLicense()));
                 return ok(BundleUtil.getStringFromBundle("datasets.api.updateLicense.success"));
             } else {
                 return badRequest(BundleUtil.getStringFromBundle("datasets.api.updateLicense.licenseNameIsEmpty"));
             }
         }, getRequestUser(crc));
+    }
+
+    @PUT
+    @AuthRequired
+    @Path("{id}/license")
+    @Operation(summary = "Update a dataset's license (deprecated)",
+            description = "Deprecated alias for the defaultTermsOfUseOrLicense endpoint.")
+    public Response updateLicenseDeprecated(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String datasetId,
+            @RequestBody(description = "License update request containing a license name, URI, or custom terms.")
+            LicenseUpdateRequest requestBody,
+            @Context UriInfo uriInfo) {
+        String path = uriInfo.getAbsolutePath().getPath();
+        String deprecatedPath = "/license";
+        URI successorUri = uriInfo.getAbsolutePathBuilder()
+                .replacePath(path.substring(0, path.length() - deprecatedPath.length()) + "/defaultTermsOfUseOrLicense")
+                .build();
+        Response response = updateLicense(crc, datasetId, requestBody);
+        return FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()
+                ? withDeprecationHeaders(response, successorUri)
+                : response;
     }
 
     @GET

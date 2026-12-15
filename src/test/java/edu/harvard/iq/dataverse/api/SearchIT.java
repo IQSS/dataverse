@@ -7,6 +7,13 @@ import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import io.restassured.RestAssured;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
+
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
 import jakarta.json.JsonArray;
 import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonObject;
@@ -14,6 +21,7 @@ import jakarta.json.JsonObjectBuilder;
 import org.hamcrest.CoreMatchers;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -35,6 +43,7 @@ import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import static edu.harvard.iq.dataverse.api.UtilIT.isSourceAvailable;
 import static io.restassured.RestAssured.given;
 import static jakarta.ws.rs.core.Response.Status.*;
 import static java.lang.Thread.sleep;
@@ -45,9 +54,11 @@ import static org.junit.jupiter.api.Assertions.*;
 public class SearchIT {
 
     private static final Logger logger = Logger.getLogger(SearchIT.class.getCanonicalName());
+    private static String DEMO_URL = "https://demo.dataverse.org";
 
     @BeforeAll
     public static void setUpClass() {
+        Assumptions.assumeTrue(isSourceAvailable(DEMO_URL), "Skipping search tests because " + DEMO_URL + " is unavailable.");
 
         RestAssured.baseURI = UtilIT.getRestAssuredBaseUri();
 
@@ -1830,7 +1841,7 @@ public class SearchIT {
                         + "\"set\":\"%s\","
                         + "\"allowHarvestingMissingCVV\":%s,"
                         + "\"metadataFormat\":\"%s\"}",
-                dataverseAlias3, sourceName, "https://demo.dataverse.org/oai", "https://demo.dataverse.org",
+                dataverseAlias3, sourceName, DEMO_URL +"/oai", DEMO_URL,
                 "controlTestSet2", true, "oai_dc");
 
         Response createResponse = given()

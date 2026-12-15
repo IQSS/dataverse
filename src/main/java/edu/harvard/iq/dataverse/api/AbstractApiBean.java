@@ -983,6 +983,14 @@ public abstract class AbstractApiBean {
         }
     }
 
+    protected Response withDeprecationHeaders(Response response, URI successorUri) {
+        return Response.fromResponse(response)
+                .header("Deprecation", "true")
+                .header("Link", "<" + successorUri + ">; rel=\"successor-version\"")
+                .header("Link", "<https://guides.dataverse.org/en/latest/api/changelog.html#v6-13>; rel=\"deprecation\"")
+                .build();
+    }
+
     private Response handleDataverseRequestHandlerException(Exception ex) {
         String incidentId = UUID.randomUUID().toString();
         logger.log(Level.SEVERE, "API internal error " + incidentId +": " + ex.getMessage(), ex);

@@ -9,7 +9,6 @@ import edu.harvard.iq.dataverse.DatasetVersionUser;
 import edu.harvard.iq.dataverse.Dataverse;
 import edu.harvard.iq.dataverse.DvObject;
 import edu.harvard.iq.dataverse.MetadataBlock;
-import edu.harvard.iq.dataverse.TermsOfUseAndAccess;
 import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
 import edu.harvard.iq.dataverse.engine.command.AbstractCommand;
 import edu.harvard.iq.dataverse.engine.command.CommandContext;
@@ -29,6 +28,7 @@ import java.util.logging.Logger;
 import static java.util.stream.Collectors.joining;
 
 import jakarta.validation.ConstraintViolation;
+import edu.harvard.iq.dataverse.TermsOfAccess;
 import edu.harvard.iq.dataverse.settings.JvmSettings;
 
 /**
@@ -118,7 +118,7 @@ public abstract class AbstractDatasetCommand<T> extends AbstractCommand<T> {
 
             } else {
                 for (ConstraintViolation cv : constraintViolations) {
-                    if (cv.getRootBean() instanceof TermsOfUseAndAccess) {
+                    if (cv.getRootBean() instanceof TermsOfAccess) {
                         throw new UserFacingIllegalCommandException(
                                 BundleUtil.getStringFromBundle("dataset.message.toua.invalid"), this);
                     }

@@ -60,8 +60,12 @@ import edu.harvard.iq.dataverse.dataaccess.DataAccess;
 import edu.harvard.iq.dataverse.dataaccess.GlobusAccessibleStore;
 import edu.harvard.iq.dataverse.dataaccess.StorageIO;
 import edu.harvard.iq.dataverse.datasetutility.AddReplaceFileHelper;
+import edu.harvard.iq.dataverse.datasetutility.DataFileTagException;
+import edu.harvard.iq.dataverse.datasetutility.OptionalFileParams;
+import edu.harvard.iq.dataverse.datasetutility.TermsOfUseOrLicenseException;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.ingest.IngestServiceBean;
+import edu.harvard.iq.dataverse.license.LicenseServiceBean;
 import edu.harvard.iq.dataverse.privateurl.PrivateUrl;
 import edu.harvard.iq.dataverse.privateurl.PrivateUrlServiceBean;
 import edu.harvard.iq.dataverse.settings.FeatureFlags;
@@ -104,6 +108,8 @@ public class GlobusServiceBean implements java.io.Serializable {
     FileDownloadServiceBean fileDownloadService;
     @EJB
     DataFileServiceBean dataFileSvc;
+    @EJB
+    LicenseServiceBean licenseSvc;
     @EJB
     PermissionServiceBean permissionSvc;
     @EJB 
@@ -1038,6 +1044,11 @@ public class GlobusServiceBean implements java.io.Serializable {
         } else {
             try {
                 processUploadedFiles(filesJsonArray, dataset, authUser, myLogger);
+            } catch (TermsOfUseOrLicenseException | DataFileTagException e) {
+                myLogger.log(Level.WARNING, "Invalid file metadata for completed Globus upload", e);
+                userNotificationService.sendNotification(authUser, new Timestamp(new Date().getTime()),
+                        UserNotification.Type.GLOBUSUPLOADREMOTEFAILURE, dataset.getId(), e.getMessage(), true);
+                datasetSvc.removeDatasetLocks(dataset, DatasetLock.Reason.EditInProgress);
             } catch (Exception e) {
                 logger.info("Exception from processUploadedFiles call ");
                 e.printStackTrace();
@@ -1069,8 +1080,12 @@ public class GlobusServiceBean implements java.io.Serializable {
      * @param myLogger          the Logger; if null, the main logger of the service bean will be used
      * @throws IOException, InterruptedException, ExecutionException @todo may need to throw more exceptions (?)
      */
-    private void processUploadedFiles(JsonArray filesJsonArray, Dataset dataset, AuthenticatedUser authUser, Logger myLogger) throws IOException, InterruptedException, ExecutionException {
+    private void processUploadedFiles(JsonArray filesJsonArray, Dataset dataset, AuthenticatedUser authUser, Logger myLogger)
+            throws IOException, InterruptedException, ExecutionException, TermsOfUseOrLicenseException, DataFileTagException {
         myLogger = myLogger != null ? myLogger : logger; 
+
+        TermsOfUseOrLicense sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUseOrLicense(
+                filesJsonArray, dataset.getLatestVersion(), dataFileSvc, licenseSvc);
         
         Integer countAll = 0;
         Integer countSuccess = 0;
@@ -1209,6 +1224,7 @@ public class GlobusServiceBean implements java.io.Serializable {
                 this.commandEngine,
                 this.systemConfig
         );
+        addFileHelper.setSharedFileTermsOfUse(sharedFileTermsOfUse);
                 
         // The old code had 2 sec. of sleep, so ...
         Thread.sleep(2000);
