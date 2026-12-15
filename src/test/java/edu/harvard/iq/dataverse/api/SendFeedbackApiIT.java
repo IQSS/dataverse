@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import java.text.MessageFormat;
 
 import static jakarta.ws.rs.core.Response.Status.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -213,11 +214,12 @@ public class SendFeedbackApiIT {
     private void assertFeedbackReceipt(Response response, String expectedBodyContent) {
         String responseBody = response.body().asString();
         JsonPath responseJson = JsonPath.from(responseBody);
-        assertTrue(responseJson.getString("data.fromEmail") != null);
-        assertTrue(responseJson.getString("data.subject") != null);
-        assertTrue(responseJson.getString("data.body").contains(expectedBodyContent));
-        assertFalse(responseJson.getMap("data").containsKey("toEmail"));
-        assertFalse(responseJson.getMap("data").containsKey("ccEmail"));
+        assertEquals(1, responseJson.getList("data").size());
+        assertTrue(responseJson.getString("data[0].fromEmail") != null);
+        assertTrue(responseJson.getString("data[0].subject") != null);
+        assertTrue(responseJson.getString("data[0].body").contains(expectedBodyContent));
+        assertFalse(responseJson.getMap("data[0]").containsKey("toEmail"));
+        assertFalse(responseJson.getMap("data[0]").containsKey("ccEmail"));
     }
 
     @Test
