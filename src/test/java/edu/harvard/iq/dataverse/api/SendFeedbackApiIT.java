@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import java.text.MessageFormat;
 
 import static jakarta.ws.rs.core.Response.Status.*;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class SendFeedbackApiIT {
@@ -49,8 +50,8 @@ public class SendFeedbackApiIT {
         Response response = UtilIT.sendFeedback(job, null);
         response.prettyPrint();
         response.then().assertThat()
-                .statusCode(OK.getStatusCode())
-                .body("data[0].fromEmail", CoreMatchers.equalTo("from@mailinator.com"));
+                .statusCode(OK.getStatusCode());
+        assertFeedbackReceipt(response);
     }
 
     @Test
@@ -138,20 +139,33 @@ public class SendFeedbackApiIT {
         response = UtilIT.sendFeedback(buildJsonEmail(fileId, null, null), apiToken);
         response.prettyPrint();
         response.then().assertThat()
-                .statusCode(OK.getStatusCode())
-                .body("data[0].fromEmail", CoreMatchers.equalTo(fromEmail));
+                .statusCode(OK.getStatusCode());
+        assertFeedbackReceipt(response);
 
-        // Test guest calling with no token
+        // Anonymous users cannot send feedback about an unpublished dataset.
         fromEmail = "testEmail@example.com";
         response = UtilIT.sendFeedback(buildJsonEmail(datasetId, null, fromEmail), null);
         response.prettyPrint();
         response.then().assertThat()
-                .statusCode(OK.getStatusCode())
-                .body("data[0].fromEmail", CoreMatchers.equalTo(fromEmail));
-        validateEmail(response.body().asString());
+                .statusCode(FORBIDDEN.getStatusCode())
+                .body("message", CoreMatchers.equalTo(BundleUtil.getStringFromBundle("sendfeedback.request.error.noAccess")));
+        assertFalse(response.body().asString().contains(persistentId));
 
-        // Test guest calling with no token and missing email
-        response = UtilIT.sendFeedback(buildJsonEmail(datasetId, null, null), null);
+        UtilIT.publishDataverseViaNativeApi(dataverseAlias, apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode());
+        UtilIT.publishDatasetViaNativeApi(persistentId, "major", apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode());
+        UtilIT.restrictFile(String.valueOf(fileId), true, apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode());
+
+        // Restricted files remain feedback targets when the dataset is published.
+        response = UtilIT.sendFeedback(buildJsonEmail(fileId, null, fromEmail), null);
+        response.then().assertThat()
+                .statusCode(OK.getStatusCode());
+        assertFeedbackReceipt(response);
+
+        // Test guest calling support feedback with no email
+        response = UtilIT.sendFeedback(buildJsonEmail(0, null, null), null);
         response.prettyPrint();
         response.then().assertThat()
                 .statusCode(BAD_REQUEST.getStatusCode())
@@ -165,11 +179,18 @@ public class SendFeedbackApiIT {
                 .body("message", CoreMatchers.equalTo(MessageFormat.format(BundleUtil.getStringFromBundle("sendfeedback.fromEmail.error.invalid"), "BADEmail")));
 
         // Test with bad identifier
-        response = UtilIT.sendFeedback(buildJsonEmail(0, "BadIdentifier", null), apiToken);
+        response = UtilIT.sendFeedback(buildJsonEmail(0, "BadIdentifier", null), null);
         response.prettyPrint();
         response.then().assertThat()
-                .statusCode(BAD_REQUEST.getStatusCode())
+                .statusCode(NOT_FOUND.getStatusCode())
                 .body("message", CoreMatchers.equalTo(BundleUtil.getStringFromBundle("sendfeedback.request.error.targetNotFound")));
+
+        // A missing numeric target returns the same generic not-found response.
+        response = UtilIT.sendFeedback(buildJsonEmail(Long.MAX_VALUE, null, fromEmail), null);
+        response.then().assertThat()
+                .statusCode(NOT_FOUND.getStatusCode())
+                .body("message", CoreMatchers.equalTo(BundleUtil.getStringFromBundle("sendfeedback.request.error.targetNotFound")));
+        assertFalse(response.body().asString().contains(Long.toString(Long.MAX_VALUE)));
     }
 
     private JsonObjectBuilder buildJsonEmail(long targetId, String identifier, String fromEmail) {
@@ -187,8 +208,12 @@ public class SendFeedbackApiIT {
         }
         return job;
     }
-    private void validateEmail(String body) {
-        assertTrue(!body.contains("malicious.url.com"));
+    private void assertFeedbackReceipt(Response response) {
+        String responseBody = response.body().asString();
+        assertTrue(responseBody.contains("Feedback sent successfully."));
+        assertFalse(responseBody.contains("fromEmail"));
+        assertFalse(responseBody.contains("toEmail"));
+        assertFalse(responseBody.contains("\"body\""));
     }
 
     @Test
@@ -210,7 +235,6 @@ public class SendFeedbackApiIT {
         Response createDataverseResponse = UtilIT.createRandomDataverse(apiToken);
         createDataverseResponse.then().assertThat()
                 .statusCode(CREATED.getStatusCode());
-
         String dataverseAlias = UtilIT.getAliasFromResponse(createDataverseResponse);
 
         String pathToJsonFile = "scripts/api/data/dataset-create-new-all-default-fields.json";
@@ -219,6 +243,11 @@ public class SendFeedbackApiIT {
                 .statusCode(CREATED.getStatusCode());
 
         long datasetId = JsonPath.from(createDataset.body().asString()).getLong("data.id");
+        String persistentId = JsonPath.from(createDataset.body().asString()).getString("data.persistentId");
+        UtilIT.publishDataverseViaNativeApi(dataverseAlias, apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode());
+        UtilIT.publishDatasetViaNativeApi(persistentId, "major", apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode());
         Response response;
 
         // Test with rate limiting on
@@ -227,8 +256,8 @@ public class SendFeedbackApiIT {
         response = UtilIT.sendFeedback(buildJsonEmail(datasetId, null, "testEmail@example.com"), null);
         response.prettyPrint();
         response.then().assertThat()
-                .statusCode(OK.getStatusCode())
-                .body("data[0].fromEmail", CoreMatchers.equalTo("testEmail@example.com"));
+                .statusCode(OK.getStatusCode());
+        assertFeedbackReceipt(response);
 
         // Call 1 of the 1 per hour limit
         response = UtilIT.sendFeedback(buildJsonEmail(datasetId, null, "testEmail2@example.com"), null);
@@ -258,7 +287,7 @@ public class SendFeedbackApiIT {
         response = UtilIT.sendFeedback(buildJsonEmail(datasetId, null, null), apiToken);
         response.prettyPrint();
         response.then().assertThat()
-                .statusCode(OK.getStatusCode())
-                .body("data[0].fromEmail", CoreMatchers.equalTo(fromEmail));
+                .statusCode(OK.getStatusCode());
+        assertFeedbackReceipt(response);
     }
 }
