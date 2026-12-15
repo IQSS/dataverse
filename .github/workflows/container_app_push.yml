@@ -143,7 +143,7 @@ jobs:
                   -Ddocker.filter=dev_dataverse,dev_bootstrap
                   -P ct deploy
 
-            - uses: marocchino/sticky-pull-request-comment@v3
+            - uses: marocchino/sticky-pull-request-comment@v4
               if: ${{ github.event_name == 'pull_request' }}
               with:
                   header: registry-push
