@@ -1077,6 +1077,10 @@ public class OpenAireExportUtil {
                                     relationType = next.getSinglePrimitive();
                                 }
                             }
+                            
+                            if (StringUtils.isBlank(relatedIdentifier) && !StringUtils.isBlank(relatedURL) ) {
+                                relatedIdentifier = relatedURL;
+                            }
 
                             if (StringUtils.isNotBlank(relatedIdentifierType)) {
                                 relatedIdentifier_check = writeOpenTag(xmlw, "relatedIdentifiers", relatedIdentifier_check);
@@ -1096,7 +1100,7 @@ public class OpenAireExportUtil {
                                 //12309 update handling of PURL type identifiers 
                                 // by differentiating with "url"
                                 if (StringUtils.containsOnly(relatedIdentifierType, "URL")) {
-                                    writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, relatedURL, language);
+                                    writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, relatedIdentifier, language);
                                 } else {
                                     if (StringUtils.contains(relatedIdentifier, "http")) {
                                         String site = relatedIdentifier.substring(0, relatedIdentifier.indexOf("/") + 2);
@@ -1130,14 +1134,23 @@ public class OpenAireExportUtil {
                                         relatedIdentifier = relatedIdentifier.substring(site.length());
                                         relatedIdentifier_map.put("schemeURI", site);
                                     } 
+                                    if (relatedUrl != null && !relatedURL.isBlank()){
+                                        relatedIdentifier  = relatedUrl.toString();
+                                    }
                                     relatedIdentifierType = "URL";
                                     relatedIdentifier_map.put(relatedIdentifierTypeKey, relatedIdentifierType);
                                 } catch (URISyntaxException | MalformedURLException | IllegalArgumentException e) {
                                     // Just an identifier but without a pubIdType we won't include it
-                                    logger.warning("Related Identifier found without type: " + relatedIdentifier);
+                                    logger.warning("Related Identifier found without type open aire: " + relatedIdentifier);
                                     //Won't be sent since pubIdType is null - could also set relatedIdentifier to null
 
                                 }
+                                if (relationType == null) {
+                                    //12305 change to match DataCite
+                                    relationType = "IsSupplementTo";
+                                }
+                                relatedIdentifier_map.put("relationType", relationType);
+
                                 if (StringUtils.isNotBlank(relatedIdentifier) && StringUtils.isNotBlank(relatedIdentifierType)) {
                                     relatedIdentifier_check = writeOpenTag(xmlw, "relatedIdentifiers", relatedIdentifier_check);
                                     writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, relatedIdentifier, language);              

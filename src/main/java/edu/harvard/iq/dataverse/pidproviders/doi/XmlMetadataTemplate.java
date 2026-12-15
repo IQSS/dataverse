@@ -1078,7 +1078,7 @@ public class XmlMetadataTemplate {
                                 String authority = relatedUrl.getAuthority();
                                 String site = String.format("%s://%s", protocol, authority);
                                 if (site != null) {
-                                    //relatedIdentifier = relatedIdentifier.substring(site.length());
+                                    relatedIdentifier = relatedIdentifier.substring(site.length());
                                 } 
 
                                 if (relatedIdentifier.isBlank()) {
@@ -1091,10 +1091,10 @@ public class XmlMetadataTemplate {
                                 relatedIdentifier = null;
                             }
                             break;
-                        case "cstr":
+                        case "CSTR":
                             //12306 export cstr as Related Publication - no validation of PID                         
                             if (!(relatedIdentifier.toLowerCase().startsWith("cstr:") || relatedIdentifier.startsWith("http"))) {
-                                relatedIdentifier = "cstr:" + relatedIdentifier;
+                                relatedIdentifier = "CSTR:" + relatedIdentifier;
                             }                       
                             break;    
                         case "none":
@@ -1114,8 +1114,8 @@ public class XmlMetadataTemplate {
                                     String authority = relatedUrl.getAuthority();
                                     String site = String.format("%s://%s", protocol, authority);
                                     if (site != null) {
-                                       // relatedIdentifier = relatedIdentifier.substring(site.length());
-                                       // attributes.put("schemeURI", site);
+                                        relatedIdentifier = relatedIdentifier.substring(site.length());
+                                        attributes.put("schemeURI", site);
                                     }
                                     pubIdType = "URL";
                                 } catch (URISyntaxException | MalformedURLException | IllegalArgumentException e) {
@@ -1203,7 +1203,7 @@ public class XmlMetadataTemplate {
             // Add entry for Handle,Perma protocols so this can be used with GlobalId/getProtocol()
             relatedIdentifierTypeMap.put("hdl".toLowerCase(), "Handle");
             relatedIdentifierTypeMap.put("perma".toLowerCase(), "URL");
-            relatedIdentifierTypeMap.put("cstr".toLowerCase(), "cstr");
+            relatedIdentifierTypeMap.put("cstr".toLowerCase(), "CSTR");
             
         }
         return relatedIdentifierTypeMap.get(pubIdType);
