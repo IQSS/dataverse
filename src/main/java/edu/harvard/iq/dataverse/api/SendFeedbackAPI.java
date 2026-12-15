@@ -45,7 +45,7 @@ public class SendFeedbackAPI extends AbstractApiBean {
     @POST
     @AuthRequired
     @Operation(summary = "Submits feedback",
-            description = "Sends a feedback email to contacts for an accessible target object or to the support address, returning only a confirmation.")
+            description = "Sends a feedback email to contacts for an accessible target object or to the support address, returning the limited feedback JSON.")
     public Response submitFeedback(@Context ContainerRequestContext crc,
             @RequestBody(description = "Feedback JSON with subject, body, optional sender email, and an optional target id or identifier.")
             String jsonString) {
@@ -110,7 +110,7 @@ public class SendFeedbackAPI extends AbstractApiBean {
             String supportTeamName = BrandingUtil.getSupportTeamName(systemAddress);
             Feedback feedback = FeedbackUtil.gatherFeedback(feedbackTarget, dataverseSession, messageSubject, userMessage, systemAddress, userEmail, baseUrl, installationBrandName, supportTeamName, SendFeedbackDialog.ccSupport(feedbackTarget));
             mailService.sendMail(feedback.getFromEmail(), feedback.getToEmail(), feedback.getCcEmail(), feedback.getSubject(), feedback.getBody());
-            return ok("Feedback sent successfully.");
+            return ok(feedback.toSanitizedJsonObjectBuilder());
         } catch (WrappedResponse resp) {
             return resp.getResponse();
         } catch (JsonException je) {
@@ -129,7 +129,7 @@ public class SendFeedbackAPI extends AbstractApiBean {
 
         Dataset dataset = target instanceof Dataset ? (Dataset) target
                 : target instanceof DataFile dataFile ? dataFile.getOwner() : null;
-        if (dataset != null && dataset.isReleased()
+        if (dataset != null && !dataset.getLatestVersion().isReleased()
                 && !permissionSvc.requestOn(request, dataset).has(Permission.ViewUnpublishedDataset)) {
             return error(Response.Status.FORBIDDEN, forbiddenMessage);
         }
