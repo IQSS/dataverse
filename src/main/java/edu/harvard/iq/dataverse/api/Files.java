@@ -573,9 +573,6 @@ public class Files extends AbstractApiBean {
                 commandEngine.submit(cmd);
             }
 
-            // Clear the token
-            erasureTokenCache.remove(confirmationToken);
-
             // Delete the content, now that the record of the erasure has been committed
             try {
                 fileService.finalizeFileErasure(dataFile.getId());
