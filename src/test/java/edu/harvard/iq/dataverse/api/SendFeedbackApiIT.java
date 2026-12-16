@@ -162,7 +162,13 @@ public class SendFeedbackApiIT {
                 .statusCode(OK.getStatusCode());
 
         String draftTitle = "UNPUBLISHED DRAFT TITLE";
-        UtilIT.updateDatasetTitleViaSword(persistentId, draftTitle, apiToken).then().assertThat()
+        String draftMetadata = JsonUtil.createObjectBuilder()
+                .add("fields", JsonUtil.createArrayBuilder().add(JsonUtil.createObjectBuilder()
+                        .add("typeName", "title")
+                        .add("value", draftTitle)))
+                .build().toString();
+        UtilIT.editVersionMetadataFromJsonStr(persistentId, draftMetadata, apiToken).then()
+                .log().ifValidationFails().assertThat()
                 .statusCode(OK.getStatusCode());
 
         // Files in a released version remain feedback targets after a newer draft is created.
