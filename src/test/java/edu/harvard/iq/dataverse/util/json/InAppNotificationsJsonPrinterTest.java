@@ -19,6 +19,7 @@ import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Collections;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static edu.harvard.iq.dataverse.util.json.InAppNotificationsJsonPrinter.*;
@@ -31,7 +32,7 @@ import static org.mockito.Mockito.*;
 public class InAppNotificationsJsonPrinterTest {
 
     @Mock
-    private DataverseServiceBean dataverseService;
+    private DvObjectServiceBean dvObjectService;
     @Mock
     private DatasetServiceBean datasetService;
     @Mock
@@ -73,9 +74,10 @@ public class InAppNotificationsJsonPrinterTest {
         userNotification.setObjectId(1L);
 
         Dataverse dataverse = mock(Dataverse.class);
+        when(dataverse.getId()).thenReturn(1L);
         when(dataverse.getAlias()).thenReturn("testdv");
         when(dataverse.getDisplayName()).thenReturn("Test Dataverse");
-        when(dataverseService.find(1L)).thenReturn(dataverse);
+        when(dvObjectService.findDvObjectsByIds(Set.of(1L))).thenReturn(Collections.singletonList(dataverse));
         when(permissionService.getEffectiveRoleAssignments(authenticatedUser, dataverse)).thenReturn(Collections.emptyList());
 
         // Act
@@ -96,11 +98,11 @@ public class InAppNotificationsJsonPrinterTest {
         userNotification.setObjectId(1L);
 
         Dataset dataset = mock(Dataset.class);
+        when(dataset.getId()).thenReturn(1L);
         when(dataset.getGlobalId()).thenReturn(testGlobalId);
         when(dataset.getDisplayName()).thenReturn("Test Dataset");
 
-        when(dataverseService.find(1L)).thenReturn(null);
-        when(datasetService.find(1L)).thenReturn(dataset);
+        when(dvObjectService.findDvObjectsByIds(Set.of(1L))).thenReturn(Collections.singletonList(dataset));
         when(permissionService.getEffectiveRoleAssignments(authenticatedUser, dataset)).thenReturn(Collections.emptyList());
 
         // Act
@@ -123,13 +125,12 @@ public class InAppNotificationsJsonPrinterTest {
         DataFile dataFile = mock(DataFile.class);
         Dataset owner = mock(Dataset.class);
 
+        when(dataFile.getId()).thenReturn(1L);
         when(dataFile.getOwner()).thenReturn(owner);
         when(owner.getGlobalId()).thenReturn(testGlobalId);
         when(owner.getDisplayName()).thenReturn("Owner Dataset");
 
-        when(dataverseService.find(1L)).thenReturn(null);
-        when(datasetService.find(1L)).thenReturn(null);
-        when(dataFileService.find(1L)).thenReturn(dataFile);
+        when(dvObjectService.findDvObjectsByIds(Set.of(1L))).thenReturn(Collections.singletonList(dataFile));
         when(permissionService.getEffectiveRoleAssignments(authenticatedUser, dataFile)).thenReturn(Collections.emptyList());
 
         // Act
@@ -148,9 +149,7 @@ public class InAppNotificationsJsonPrinterTest {
         userNotification.setType(UserNotification.Type.REVOKEROLE);
         userNotification.setObjectId(1L);
 
-        when(dataverseService.find(1L)).thenReturn(null);
-        when(datasetService.find(1L)).thenReturn(null);
-        when(dataFileService.find(1L)).thenReturn(null);
+        when(dvObjectService.findDvObjectsByIds(Set.of(1L))).thenReturn(Collections.emptyList());
 
         // Act
         sut.addFieldsByType(notificationJson, authenticatedUser, userNotification);
@@ -169,6 +168,7 @@ public class InAppNotificationsJsonPrinterTest {
         Dataverse dataverse = mock(Dataverse.class);
         Dataverse owner = mock(Dataverse.class);
 
+        when(dataverse.getId()).thenReturn(1L);
         when(dataverse.getAlias()).thenReturn("childDv");
         when(dataverse.getDisplayName()).thenReturn("Child Dataverse");
         when(dataverse.getOwner()).thenReturn(owner);
@@ -176,7 +176,7 @@ public class InAppNotificationsJsonPrinterTest {
         when(owner.getAlias()).thenReturn("parentDv");
         when(owner.getDisplayName()).thenReturn("Parent Dataverse");
 
-        when(dataverseService.find(1L)).thenReturn(dataverse);
+        when(dvObjectService.findDvObjectsByIds(Set.of(1L))).thenReturn(Collections.singletonList(dataverse));
         when(systemConfig.getGuidesBaseUrl(false)).thenReturn("http://guides.dataverse.org");
         when(systemConfig.getGuidesVersion()).thenReturn("1.0");
 
@@ -202,11 +202,12 @@ public class InAppNotificationsJsonPrinterTest {
 
         Dataverse dataverse = mock(Dataverse.class);
 
+        when(dataverse.getId()).thenReturn(1L);
         when(dataverse.getAlias()).thenReturn("dv");
         when(dataverse.getDisplayName()).thenReturn("Dataverse");
         when(dataverse.getOwner()).thenReturn(null);
 
-        when(dataverseService.find(1L)).thenReturn(dataverse);
+        when(dvObjectService.findDvObjectsByIds(Set.of(1L))).thenReturn(Collections.singletonList(dataverse));
         when(systemConfig.getGuidesBaseUrl(false)).thenReturn("http://guides.dataverse.org");
         when(systemConfig.getGuidesVersion()).thenReturn("1.0");
 
@@ -228,7 +229,7 @@ public class InAppNotificationsJsonPrinterTest {
         userNotification.setType(UserNotification.Type.CREATEDV);
         userNotification.setObjectId(1L);
 
-        when(dataverseService.find(1L)).thenReturn(null);
+        when(dvObjectService.findDvObjectsByIds(Set.of(1L))).thenReturn(Collections.emptyList());
         when(systemConfig.getGuidesBaseUrl(false)).thenReturn("http://guides.dataverse.org");
         when(systemConfig.getGuidesVersion()).thenReturn("1.0");
 
@@ -262,7 +263,7 @@ public class InAppNotificationsJsonPrinterTest {
         when(dataFile.getId()).thenReturn(1L);
         when(dataFile.getDisplayName()).thenReturn("Test File");
         when(dataFile.getOwner()).thenReturn(dataset);
-        when(dataFileService.find(1L)).thenReturn(dataFile);
+        when(dataFileService.findFilesByIds(Set.of(1L))).thenReturn(Collections.singletonList(dataFile));
 
         // Act
         sut.addFieldsByType(notificationJson, authenticatedUser, userNotification);
@@ -293,7 +294,7 @@ public class InAppNotificationsJsonPrinterTest {
         when(dataFile.getId()).thenReturn(1L);
         when(dataFile.getDisplayName()).thenReturn("Test File");
         when(dataFile.getOwner()).thenReturn(dataset);
-        when(dataFileService.find(1L)).thenReturn(dataFile);
+        when(dataFileService.findFilesByIds(Set.of(1L))).thenReturn(Collections.singletonList(dataFile));
 
         // Act
         sut.addFieldsByType(notificationJson, authenticatedUser, userNotification);
@@ -320,10 +321,11 @@ public class InAppNotificationsJsonPrinterTest {
         when(owner.getDisplayName()).thenReturn("Owner Dataverse");
 
         Dataset dataset = mock(Dataset.class);
+        when(dataset.getId()).thenReturn(1L);
         when(dataset.getGlobalId()).thenReturn(testGlobalId);
         when(dataset.getDisplayName()).thenReturn("Granted Dataset");
         when(dataset.getOwner()).thenReturn(owner);
-        when(datasetService.find(1L)).thenReturn(dataset);
+        when(dvObjectService.findDvObjectsByIds(Set.of(1L))).thenReturn(Collections.singletonList(dataset));
 
         // Act
         sut.addFieldsByType(notificationJson, authenticatedUser, userNotification);
@@ -346,7 +348,7 @@ public class InAppNotificationsJsonPrinterTest {
         userNotification.setType(UserNotification.Type.GRANTFILEACCESS);
         userNotification.setObjectId(1L);
 
-        when(datasetService.find(1L)).thenReturn(null);
+        when(dvObjectService.findDvObjectsByIds(Set.of(1L))).thenReturn(Collections.emptyList());
 
         // Act
         sut.addFieldsByType(notificationJson, authenticatedUser, userNotification);
@@ -370,13 +372,15 @@ public class InAppNotificationsJsonPrinterTest {
         when(owner.getAlias()).thenReturn("ownerDv");
         when(owner.getDisplayName()).thenReturn("Owner Dataverse");
 
+        when(datasetVersion.getId()).thenReturn(1L);
         when(datasetVersion.getDataset()).thenReturn(dataset);
 
+        when(dataset.getId()).thenReturn(10L);
         when(dataset.getGlobalId()).thenReturn(testGlobalId);
         when(dataset.getDisplayName()).thenReturn("My Dataset");
         when(dataset.getOwner()).thenReturn(owner);
 
-        when(datasetVersionService.find(1L)).thenReturn(datasetVersion);
+        when(datasetVersionService.findVersionsByIds(Set.of(1L))).thenReturn(Collections.singletonList(datasetVersion));
 
         when(systemConfig.getGuidesBaseUrl(false)).thenReturn("http://guides.dataverse.org");
         when(systemConfig.getGuidesVersion()).thenReturn("1.0");
@@ -406,12 +410,14 @@ public class InAppNotificationsJsonPrinterTest {
         Dataset dataset = mock(Dataset.class);
         Dataverse owner = mock(Dataverse.class);
 
+        when(datasetVersion.getId()).thenReturn(1L);
         when(datasetVersion.getDataset()).thenReturn(dataset);
 
+        when(dataset.getId()).thenReturn(10L);
         when(dataset.getGlobalId()).thenReturn(testGlobalId);
         when(dataset.getDisplayName()).thenReturn("Submitted Dataset");
         when(dataset.getOwner()).thenReturn(owner);
-        when(datasetVersionService.find(1L)).thenReturn(datasetVersion);
+        when(datasetVersionService.findVersionsByIds(Set.of(1L))).thenReturn(Collections.singletonList(datasetVersion));
 
         when(owner.getAlias()).thenReturn("reviewDv");
         when(owner.getDisplayName()).thenReturn("Review Dataverse");
@@ -447,13 +453,15 @@ public class InAppNotificationsJsonPrinterTest {
         when(owner.getAlias()).thenReturn("ownerDv");
         when(owner.getDisplayName()).thenReturn("Owner Dataverse");
 
+        when(datasetVersion.getId()).thenReturn(1L);
         when(datasetVersion.getDataset()).thenReturn(dataset);
 
+        when(dataset.getId()).thenReturn(10L);
         when(dataset.getOwner()).thenReturn(owner);
         when(dataset.getGlobalId()).thenReturn(testGlobalId);
         when(dataset.getDisplayName()).thenReturn("Published Dataset");
 
-        when(datasetVersionService.find(1L)).thenReturn(datasetVersion);
+        when(datasetVersionService.findVersionsByIds(Set.of(1L))).thenReturn(Collections.singletonList(datasetVersion));
 
         // Act
         sut.addFieldsByType(notificationJson, authenticatedUser, userNotification);
@@ -483,10 +491,12 @@ public class InAppNotificationsJsonPrinterTest {
         CurationStatus curationStatusMock = mock(CurationStatus.class);
         when(curationStatusMock.getLabel()).thenReturn("testStatus");
 
+        when(datasetVersion.getId()).thenReturn(1L);
         when(datasetVersion.getDataset()).thenReturn(dataset);
         when(datasetVersion.getCurrentCurationStatus()).thenReturn(curationStatusMock);
-        when(datasetVersionService.find(1L)).thenReturn(datasetVersion);
+        when(datasetVersionService.findVersionsByIds(Set.of(1L))).thenReturn(Collections.singletonList(datasetVersion));
 
+        when(dataset.getId()).thenReturn(10L);
         when(dataset.getOwner()).thenReturn(owner);
         when(dataset.getGlobalId()).thenReturn(testGlobalId);
         when(dataset.getDisplayName()).thenReturn("Status Update Dataset");
@@ -509,7 +519,7 @@ public class InAppNotificationsJsonPrinterTest {
         userNotification.setType(UserNotification.Type.STATUSUPDATED);
         userNotification.setObjectId(1L);
 
-        when(datasetVersionService.find(1L)).thenReturn(null);
+        when(datasetVersionService.findVersionsByIds(Set.of(1L))).thenReturn(Collections.emptyList());
 
         // Act
         sut.addFieldsByType(notificationJson, authenticatedUser, userNotification);
@@ -550,6 +560,7 @@ public class InAppNotificationsJsonPrinterTest {
         Dataset dataset = mock(Dataset.class);
         Dataverse owner = mock(Dataverse.class);
 
+        when(dataset.getId()).thenReturn(1L);
         when(dataset.getGlobalId()).thenReturn(testGlobalId);
         when(dataset.getDisplayName()).thenReturn("Ingested Dataset");
         when(dataset.getOwner()).thenReturn(owner);
@@ -557,7 +568,7 @@ public class InAppNotificationsJsonPrinterTest {
         when(owner.getAlias()).thenReturn("ownerDv");
         when(owner.getDisplayName()).thenReturn("Owner Dataverse");
 
-        when(datasetService.find(1L)).thenReturn(dataset);
+        when(dvObjectService.findDvObjectsByIds(Set.of(1L))).thenReturn(Collections.singletonList(dataset));
 
         when(systemConfig.getGuidesBaseUrl(false)).thenReturn("http://guides.dataverse.org");
         when(systemConfig.getGuidesVersion()).thenReturn("1.0");
@@ -582,7 +593,7 @@ public class InAppNotificationsJsonPrinterTest {
         userNotification.setType(UserNotification.Type.INGESTCOMPLETED);
         userNotification.setObjectId(1L);
 
-        when(datasetService.find(1L)).thenReturn(null);
+        when(dvObjectService.findDvObjectsByIds(Set.of(1L))).thenReturn(Collections.emptyList());
 
         when(systemConfig.getGuidesBaseUrl(false)).thenReturn("http://guides.dataverse.org");
         when(systemConfig.getGuidesVersion()).thenReturn("1.0");
@@ -609,10 +620,11 @@ public class InAppNotificationsJsonPrinterTest {
         Dataset dataset = mock(Dataset.class);
         Dataverse owner = mock(Dataverse.class);
 
+        when(dataset.getId()).thenReturn(1L);
         when(dataset.getGlobalId()).thenReturn(testGlobalId);
         when(dataset.getDisplayName()).thenReturn("Mentioned Dataset");
         when(dataset.getOwner()).thenReturn(owner);
-        when(datasetService.find(1L)).thenReturn(dataset);
+        when(dvObjectService.findDvObjectsByIds(Set.of(1L))).thenReturn(Collections.singletonList(dataset));
 
         when(owner.getAlias()).thenReturn("ownerDv");
         when(owner.getDisplayName()).thenReturn("Owner Dataverse");
@@ -653,10 +665,11 @@ public class InAppNotificationsJsonPrinterTest {
         Dataset dataset = mock(Dataset.class);
         Dataverse owner = mock(Dataverse.class);
 
+        when(dataset.getId()).thenReturn(1L);
         when(dataset.getGlobalId()).thenReturn(testGlobalId);
         when(dataset.getDisplayName()).thenReturn("Mentioned Dataset");
         when(dataset.getOwner()).thenReturn(owner);
-        when(datasetService.find(1L)).thenReturn(dataset);
+        when(dvObjectService.findDvObjectsByIds(Set.of(1L))).thenReturn(Collections.singletonList(dataset));
 
         when(owner.getAlias()).thenReturn("ownerDv");
         when(owner.getDisplayName()).thenReturn("Owner Dataverse");
@@ -685,10 +698,11 @@ public class InAppNotificationsJsonPrinterTest {
         Dataset dataset = mock(Dataset.class);
         Dataverse owner = mock(Dataverse.class);
 
+        when(dataset.getId()).thenReturn(1L);
         when(dataset.getGlobalId()).thenReturn(testGlobalId);
         when(dataset.getDisplayName()).thenReturn("Mentioned Dataset");
         when(dataset.getOwner()).thenReturn(owner);
-        when(datasetService.find(1L)).thenReturn(dataset);
+        when(dvObjectService.findDvObjectsByIds(Set.of(1L))).thenReturn(Collections.singletonList(dataset));
 
         when(owner.getAlias()).thenReturn("ownerDv");
         when(owner.getDisplayName()).thenReturn("Owner Dataverse");
@@ -718,10 +732,11 @@ public class InAppNotificationsJsonPrinterTest {
         Dataset dataset = mock(Dataset.class);
         Dataverse owner = mock(Dataverse.class);
 
+        when(dataset.getId()).thenReturn(1L);
         when(dataset.getGlobalId()).thenReturn(testGlobalId);
         when(dataset.getDisplayName()).thenReturn("Mentioned Dataset");
         when(dataset.getOwner()).thenReturn(owner);
-        when(datasetService.find(1L)).thenReturn(dataset);
+        when(dvObjectService.findDvObjectsByIds(Set.of(1L))).thenReturn(Collections.singletonList(dataset));
 
         when(owner.getAlias()).thenReturn("ownerDv");
         when(owner.getDisplayName()).thenReturn("Owner Dataverse");
