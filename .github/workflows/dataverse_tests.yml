@@ -165,6 +165,94 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  consumer-tests:
+    name: SDK and SPA compatibility pilot
+    needs: build
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.title, '[consumer-ci]'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Pin both consumer revisions so reruns of the same PR are comparable.
+      - uses: actions/checkout@v4
+        with:
+          repository: IQSS/dataverse-client-javascript
+          ref: 5f2d92c39219683066fdac6edc3e7520be6f11c1
+          path: sdk
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: IQSS/dataverse-frontend
+          ref: 2d401150fdf4f8a8e1de57999fb12d514a3d40d2
+          path: spa
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+          scope: '@iqss'
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: dataverse-build
+          path: ${{ runner.temp }}/dataverse-build
+
+      - name: Load and verify PR images
+        id: images
+        shell: bash
+        run: |
+          set -euo pipefail
+          build="$RUNNER_TEMP/dataverse-build"
+          mkdir -p evidence
+          cp "$build/build-info.txt" evidence/
+          grep -Fxq "commit=$GITHUB_SHA" evidence/build-info.txt
+          zstd -dc "$build/images.tar.zst" | docker load
+          for item in dataverse:app configbaker:configbaker; do
+            id=$(docker image inspect --format '{{.Id}}' "gdcc/${item%:*}:unstable")
+            grep -Fxq "${item#*:}_image_id=$id" evidence/build-info.txt
+          done
+          printf 'sdk=%s\nspa=%s\n' "$(git -C sdk rev-parse HEAD)" "$(git -C spa rev-parse HEAD)" >> evidence/build-info.txt
+
+      - name: Run SDK integration tests
+        id: sdk
+        timeout-minutes: 18
+        shell: bash
+        run: bash scripts/ci/test-js-consumer.sh sdk 2>&1 | tee evidence/sdk.log
+
+      - name: Install SPA dependencies
+        id: install
+        if: ${{ !cancelled() && steps.images.outcome == 'success' }}
+        working-directory: spa
+        run: npm ci --legacy-peer-deps
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+
+      - name: Run SPA E2E tests
+        id: spa
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 42
+        shell: bash
+        run: bash scripts/ci/test-js-consumer.sh spa 2>&1 | tee evidence/spa.log
+
+      - name: Upload consumer logs and Cypress recordings
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: js-consumer-pilot-${{ github.run_attempt }}
+          path: |
+            evidence/
+            spa/cypress/videos/
+            spa/cypress/screenshots/
+          compression-level: 1
+          retention-days: 7
+
   # =====================================================================
   # API TESTS: the REST Assured suite on its own fresh stack
   # =====================================================================
