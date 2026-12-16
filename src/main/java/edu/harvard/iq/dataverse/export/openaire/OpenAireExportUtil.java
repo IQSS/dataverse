@@ -1134,7 +1134,7 @@ public class OpenAireExportUtil {
                                         relatedIdentifier = relatedIdentifier.substring(site.length());
                                         relatedIdentifier_map.put("schemeURI", site);
                                     } 
-                                    if (relatedUrl != null && !relatedURL.isBlank()){
+                                    if (StringUtils.isNotBlank(relatedURL)){
                                         relatedIdentifier  = relatedUrl.toString();
                                     }
                                     relatedIdentifierType = "URL";
