@@ -56,13 +56,26 @@ public class SearchUtil {
     }
 
     /**
-     * Checks for Solr local-parameter syntax after resolving backslash escapes.
-     * Solr can unescape values in nested query syntax such as {@code _query_},
-     * so checking only the raw input for the local-parameter marker can miss
-     * equivalent escaped forms. This creates a detection-only view; the caller
-     * continues to use the original query when it is accepted.
+     * Checks for Solr local-parameter syntax after repeatedly resolving backslash
+     * escapes. Nested query syntax such as {@code _query_} can expose another
+     * escape layer after the first one is resolved. This creates a detection-only
+     * view; the caller continues to use the original query when it is accepted.
      */
     private static boolean containsSolrLocalParameters(String query) {
+        String normalizedQuery = query;
+        while (true) {
+            if (normalizedQuery.contains("{!")) {
+                return true;
+            }
+            String unescapedQuery = unescapeSolrQueryEscapes(normalizedQuery);
+            if (unescapedQuery.equals(normalizedQuery)) {
+                return false;
+            }
+            normalizedQuery = unescapedQuery;
+        }
+    }
+
+    private static String unescapeSolrQueryEscapes(String query) {
         StringBuilder unescapedQuery = new StringBuilder(query.length());
         for (int i = 0; i < query.length(); i++) {
             char current = query.charAt(i);
@@ -98,8 +111,7 @@ public class SearchUtil {
                 unescapedQuery.append(current);
             }
         }
-        // Check the normalized view only; do not rewrite otherwise-valid user queries.
-        return unescapedQuery.toString().contains("{!");
+        return unescapedQuery.toString();
     }
 
     public static SolrInputDocument createSolrDoc(DvObjectSolrDoc dvObjectSolrDoc) {
