@@ -1,0 +1,1 @@
+Feedback on datasets is now sent to the contacts listed in the latest published version, the latest deaccessioned version if a published version doesn't exist, and a draft version only if no other versions exist (feedback on drafts is only allowed for users who can see the draft dataset). Email messages and API responses no longer discose information user's cant otherwise see.

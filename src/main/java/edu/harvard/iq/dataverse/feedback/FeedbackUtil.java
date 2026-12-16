@@ -88,7 +88,7 @@ public class FeedbackUtil {
                 }
                 if (!contactEmailList.isEmpty()) {
                     contactEmails = String.join(",", contactEmailList);
-                    contactGreeting = getGreeting(contactNameList);
+                    contactGreeting = getGreeting(contactNameList, dataset.isDeaccessioned());
 
                     contextIntro = BundleUtil.getStringFromBundle("contact.context.dataset.intro", Arrays.asList(contactGreeting, userEmail, installationBrandName, datasetTitle, datasetPid));
                 } else {
@@ -125,7 +125,7 @@ public class FeedbackUtil {
                 }
                 if (!contactEmailList.isEmpty()) {
                     contactEmails = String.join(",", contactEmailList);
-                    contactGreeting = getGreeting(contactNameList);
+                    contactGreeting = getGreeting(contactNameList, datafile.isDeaccessioned());
 
                     contextIntro = BundleUtil.getStringFromBundle("contact.context.file.intro", Arrays.asList(contactGreeting, userEmail, installationBrandName, filename, datasetTitle, datasetPid));
                 } else {
@@ -247,6 +247,14 @@ public class FeedbackUtil {
             nameString = String.join(",", contactNameList) + ", and " + finalName;
         }
         return BundleUtil.getStringFromBundle("contact.context.dataset.greeting.helloFirstLast", Arrays.asList(nameString));
+    }
+
+    private static String getGreeting(List<String> contactNameList, boolean deaccessioned) {
+        if (deaccessioned) {
+            String datasetContacts = BundleUtil.getStringFromBundle("contact.context.dataset.greeting.deaccessionedDatasetContacts");
+            return BundleUtil.getStringFromBundle("contact.context.dataset.greeting.helloFirstLast", Arrays.asList(datasetContacts));
+        }
+        return getGreeting(contactNameList);
     }
 
 }

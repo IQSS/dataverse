@@ -134,12 +134,16 @@ public class SendFeedbackAPI extends AbstractApiBean {
         if (dataset != null) {
             if (target instanceof DataFile dataFile) {
                 if (dataFile.getLatestReleasedFileMetadata() == null
+                        && !dataFile.isDeaccessioned()
                         && !permissionSvc.requestOn(request, dataset).has(Permission.ViewUnpublishedDataset)) {
                     return error(Response.Status.FORBIDDEN, forbiddenMessage);
                 }
-            } else if (!dataset.getLatestVersionForCopy().isReleased()
-                    && !permissionSvc.requestOn(request, dataset).has(Permission.ViewUnpublishedDataset)) {
-                return error(Response.Status.FORBIDDEN, forbiddenMessage);
+            } else {
+                DatasetVersion latestVersion = dataset.getLatestVersionForCopy();
+                if (!latestVersion.isReleased() && !latestVersion.isDeaccessioned()
+                        && !permissionSvc.requestOn(request, dataset).has(Permission.ViewUnpublishedDataset)) {
+                    return error(Response.Status.FORBIDDEN, forbiddenMessage);
+                }
             }
         }
 

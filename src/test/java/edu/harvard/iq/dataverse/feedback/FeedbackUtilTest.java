@@ -462,6 +462,36 @@ public class FeedbackUtilTest {
         assertTrue(feedback.getBody().contains("historical-file.txt"));
     }
 
+    @Test
+    public void testGatherFeedbackOnDeaccessionedDatasetAndFileUsesGenericContactGreeting() {
+        Dataset dataset = new Dataset();
+        DatasetVersion deaccessionedVersion = dsVersion2.cloneDatasetVersion();
+        deaccessionedVersion.setVersionState(DatasetVersion.VersionState.DEACCESSIONED);
+        deaccessionedVersion.setDataset(dataset);
+        dataset.setVersions(Arrays.asList(deaccessionedVersion));
+        dataset.setProtocol("doi");
+        dataset.setAuthority("10.7910/DVN");
+        dataset.setIdentifier("TJCLKP");
+
+        FileMetadata fileMetadata = new FileMetadata();
+        fileMetadata.setDatasetVersion(deaccessionedVersion);
+        fileMetadata.setLabel("deaccessioned-file.txt");
+        DataFile dataFile = new DataFile();
+        dataFile.setId(42L);
+        fileMetadata.setDataFile(dataFile);
+        dataFile.setFileMetadatas(Arrays.asList(fileMetadata));
+        dataFile.setOwner(dataset);
+
+        Feedback datasetFeedback = FeedbackUtil.gatherFeedback(dataset, dataverseSessionNull, "nice dataset", "Let's talk!", systemAddress, userEmail, baseUrl, installationBrandName, supportTeamName, false);
+        Feedback fileFeedback = FeedbackUtil.gatherFeedback(dataFile, dataverseSessionNull, "nice file", "Let's talk!", systemAddress, userEmail, baseUrl, installationBrandName, supportTeamName, false);
+
+        for (Feedback feedback : Arrays.asList(datasetFeedback, fileFeedback)) {
+            assertTrue(feedback.getBody().contains("Hello Dataset Contacts,"));
+            assertFalse(feedback.getBody().contains("Tom Brady"));
+            assertFalse(feedback.getBody().contains("Homer Simpson"));
+        }
+    }
+
     private void setFirstDatasetContactValue(DatasetVersion version, String fieldName, String value) {
         version.getDatasetFields().stream()
                 .filter(field -> DatasetFieldConstant.datasetContact.equals(field.getDatasetFieldType().getName()))
