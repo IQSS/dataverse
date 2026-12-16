@@ -167,7 +167,7 @@ jobs:
 
   consumer-filter:
     name: Check consumer-impacting paths
-    if: github.event_name != 'workflow_dispatch'
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -178,6 +178,7 @@ jobs:
       - uses: dorny/paths-filter@v3
         id: filter
         with:
+          predicate-quantifier: every
           filters: |
             consumer:
               - '**'
@@ -263,7 +264,7 @@ jobs:
         shell: bash
         run: bash scripts/ci/test-js-consumer.sh spa 2>&1 | tee evidence/spa.log
 
-      - name: Upload consumer logs and Cypress recordings
+      - name: Upload consumer test artifacts
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
