@@ -74,10 +74,6 @@ v6.13
 
 - The endpoints for exporting datasets have been modified as follows:
 
-  - The /api/datasets/export?exporter={oai_datacite or Datacite}&persistentId={id} endpoints now determine "Issued" dateType by following the same logic used for determining publicationYear
-
-  - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint for determining publicationYear, use logic that DataCite/Datacite export uses
-
   - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint uses dateType "Updated" for date of latest published version only after user has published more than one version 
 
   - The /api/datasets/export?exporter=Datacite&persistentId={id} endpoint no longer includes the publication date with dateType "Available". The publication date typically appears with dateType "Issued" instead (see above).
