@@ -165,9 +165,40 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  consumer-filter:
+    name: Check consumer-impacting paths
+    if: github.event_name != 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.filter.outputs.consumer }}
+    steps:
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            consumer:
+              - 'src/main/java/edu/harvard/iq/dataverse/api/**'
+              - 'src/main/java/edu/harvard/iq/dataverse/util/json/**'
+              - 'src/main/java/edu/harvard/iq/dataverse/export/**'
+              - 'src/main/java/edu/harvard/iq/dataverse/search/**'
+              - 'src/main/java/edu/harvard/iq/dataverse/authorization/**'
+              - 'src/main/java/edu/harvard/iq/dataverse/settings/**'
+              - 'src/main/docker/**'
+              - 'modules/container-base/**'
+              - 'modules/container-configbaker/**'
+              - 'conf/**'
+              - 'pom.xml'
+              - 'scripts/ci/test-js-consumer.sh'
+              - '.github/workflows/dataverse_tests.yml'
+              - '.github/workflows/maven_unit_test.yml'
+
   consumer-tests:
     name: SDK and SPA compatibility tests
-    needs: build
+    needs: [build, consumer-filter]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name == 'workflow_dispatch' || needs.consumer-filter.outputs.run == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 65
     permissions:
