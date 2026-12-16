@@ -1141,7 +1141,7 @@ public class OpenAireExportUtil {
                                     relatedIdentifier_map.put(relatedIdentifierTypeKey, relatedIdentifierType);
                                 } catch (URISyntaxException | MalformedURLException | IllegalArgumentException e) {
                                     // Just an identifier but without a pubIdType we won't include it
-                                    logger.warning("Related Identifier found without type open aire: " + relatedIdentifier);
+                                    logger.warning("Related Identifier found without type: " + relatedIdentifier);
                                     //Won't be sent since pubIdType is null - could also set relatedIdentifier to null
 
                                 }

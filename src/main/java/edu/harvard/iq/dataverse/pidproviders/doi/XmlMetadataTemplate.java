@@ -57,6 +57,10 @@ public class XmlMetadataTemplate {
     public static final String XML_SCHEMA_LOCATION = "http://datacite.org/schema/kernel-4 http://schema.datacite.org/meta/kernel-4.7/metadata.xsd";
     public static final String XML_XSI = "http://www.w3.org/2001/XMLSchema-instance";
     public static final String XML_SCHEMA_VERSION = "4.7";
+    public static String alternateIdentifierTypeKey = "alternateIdentifierType";
+    public static String alternateIdentifierKey = "alternateIdentifier";    
+    public static String relatedIdentifierKey = "relatedIdentifier";
+    public static String relatedIdentifierTypeKey = "relatedIdentifierType";
 
     private DoiMetadata doiMetadata;
 
@@ -967,8 +971,8 @@ public class XmlMetadataTemplate {
                     identifier = altPid.getAuthority() + altPid.getIdentifier();
                     break;
                 }
-                attributes.put("alternateIdentifierType", identifierType);
-                XmlWriterUtil.writeFullElementWithAttributes(xmlw, "alternateIdentifier", attributes, identifier);
+                attributes.put(alternateIdentifierTypeKey, identifierType);
+                XmlWriterUtil.writeFullElementWithAttributes(xmlw, alternateIdentifierKey, attributes, identifier);
 
             }
         }
@@ -986,11 +990,11 @@ public class XmlMetadataTemplate {
                     break;
                 }
             }
-            attributes.put("alternateIdentifierType", identifierType);
+            attributes.put(alternateIdentifierTypeKey, identifierType);
             if (!StringUtils.isBlank(identifier)) {
                 alternatesWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "alternateIdentifiers", alternatesWritten);
 
-                XmlWriterUtil.writeFullElementWithAttributes(xmlw, "alternateIdentifier", attributes, identifier);
+                XmlWriterUtil.writeFullElementWithAttributes(xmlw, alternateIdentifierKey, attributes, identifier);
             }
         }
         if (alternatesWritten) {
@@ -1077,18 +1081,12 @@ public class XmlMetadataTemplate {
                                 String protocol = relatedUrl.getProtocol();
                                 String authority = relatedUrl.getAuthority();
                                 String site = String.format("%s://%s", protocol, authority);
-                                if (site != null) {
-                                    relatedIdentifier = relatedIdentifier.substring(site.length());
-                                } 
-
-                                if (relatedIdentifier.isBlank()) {
-                                    relatedIdentifier = url;
-                                }
                                 attributes.put("schemeURI", site);
                             } catch (URISyntaxException | MalformedURLException | IllegalArgumentException e) {
                                 // Just an identifier but without a pubIdType we won't include it
                                 logger.warning("Invalid Identifier of type URL: " + relatedIdentifier);
-                                relatedIdentifier = null;
+                                //if type is url and the identifer is not a url then go back
+                                relatedIdentifier = relatedIdentifier;
                             }
                             break;
                         case "CSTR":
@@ -1133,7 +1131,7 @@ public class XmlMetadataTemplate {
                     }
                     if (StringUtils.isNotBlank(relatedIdentifier) && StringUtils.isNotBlank(pubIdType)) {
                         // Still have a valid entry
-                        attributes.put("relatedIdentifierType", pubIdType);
+                        attributes.put(relatedIdentifierTypeKey, pubIdType);
                         attributes.put("relationType", relationType);
                         relatedIdentifiersWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "relatedIdentifiers", relatedIdentifiersWritten);
                         XmlWriterUtil.writeFullElementWithAttributes(xmlw, "relatedIdentifier", attributes, relatedIdentifier);
