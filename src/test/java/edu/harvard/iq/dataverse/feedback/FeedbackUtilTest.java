@@ -465,7 +465,15 @@ public class FeedbackUtilTest {
     @Test
     public void testGatherFeedbackOnDeaccessionedDatasetAndFileUsesGenericContactGreeting() {
         Dataset dataset = new Dataset();
-        DatasetVersion deaccessionedVersion = dsVersion2.cloneDatasetVersion();
+        Dataset previousDataset = dsVersion2.getDataset();
+        dsVersion2.setDataset(dataset);
+        dataset.setVersions(Arrays.asList(dsVersion2));
+        DatasetVersion deaccessionedVersion;
+        try {
+            deaccessionedVersion = dsVersion2.cloneDatasetVersion();
+        } finally {
+            dsVersion2.setDataset(previousDataset);
+        }
         deaccessionedVersion.setVersionState(DatasetVersion.VersionState.DEACCESSIONED);
         deaccessionedVersion.setDataset(dataset);
         dataset.setVersions(Arrays.asList(deaccessionedVersion));
