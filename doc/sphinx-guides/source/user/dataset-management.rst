@@ -42,8 +42,6 @@ Additional formats can be enabled. See :ref:`inventory-of-external-exporters` in
 
 - RO-Crate: See also https://www.researchobject.org/ro-crate/dataverse
 
-Each of these metadata exports contains the metadata of the most recently published version of the dataset.
-
 For each dataset, links to each enabled metadata format are available programmatically via Signposting. For details, see :ref:`discovery-sign-posting` in the Admin Guide and :ref:`signposting-api` in the API Guide.
 
 .. _adding-new-dataset:
