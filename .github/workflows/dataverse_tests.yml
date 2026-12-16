@@ -180,20 +180,12 @@ jobs:
         with:
           filters: |
             consumer:
-              - 'src/main/java/edu/harvard/iq/dataverse/api/**'
-              - 'src/main/java/edu/harvard/iq/dataverse/util/json/**'
-              - 'src/main/java/edu/harvard/iq/dataverse/export/**'
-              - 'src/main/java/edu/harvard/iq/dataverse/search/**'
-              - 'src/main/java/edu/harvard/iq/dataverse/authorization/**'
-              - 'src/main/java/edu/harvard/iq/dataverse/settings/**'
-              - 'src/main/docker/**'
-              - 'modules/container-base/**'
-              - 'modules/container-configbaker/**'
-              - 'conf/**'
-              - 'pom.xml'
-              - 'scripts/ci/test-js-consumer.sh'
-              - '.github/workflows/dataverse_tests.yml'
-              - '.github/workflows/maven_unit_test.yml'
+              - '**'
+              - '!src/main/webapp/**'
+              - '!src/test/**'
+              - '!tests/**'
+              - '!doc/**'
+              - '!**/*.md'
 
   consumer-tests:
     name: SDK and SPA compatibility tests
