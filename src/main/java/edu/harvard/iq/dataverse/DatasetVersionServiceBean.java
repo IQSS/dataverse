@@ -18,6 +18,7 @@ import edu.harvard.iq.dataverse.util.SystemConfig;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -163,6 +164,37 @@ public class DatasetVersionServiceBean implements java.io.Serializable {
         return em.find(DatasetVersion.class, pk);
     }
     
+    /**
+     * Batch-loads dataset versions with their datasets and dataset owners in
+     * a single query, for notification rendering and other per-row display
+     * code that would otherwise issue one query per version.
+     *
+     * @param ids dataset version ids; empty or null yields an empty list
+     * @return the found versions (missing ids are skipped, like repeated finds)
+     */
+    static final int IN_CLAUSE_BATCH_SIZE = 1000;
+
+    public List<DatasetVersion> findVersionsByIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Long> idList = ids instanceof List ? (List<Long>) ids : new ArrayList<>(ids);
+        List<DatasetVersion> results = new ArrayList<>(idList.size());
+        for (int start = 0; start < idList.size(); start += IN_CLAUSE_BATCH_SIZE) {
+            List<Long> chunk = idList.subList(start, Math.min(start + IN_CLAUSE_BATCH_SIZE, idList.size()));
+            results.addAll(em.createQuery(
+                    "SELECT v FROM DatasetVersion v "
+                        + "JOIN FETCH v.dataset d "
+                        + "JOIN FETCH d.owner "
+                        + "LEFT JOIN FETCH v.termsOfUseAndAccess "
+                        + "WHERE v.id IN :ids",
+                    DatasetVersion.class)
+                .setParameter("ids", chunk)
+                .getResultList());
+        }
+        return results;
+    }
+
     /**
      * Performs the same database lookup as the one behind {@code Dataset.getVersions()}.
      * <p>
