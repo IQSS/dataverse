@@ -3304,7 +3304,8 @@ public class Datasets extends AbstractApiBean {
         }
         try {
             optionalFileParams = new OptionalFileParams(jsonData);
-        } catch (DataFileTagException ex) {
+            optionalFileParams.resolveLicense(licenseSvc);
+        } catch (DataFileTagException | TermsOfUseOrLicenseException ex) {
             return error(Response.Status.BAD_REQUEST, ex.getMessage());
         }
         catch (ClassCastException | com.google.gson.JsonParseException ex) {
@@ -3368,6 +3369,7 @@ public class Datasets extends AbstractApiBean {
                 ingestService,
                 datasetService,
                 fileService,
+                licenseSvc,
                 permissionSvc,
                 commandEngine,
                 systemConfig);
@@ -5072,6 +5074,7 @@ public class Datasets extends AbstractApiBean {
                 this.ingestService,
                 this.datasetService,
                 this.fileService,
+                this.licenseSvc,
                 this.permissionSvc,
                 this.commandEngine,
                 this.systemConfig
@@ -5166,6 +5169,7 @@ public class Datasets extends AbstractApiBean {
                 this.ingestService,
                 this.datasetService,
                 this.fileService,
+                this.licenseSvc,
                 this.permissionSvc,
                 this.commandEngine,
                 this.systemConfig
@@ -5276,6 +5280,7 @@ public class Datasets extends AbstractApiBean {
 
                 // Load optional params
                 OptionalFileParams optionalFileParams = new OptionalFileParams(jsonObj.toString());
+                optionalFileParams.resolveLicense(licenseSvc);
 
                 // Check for filename conflicts
                 String incomingLabel = null;

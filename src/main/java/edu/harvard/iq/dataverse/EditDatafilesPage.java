@@ -657,6 +657,7 @@ public class EditDatafilesPage implements java.io.Serializable {
                                                 ingestService,
                                                 datasetService,
                                                 datafileService,
+                                                licenseServiceBean,
                                                 permissionService,
                                                 commandEngine,
                                                 systemConfig);

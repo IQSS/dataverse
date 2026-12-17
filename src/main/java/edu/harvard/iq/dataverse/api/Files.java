@@ -319,6 +319,7 @@ public class Files extends AbstractApiBean {
                                                 this.ingestService,
                                                 this.datasetService,
                                                 this.fileService,
+                                                this.licenseSvc,
                                                 this.permissionSvc,
                                                 this.commandEngine,
                                                 this.systemConfig);

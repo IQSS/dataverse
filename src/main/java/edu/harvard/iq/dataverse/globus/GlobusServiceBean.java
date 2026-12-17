@@ -1220,6 +1220,7 @@ public class GlobusServiceBean implements java.io.Serializable {
                 this.ingestSvc,
                 this.datasetSvc,
                 this.dataFileSvc,
+                this.licenseSvc,
                 this.permissionSvc,
                 this.commandEngine,
                 this.systemConfig
@@ -1233,6 +1234,7 @@ public class GlobusServiceBean implements java.io.Serializable {
 
         if (addFilesResponse == null) {
             logger.info("null response from addFiles call");
+            datasetSvc.removeDatasetLocks(dataset, DatasetLock.Reason.EditInProgress);
             //@todo add this case to the user notification in case of error
             return;
         }
@@ -1257,6 +1259,7 @@ public class GlobusServiceBean implements java.io.Serializable {
 
             myLogger.info("Completed addFiles call ");
         } else if (ApiConstants.STATUS_ERROR.equalsIgnoreCase(addFilesStatus)) {
+            datasetSvc.removeDatasetLocks(dataset, DatasetLock.Reason.EditInProgress);
             String addFilesMessage = addFilesJsonObject.getString("message", null);
 
             myLogger.log(Level.SEVERE,

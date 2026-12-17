@@ -826,15 +826,22 @@ public class OptionalFileParams {
         return getNotConflictingExistingTermsOfUse(lastTermsOfUse, updatedFilesWithTermsOfUse, datasetVersion, fileService);
     }
 
+    public void resolveLicense(LicenseServiceBean licenseService) throws TermsOfUseOrLicenseException {
+        resolveLicense(this, licenseService);
+    }
+
     private static void resolveLicense(OptionalFileParams params, LicenseServiceBean licenseService) throws TermsOfUseOrLicenseException {
         if(params.hasLicenseName() || params.hasLicenseUri()) {
+            if (licenseService == null) {
+                throw new NullPointerException("licenseService cannot be null");
+            }
             var nameOrUri = params.licenseName;
             if (nameOrUri == null) {
                 nameOrUri = params.licenseUri;
             }
             params.setLicense(licenseService.getByNameOrUri(nameOrUri));
             if (params.getLicense() == null) {
-                throw new TermsOfUseOrLicenseException("License with name %s or URI %s not found.".formatted(params.licenseName, params.licenseUri));
+                throw new TermsOfUseOrLicenseException("License with name [%s] or URI [%s] not found.".formatted(params.licenseName, params.licenseUri));
             }
         }
     }
