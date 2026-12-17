@@ -325,10 +325,18 @@ public class SettingsServiceBean {
         Whether to display the publish text for every published version
         */
         DatasetPublishPopupCustomTextOnAllVersions,
+        /**
+         The message added to a popup upon dataset submit for review
+         */
+        DatasetSubmitForReviewPopupCustomText,
         /*
         Publish Disclaimer text. If this setting exists user must acknowledge before a Dataset can be published
          */
         PublishDatasetDisclaimerText,
+        /*
+        Submit for review Disclaimer text. If this setting exists user must acknowledge before a Dataset can be submitted for review
+         */
+        SubmitForReviewDatasetDisclaimerText,
         /*
         Whether Harvesting (OAI) service is enabled
         */
@@ -489,6 +497,12 @@ public class SettingsServiceBean {
          */
         
         ArchiverClassName,
+        /*
+         * Only create an archival Bag for a dataset version if all prior versions have
+         * been successfully archived
+         */
+        ArchiveOnlyIfEarlierVersionsAreArchived,
+        
         /**
          * Custom settings for each archiver. See list below.
          */
@@ -670,7 +684,7 @@ public class SettingsServiceBean {
          * the states in an organizations curation process(es) and are intended to help
          * users/curators track the progress of a dataset through an externally defined
          * curation process. Only one set of labels are allowed per dataset (defined via
-         * API by a superuser per collection (UI or API) or per dataset (API only)). A
+         * API by a scoped superuser per collection (UI or API) or per dataset (API only)). A
          * dataset may only have one label at a time and if a label is set, it will be
          * removed at publication time. This functionality is disabled when this setting
          * is empty/not set.
@@ -765,7 +779,7 @@ public class SettingsServiceBean {
         FileCategories,
         CreateDataFilesMaxErrorsToDisplay,
 
-        ContactFeedbackMessageSizeLimit,
+        ContactFeedbackMessageSizeLimit,        
         //Experimental setting to allow connecting to a GET external search service expecting a GET request with query parameter mirroring the search API query parameters (without search_service) 
         GetExternalSearchUrl,
         //Experimental setting to provide a display name for the GET external search service
@@ -779,6 +793,8 @@ public class SettingsServiceBean {
         COARNotifyRelationshipAnnouncementTriggerFields,
         // JSON specification of the targets to send announcements to
         COARNotifyRelationshipAnnouncementTargets,
+        // Configurable delay between harvesting calls, when required to avoid triggering rate limits
+        HarvestingClientCallRateLimit
         ;
 
         @Override
@@ -806,16 +822,13 @@ public class SettingsServiceBean {
             // Cut off the ":" we verified is present before
             String normalizedKey = key.substring(1);
             
-            // Iterate through all the known keys and return on match (case sensitive!)
             // We are case sensitive here because Dataverse implicitely uses case sensitive keys everywhere!
-            for (SettingsServiceBean.Key k : SettingsServiceBean.Key.values()) {
-                if (k.name().equals(normalizedKey)) {
-                    return k;
-                }
+            try {
+                return SettingsServiceBean.Key.valueOf(normalizedKey);
+            } catch (IllegalArgumentException e) {
+                // Fall through on no match - return null for invalid keys
+                return null;
             }
-            
-            // Fall through on no match
-            return null;
         }
     }
     
@@ -1204,7 +1217,7 @@ public class SettingsServiceBean {
      */
     public JsonObject listAllAsJson() {
         Set<Setting> settings = new HashSet<>(em.createNamedQuery("Setting.findAll", Setting.class).getResultList());
-        JsonObjectBuilder response = Json.createObjectBuilder();
+        JsonObjectBuilder response = JsonUtil.createObjectBuilder();
         
         // Iterate over all the settings and add them to the response.
         settings.forEach(setting -> {
@@ -1313,11 +1326,11 @@ public class SettingsServiceBean {
         
         static JsonObjectBuilder convertToJson(Map<Setting, Op> operationalDetails) {
             // Create a nice represenation of what happened as Json
-            JsonObjectBuilder jbo = Json.createObjectBuilder();
-            JsonArrayBuilder created = Json.createArrayBuilder();
-            JsonArrayBuilder updated = Json.createArrayBuilder();
-            JsonArrayBuilder deleted = Json.createArrayBuilder();
-            JsonArrayBuilder unchanged = Json.createArrayBuilder();
+            JsonObjectBuilder jbo = JsonUtil.createObjectBuilder();
+            JsonArrayBuilder created = JsonUtil.createArrayBuilder();
+            JsonArrayBuilder updated = JsonUtil.createArrayBuilder();
+            JsonArrayBuilder deleted = JsonUtil.createArrayBuilder();
+            JsonArrayBuilder unchanged = JsonUtil.createArrayBuilder();
             
             operationalDetails.forEach((setting, op) -> {
                 String name = convertToJsonKey(setting);

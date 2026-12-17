@@ -30,6 +30,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Temporal;
 import jakarta.persistence.TemporalType;
 import jakarta.persistence.Transient;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 import edu.harvard.iq.dataverse.util.DateUtil;
@@ -37,7 +38,6 @@ import edu.harvard.iq.dataverse.util.json.JsonUtil;
 
 import jakarta.persistence.NamedQueries;
 import jakarta.persistence.NamedQuery;
-import org.hibernate.validator.constraints.NotBlank;
 
 /**
  *
@@ -441,7 +441,7 @@ public class Template implements Serializable {
     
     //Keep instructions up-to-date on any change
     public void updateInstructions() {
-        JsonObjectBuilder builder = Json.createObjectBuilder();
+        JsonObjectBuilder builder = JsonUtil.createObjectBuilder();
         getInstructionsMap().forEach((key, value) -> {
             if (value != null)
                 builder.add(key, value);

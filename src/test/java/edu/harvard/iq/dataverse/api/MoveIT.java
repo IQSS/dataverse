@@ -2,16 +2,15 @@ package edu.harvard.iq.dataverse.api;
 
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 import edu.harvard.iq.dataverse.util.BundleUtil;
+import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import io.restassured.RestAssured;
 import io.restassured.path.json.JsonPath;
 import static io.restassured.path.json.JsonPath.with;
 import io.restassured.response.Response;
 import edu.harvard.iq.dataverse.authorization.DataverseRole;
-import java.io.StringReader;
 import java.util.List;
 import java.util.Map;
 import java.util.logging.Logger;
-import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import static jakarta.ws.rs.core.Response.Status.BAD_REQUEST;
 import static jakarta.ws.rs.core.Response.Status.CREATED;
@@ -96,7 +95,7 @@ public class MoveIT {
         moveDatasetFailGuest.prettyPrint();
         moveDatasetFailGuest.then().assertThat()
                 .statusCode(UNAUTHORIZED.getStatusCode())
-                .body("message", equalTo("User :guest is not permitted to perform requested action."));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")));
 
         Response moveDatasetFailAlreadyThere = UtilIT.moveDataset(datasetId.toString(), curatorDataverseAlias1, curatorApiToken);
         moveDatasetFailAlreadyThere.prettyPrint();
@@ -114,7 +113,7 @@ public class MoveIT {
         moveDatasetFail.prettyPrint();
         moveDatasetFail.then().assertThat()
                 .statusCode(UNAUTHORIZED.getStatusCode())
-                .body("message", equalTo("User @" + authorUsername + " is not permitted to perform requested action."));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")));
 
         Response createSuperuser = UtilIT.createRandomUser();
         createSuperuser.then().assertThat()
@@ -147,7 +146,7 @@ public class MoveIT {
         moveDatasetFailNoPermToPublishDv.prettyPrint();
         moveDatasetFailNoPermToPublishDv.then().assertThat()
                 .statusCode(UNAUTHORIZED.getStatusCode())
-                .body("message", equalTo("User @" + authorUsername + " is not permitted to perform requested action."));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")));
 
         Response moveDataset3 = UtilIT.moveDataset(datasetId.toString(), curatorDataverseAlias2, curatorApiToken);
         moveDataset3.prettyPrint();
@@ -273,7 +272,7 @@ public class MoveIT {
         thiefAttemptToStealDataset.prettyPrint();
         thiefAttemptToStealDataset.then().assertThat()
                 .statusCode(UNAUTHORIZED.getStatusCode())
-                .body("message", equalTo("User @" + thiefUsername + " is not permitted to perform requested action."));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")));
 
     }
 
@@ -318,7 +317,6 @@ public class MoveIT {
                 .statusCode(CREATED.getStatusCode());
         String dataverse2Alias = UtilIT.getAliasFromResponse(createDataverse2);
         Integer dataverse2Id = UtilIT.getDatasetIdFromResponse(createDataverse2);
-        String dataverse2Name = JsonPath.from(createDataverse2.asString()).getString("data.name");
 
         UtilIT.publishDataverseViaNativeApi(dataverse1Alias, apiToken).then().assertThat()
                 .statusCode(OK.getStatusCode());
@@ -330,7 +328,7 @@ public class MoveIT {
         moveDatasetFailTargetDataverseNotPublished.prettyPrint();
         moveDatasetFailTargetDataverseNotPublished.then().assertThat()
                 .statusCode(FORBIDDEN.getStatusCode())
-                .body("message", equalTo("A published dataset may not be moved to an unpublished dataverse. You can retry the move after publishing " + dataverse2Name + "."));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("dashboard.move.dataset.command.error.targetDataverseUnpublishedDatasetPublished")));
 
         UtilIT.publishDataverseViaNativeApi(dataverse2Alias, apiToken).then().assertThat()
                 .statusCode(OK.getStatusCode());
@@ -364,7 +362,7 @@ public class MoveIT {
                 .statusCode(FORBIDDEN.getStatusCode())
                 .body("message", equalTo("Use the query parameter forceMove=true to complete the move. This dataset is linked to the new host dataverse or one of its parents. This move would remove the link to this dataset. "));
 
-        JsonObject linksBeforeData = Json.createReader(new StringReader(getLinksBefore.asString())).readObject();
+        JsonObject linksBeforeData = JsonUtil.getJsonObject(getLinksBefore.asString());
         assertEquals(datasetId, linksBeforeData.getJsonObject("data").getInt("id"));
         assertEquals(dataverse2Id, linksBeforeData.getJsonObject("data").getJsonArray("linked-dataverses").get(0).asJsonObject().getInt("id"));
 
@@ -393,7 +391,7 @@ public class MoveIT {
         getLinksAfter.then().assertThat()
                 .statusCode(OK.getStatusCode());
 
-        JsonObject linksAfterData = Json.createReader(new StringReader(getLinksAfter.asString())).readObject();
+        JsonObject linksAfterData = JsonUtil.getJsonObject(getLinksAfter.asString());
         assertEquals("OK", linksAfterData.getString("status"));
         assertEquals(0, linksAfterData.getJsonObject("data").getJsonArray("linked-dataverses").size());
     }

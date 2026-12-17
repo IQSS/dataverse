@@ -1,49 +1,46 @@
 package edu.harvard.iq.dataverse.api;
 
+import edu.harvard.iq.dataverse.dataaccess.ImageThumbConverter;
+import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
+import edu.harvard.iq.dataverse.util.FileUtil;
+import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import io.restassured.RestAssured;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
-import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
+import jakarta.json.JsonArray;
+import jakarta.json.JsonArrayBuilder;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonObjectBuilder;
+import org.hamcrest.CoreMatchers;
+import org.hamcrest.Matchers;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.ByteArrayInputStream;
+import java.io.UnsupportedEncodingException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import jakarta.json.Json;
-import jakarta.json.JsonObject;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.AfterEach;
-import edu.harvard.iq.dataverse.util.FileUtil;
-import java.io.File;
-import java.io.InputStream;
-import java.io.UnsupportedEncodingException;
-import java.util.Base64;
-import jakarta.json.JsonArray;
-import org.hamcrest.CoreMatchers;
-import edu.harvard.iq.dataverse.dataaccess.ImageThumbConverter;
-import java.awt.image.BufferedImage;
-import java.io.IOException;
-import javax.imageio.ImageIO;
-
-import org.hamcrest.Matchers;
-
-import jakarta.json.JsonObjectBuilder;
 
 import static io.restassured.RestAssured.given;
 import static jakarta.ws.rs.core.Response.Status.*;
 import static java.lang.Thread.sleep;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import static org.hamcrest.CoreMatchers.equalTo;
-import static org.hamcrest.CoreMatchers.is;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.hamcrest.CoreMatchers.*;
+import static org.hamcrest.Matchers.hasKey;
+import static org.junit.jupiter.api.Assertions.*;
 
 public class SearchIT {
 
@@ -119,6 +116,7 @@ public class SearchIT {
                 .body("data.total_count", CoreMatchers.is(1))
                 .body("data.count_in_response", CoreMatchers.is(1))
                 .body("data.items[0].name", CoreMatchers.is("Darwin's Finches"))
+                // Note that "Unpublished" and "Draft" are in English. That's how they are indexed.
                 .body("data.items[0].publicationStatuses", CoreMatchers.hasItems("Unpublished", "Draft"))
                 .statusCode(OK.getStatusCode());
 
@@ -163,7 +161,7 @@ public class SearchIT {
         Response dataverse47behaviorOfTokensBeingRequired = UtilIT.search("id:dataset_" + datasetId, nullToken);
         dataverse47behaviorOfTokensBeingRequired.prettyPrint();
         dataverse47behaviorOfTokensBeingRequired.then().assertThat()
-                .body("message", CoreMatchers.equalTo(AbstractApiBean.RESPONSE_MESSAGE_AUTHENTICATED_USER_REQUIRED))
+                .body("message", CoreMatchers.equalTo(ApiConstants.RESPONSE_MESSAGE_AUTHENTICATED_USER_REQUIRED))
                 .statusCode(UNAUTHORIZED.getStatusCode());
 
         Response reEnableTokenlessSearch = UtilIT.deleteSetting(SettingsServiceBean.Key.SearchApiRequiresToken);
@@ -219,6 +217,7 @@ public class SearchIT {
 
         // search descending will get the latest 100.
         // This could fail if more than 100 get created between our update and the search. Highly unlikely
+        UtilIT.sleepForDatasetIndex(String.valueOf(datasetId), apiToken);
         searchResponse = UtilIT.search("*&type=file&sort=date&order=desc&per_page=100&start=0&subtree=root" , apiToken);
         searchResponse.prettyPrint();
 
@@ -356,14 +355,11 @@ public class SearchIT {
     
     
     /*
-     * Note: this test does a lot of checking for permissions with / without privlidged api key.
-     * Thumbnails access is the same with/without that access as of 4.9.4 --MAD
-     * 
-     * If permissions come into play for thumbnails, the deprecated UtilIT.getInputStreamFromUnirest
-     * should be repaired to actually use api keys
+     * This test checks thumbnail access with and without permission to view unpublished dataset content.
+     * A user without that permission sees the public thumbnail when the selected thumbnail is a draft file.
      */
     @Test
-    public void testDatasetThumbnail() {
+    public void testDatasetThumbnail() throws IOException {
         logger.info("BEGIN testDatasetThumbnail");
 
         Response createUser = UtilIT.createRandomUser();
@@ -403,7 +399,7 @@ public class SearchIT {
         logger.info("Dataset created, no thumbnail expected:");
         Response getThumbnail1 = UtilIT.getDatasetThumbnailMetadata(datasetId, apiToken);
         getThumbnail1.prettyPrint();
-        JsonObject emptyObject = Json.createObjectBuilder().build();
+        JsonObject emptyObject = JsonUtil.createObjectBuilder().build();
         getThumbnail1.then().assertThat()
                 //                .body("data", CoreMatchers.equalTo(emptyObject))
                 .body("data.isUseGenericThumbnail", CoreMatchers.equalTo(false))
@@ -421,10 +417,10 @@ public class SearchIT {
             Logger.getLogger(SearchIT.class.getName()).log(Level.SEVERE, "Failed to generate a base64 thumbnail from the file trees.png");
         }
         
-        InputStream inputStream1creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
+        InputStream inputStream1creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
         assertNotEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream1creator));
 
-        InputStream inputStream1guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
+        InputStream inputStream1guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
         assertNotEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream1guest));
  
 
@@ -442,7 +438,7 @@ public class SearchIT {
 
         Response thumbnailCandidates1 = UtilIT.showDatasetThumbnailCandidates(datasetPersistentId, apiToken);
         thumbnailCandidates1.prettyPrint();
-        JsonArray emptyArray = Json.createArrayBuilder().build();
+        JsonArray emptyArray = JsonUtil.createArrayBuilder().build();
         thumbnailCandidates1.then().assertThat()
                 .body("data", CoreMatchers.equalTo(emptyArray))
                 .statusCode(200);
@@ -499,12 +495,14 @@ public class SearchIT {
         getThumbnail3.prettyPrint();
         getThumbnail3.then().assertThat()
                 //                .body("data.datasetThumbnail", CoreMatchers.equalTo("randomFromDataFile" + dataFileId1))
-                .body("data.datasetThumbnailBase64image", CoreMatchers.equalTo(treesAsBase64))
+                .body("data.datasetThumbnailBase64image", CoreMatchers.notNullValue())
                 .body("data.isUseGenericThumbnail", CoreMatchers.equalTo(false))
                 // This dataFileId is null because of automatic thumbnail selection.
                 .body("data.dataFileId", CoreMatchers.equalTo(dataFileId1.toString()))
                 .body("data.datasetLogoPresent", CoreMatchers.equalTo(false))
                 .statusCode(200);
+        assertThumbnailImagesEqual(treesAsBase64,
+                JsonPath.from(getThumbnail3.body().asString()).getString("data.datasetThumbnailBase64image"));
 
         
         Response getThumbnailImageA = UtilIT.getDatasetThumbnail(datasetPersistentId, apiToken); //
@@ -531,11 +529,11 @@ public class SearchIT {
             Logger.getLogger(SearchIT.class.getName()).log(Level.SEVERE, null, ex);
         }
 
-        InputStream inputStream2creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
-        assertEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream2creator));
+        InputStream inputStream2creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
+        assertThumbnailImagesEqual(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream2creator));
 
-        InputStream inputStream2guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
-        assertEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream2guest));
+        InputStream inputStream2guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
+        assertThumbnailImagesEqual(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream2guest));
 
         String leadingStringToRemove = FileUtil.DATA_URI_SCHEME;
         System.out.println("before: " + treesAsBase64);
@@ -566,6 +564,9 @@ public class SearchIT {
         uploadSecondImage.prettyPrint();
         uploadSecondImage.then().assertThat()
                 .statusCode(200);
+        // Let the upload's index job record its index time first: switching the thumbnail below saves the dataset as it
+        // was loaded, and would restore the older index time (see DatasetThumbnailIndexTimeIT).
+        UtilIT.sleepForDatasetIndex(datasetId.toString(), apiToken);
 
         Response getDatasetJson2 = UtilIT.nativeGetUsingPersistentId(datasetPersistentId, apiToken);
         //odd that [0] gets the second uploaded file... replace with a find for dataverseproject.png
@@ -584,26 +585,29 @@ public class SearchIT {
 
         Response switchToSecondDataFileThumbnail = UtilIT.useThumbnailFromDataFile(datasetPersistentId, dataFileId2, apiToken);
         switchToSecondDataFileThumbnail.prettyPrint();
-        switchToSecondDataFileThumbnail.then().assertThat()
-                .body("data.message", CoreMatchers.equalTo("Thumbnail set to " + dataverseProjectLogoAsBase64))
-                .statusCode(200);
-
+        switchToSecondDataFileThumbnail.then().assertThat().statusCode(200);
+        assertThumbnailMessageImageEquals(dataverseProjectLogoAsBase64, switchToSecondDataFileThumbnail,
+                "Thumbnail set to ");
         logger.info("Second DataFile has been uploaded and switched to as the thumbnail:");
         Response getThumbnail4 = UtilIT.getDatasetThumbnailMetadata(datasetId, apiToken);
         getThumbnail4.prettyPrint();
         getThumbnail4.then().assertThat()
                 //                .body("data.datasetThumbnail", CoreMatchers.equalTo("dataverseproject.png"))
-                .body("data.datasetThumbnailBase64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
+                .body("data.datasetThumbnailBase64image", CoreMatchers.notNullValue())
                 .body("data.isUseGenericThumbnail", CoreMatchers.equalTo(false))
                 .body("data.dataFileId", CoreMatchers.equalTo(dataFileId2.toString()))
                 .body("data.datasetLogoPresent", CoreMatchers.equalTo(false))
                 .statusCode(200);
+        assertThumbnailImagesEqual(dataverseProjectLogoAsBase64,
+                JsonPath.from(getThumbnail4.body().asString()).getString("data.datasetThumbnailBase64image"));
 
-        InputStream inputStream3creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
-        assertEquals(dataverseProjectLogoAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream3creator));
+        InputStream inputStream3creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
+        assertThumbnailImagesEqual(dataverseProjectLogoAsBase64,
+                UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream3creator));
 
-        InputStream inputStream3guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
-        assertEquals(dataverseProjectLogoAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream3guest));
+        InputStream inputStream3guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
+        assertThumbnailImagesEqual(treesAsBase64,
+                UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream3guest));
 
         Response search3 = UtilIT.search("id:dataset_" + datasetId + "_draft", apiToken);
         search3.prettyPrint();
@@ -614,11 +618,14 @@ public class SearchIT {
         Response thumbnailCandidates2 = UtilIT.showDatasetThumbnailCandidates(datasetPersistentId, apiToken);
         thumbnailCandidates2.prettyPrint();
         thumbnailCandidates2.then().assertThat()
-                .body("data[0].base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
-                .body("data[0].dataFileId", CoreMatchers.equalTo(dataFileId2.intValue()))
-                .body("data[1].base64image", CoreMatchers.equalTo(treesAsBase64))
-                .body("data[1].dataFileId", CoreMatchers.equalTo(dataFileId1.intValue()))
+                .body("data.size()", CoreMatchers.equalTo(2))
+                .body("data.find { it.dataFileId == " + dataFileId2 + " }.base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
+                .body("data.find { it.dataFileId == " + dataFileId1 + " }.base64image", CoreMatchers.equalTo(treesAsBase64))
                 .statusCode(200);
+        assertThumbnailImagesEqual(dataverseProjectLogoAsBase64,
+                JsonPath.from(thumbnailCandidates2.body().asString()).getString("data[0].base64image"));
+        assertThumbnailImagesEqual(treesAsBase64,
+                JsonPath.from(thumbnailCandidates2.body().asString()).getString("data[1].base64image"));
 
         //Add Failing Test logo file too big
         //Size limit hardcoded in systemConfig.getUploadLogoSizeLimit
@@ -645,9 +652,8 @@ public class SearchIT {
 
         Response overrideThumbnail = UtilIT.uploadDatasetLogo(datasetPersistentId, datasetLogo, apiToken);
         overrideThumbnail.prettyPrint();
-        overrideThumbnail.then().assertThat()
-                .body("data.message", CoreMatchers.equalTo("Thumbnail is now " + datasetLogoAsBase64))
-                .statusCode(200);
+        overrideThumbnail.then().assertThat().statusCode(200);
+        assertThumbnailMessageImageEquals(datasetLogoAsBase64, overrideThumbnail, "Thumbnail is now ");
 
         logger.info("Dataset logo has been uploaded and becomes the thumbnail:");
         Response getThumbnail5 = UtilIT.getDatasetThumbnailMetadata(datasetId, apiToken);
@@ -655,15 +661,17 @@ public class SearchIT {
         getThumbnail5.then().assertThat()
                 //                .body("data.datasetThumbnail", CoreMatchers.equalTo(null))
                 .body("data.isUseGenericThumbnail", CoreMatchers.equalTo(false))
-                .body("data.datasetThumbnailBase64image", CoreMatchers.equalTo(datasetLogoAsBase64))
+                .body("data.datasetThumbnailBase64image", CoreMatchers.notNullValue())
                 .body("data.datasetLogoPresent", CoreMatchers.equalTo(true))
                 .statusCode(200);
+        assertThumbnailImagesEqual(datasetLogoAsBase64,
+                JsonPath.from(getThumbnail5.body().asString()).getString("data.datasetThumbnailBase64image"));
 
-        InputStream inputStream4creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
-        assertEquals(datasetLogoAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream4creator));
+        InputStream inputStream4creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
+        assertThumbnailImagesEqual(datasetLogoAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream4creator));
 
-        InputStream inputStream4guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
-        assertEquals(datasetLogoAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream4guest));
+        InputStream inputStream4guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
+        assertThumbnailImagesEqual(datasetLogoAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream4guest));
 
         Response search4 = UtilIT.search("id:dataset_" + datasetId + "_draft", apiToken);
         search4.prettyPrint();
@@ -677,13 +685,17 @@ public class SearchIT {
         logger.fine("dataverseProjectLogoAsBase64: " + dataverseProjectLogoAsBase64);
         logger.fine("treesAsBase64:                " + treesAsBase64);
         thumbnailCandidates3.then().assertThat()
-                .body("data[0].base64image", CoreMatchers.equalTo(datasetLogoAsBase64))
-                .body("data[0].dataFileId", CoreMatchers.equalTo(null))
-                .body("data[1].base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
-                .body("data[1].dataFileId", CoreMatchers.equalTo(dataFileId2.intValue()))
-                .body("data[2].base64image", CoreMatchers.equalTo(treesAsBase64))
-                .body("data[2].dataFileId", CoreMatchers.equalTo(dataFileId1.intValue()))
+                .body("data.size()", CoreMatchers.equalTo(3))
+                .body("data.find { it.dataFileId == null }.base64image", CoreMatchers.equalTo(datasetLogoAsBase64))
+                .body("data.find { it.dataFileId == " + dataFileId2 + " }.base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
+                .body("data.find { it.dataFileId == " + dataFileId1 + " }.base64image", CoreMatchers.equalTo(treesAsBase64))
                 .statusCode(200);
+        assertThumbnailImagesEqual(datasetLogoAsBase64,
+                JsonPath.from(thumbnailCandidates3.body().asString()).getString("data[0].base64image"));
+        assertThumbnailImagesEqual(dataverseProjectLogoAsBase64,
+                JsonPath.from(thumbnailCandidates3.body().asString()).getString("data[1].base64image"));
+        assertThumbnailImagesEqual(treesAsBase64,
+                JsonPath.from(thumbnailCandidates3.body().asString()).getString("data[2].base64image"));
 
         Response deleteDatasetLogo = UtilIT.removeDatasetThumbnail(datasetPersistentId, apiToken);
         deleteDatasetLogo.prettyPrint();
@@ -700,10 +712,10 @@ public class SearchIT {
                 .body("data.datasetLogoPresent", CoreMatchers.equalTo(false))
                 .statusCode(200);
         
-        InputStream inputStream5creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
+        InputStream inputStream5creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
         assertNotEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream5creator));
 
-        InputStream inputStream5guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
+        InputStream inputStream5guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
         assertNotEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream5guest));
         
         Response getThumbnailImageB = UtilIT.getDatasetThumbnail(datasetPersistentId, apiToken); //
@@ -723,17 +735,19 @@ public class SearchIT {
         Response thumbnailCandidates4 = UtilIT.showDatasetThumbnailCandidates(datasetPersistentId, apiToken);
         thumbnailCandidates4.prettyPrint();
         thumbnailCandidates4.then().assertThat()
-                .body("data[0].base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
-                .body("data[0].dataFileId", CoreMatchers.equalTo(dataFileId2.intValue()))
-                .body("data[1].base64image", CoreMatchers.equalTo(treesAsBase64))
-                .body("data[1].dataFileId", CoreMatchers.equalTo(dataFileId1.intValue()))
+                .body("data.size()", CoreMatchers.equalTo(2))
+                .body("data.find { it.dataFileId == " + dataFileId2 + " }.base64image", CoreMatchers.equalTo(dataverseProjectLogoAsBase64))
+                .body("data.find { it.dataFileId == " + dataFileId1 + " }.base64image", CoreMatchers.equalTo(treesAsBase64))
                 .statusCode(200);
+        assertThumbnailImagesEqual(dataverseProjectLogoAsBase64,
+                JsonPath.from(thumbnailCandidates4.body().asString()).getString("data[0].base64image"));
+        assertThumbnailImagesEqual(treesAsBase64,
+                JsonPath.from(thumbnailCandidates4.body().asString()).getString("data[1].base64image"));
 
         Response switchtoFirstDataFileThumbnail = UtilIT.useThumbnailFromDataFile(datasetPersistentId, dataFileId1, apiToken);
         switchtoFirstDataFileThumbnail.prettyPrint();
-        switchtoFirstDataFileThumbnail.then().assertThat()
-                .body("data.message", CoreMatchers.equalTo("Thumbnail set to " + treesAsBase64))
-                .statusCode(200);
+        switchtoFirstDataFileThumbnail.then().assertThat().statusCode(200);
+        assertThumbnailMessageImageEquals(treesAsBase64, switchtoFirstDataFileThumbnail, "Thumbnail set to ");
 
         Response getThumbnailImageNoSpecialAccess99 = UtilIT.getDatasetThumbnail(datasetPersistentId, noSpecialAcessApiToken);
 //        getThumbnailImageNoSpecialAccess99.prettyPrint();
@@ -741,11 +755,25 @@ public class SearchIT {
                 .contentType("image/png")
                 .statusCode(OK.getStatusCode());
 
-        InputStream inputStream99creator = UtilIT.getInputStreamFromUnirest(thumbnailUrl, apiToken);
-        assertEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream99creator));
+        InputStream inputStream99creator = UtilIT.getInputStreamFromUrl(thumbnailUrl, apiToken);
+        assertThumbnailImagesEqual(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream99creator));
 
-        InputStream inputStream99guest = UtilIT.getInputStreamFromUnirest(thumbnailUrl, noSpecialAcessApiToken);
-        assertEquals(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream99guest));
+        InputStream inputStream99guest = UtilIT.getInputStreamFromUrl(thumbnailUrl, noSpecialAcessApiToken);
+        assertThumbnailImagesEqual(treesAsBase64, UtilIT.inputStreamToDataUrlSchemeBase64Png(inputStream99guest));
+
+        Response getLogoForReleasedFile = given().get("/api/datasets/" + datasetId + "/logo");
+        getLogoForReleasedFile.then().assertThat().statusCode(OK.getStatusCode());
+
+        Response switchToDraftDataFileThumbnail = UtilIT.useThumbnailFromDataFile(datasetPersistentId, dataFileId2, apiToken);
+        switchToDraftDataFileThumbnail.then().assertThat().statusCode(OK.getStatusCode());
+
+        Response getLogoForDraftFileUnauthenticated = given().get("/api/datasets/" + datasetId + "/logo");
+        getLogoForDraftFileUnauthenticated.then().assertThat().statusCode(NOT_FOUND.getStatusCode());
+
+        Response getLogoForDraftFileAsOwner = given()
+                .header(UtilIT.API_TOKEN_HTTP_HEADER, apiToken)
+                .get("/api/datasets/" + datasetId + "/logo");
+        getLogoForDraftFileAsOwner.then().assertThat().statusCode(OK.getStatusCode());
 
         Response searchResponse = UtilIT.search("id:dataset_" + datasetId, noSpecialAcessApiToken);
         searchResponse.prettyPrint();
@@ -785,7 +813,7 @@ public class SearchIT {
         System.out.println("identifier: " + identifier);
 
         String searchPart = identifier.replace("FK2/", "");
-        UtilIT.sleepForReindex(String.valueOf(datasetId), apiToken, 5);
+        UtilIT.sleepForDatasetIndex(String.valueOf(datasetId), apiToken);
         Response searchUnpublished = UtilIT.search(searchPart, apiToken);
         searchUnpublished.prettyPrint();
         searchUnpublished.then().assertThat()
@@ -801,7 +829,7 @@ public class SearchIT {
                 .statusCode(OK.getStatusCode());
 
         searchPart = identifier.replace("FK2/", "");
-        UtilIT.sleepForReindex(String.valueOf(datasetId), apiToken, 5);
+        UtilIT.sleepForDatasetIndex(String.valueOf(datasetId), apiToken);
         Response searchTargeted = UtilIT.search("dsPersistentId:" + searchPart, apiToken);
         searchTargeted.prettyPrint();
         searchTargeted.then().assertThat()
@@ -895,7 +923,7 @@ public class SearchIT {
         Response publishDataset = UtilIT.publishDatasetViaNativeApi(datasetPid, "major", apiToken);
         publishDataset.then().assertThat()
                 .statusCode(OK.getStatusCode());
-        UtilIT.sleepForReindex(datasetPid, apiToken, 5);
+        UtilIT.sleepForDatasetIndex(datasetPid, apiToken);
         assertTrue(UtilIT.sleepForSearch(searchPart, apiToken, "&subtree=" + dataverseAlias, 2, UtilIT.GENERAL_LONG_DURATION), "Did not find 2 children");
         assertTrue(UtilIT.sleepForSearch(searchPart, apiToken, "&subtree=" + dataverseAlias2, 1, UtilIT.GENERAL_LONG_DURATION), "Did not find 1 child");
     }
@@ -991,7 +1019,8 @@ public class SearchIT {
                 .statusCode(OK.getStatusCode());
         
         // Wait a little while for the index to pick up the datasets, otherwise timing issue with searching for it.
-        UtilIT.sleepForReindex(datasetId2.toString(), apiToken, 3);
+        UtilIT.sleepForDatasetIndex(datasetId2.toString(), apiToken);
+        UtilIT.sleepForDatasetIndex(datasetId.toString(), apiToken);
 
         String identifier = JsonPath.from(datasetAsJson.getBody().asString()).getString("data.identifier");
         String identifier2 = JsonPath.from(datasetAsJson2.getBody().asString()).getString("data.identifier"); 
@@ -1034,14 +1063,14 @@ public class SearchIT {
                 // TODO: investigate if this is a bug that nothing was found.
                 .body("data.total_count", CoreMatchers.equalTo(0));
 
-        UtilIT.sleepForReindex(String.valueOf(datasetId), apiToken, 5);
+        UtilIT.sleepForDatasetIndex(String.valueOf(datasetId), apiToken);
         Response searchUnpublishedRootSubtreeForDataset = UtilIT.search(identifier.replace("FK2/", ""), apiToken, "&subtree=root");
         searchUnpublishedRootSubtreeForDataset.prettyPrint();
         searchUnpublishedRootSubtreeForDataset.then().assertThat()
                 .statusCode(OK.getStatusCode())
                 .body("data.total_count", CoreMatchers.equalTo(1));
 
-        UtilIT.sleepForReindex(String.valueOf(datasetId), apiToken, 5);
+        UtilIT.sleepForDatasetIndex(String.valueOf(datasetId), apiToken);
         Response searchUnpublishedRootSubtreeForDatasetNoAPI = UtilIT.search(identifier.replace("FK2/", ""), null, "&subtree=root");
         searchUnpublishedRootSubtreeForDatasetNoAPI.prettyPrint();
         searchUnpublishedRootSubtreeForDatasetNoAPI.then().assertThat()
@@ -1049,14 +1078,14 @@ public class SearchIT {
                 // TODO: investigate if this is a bug that nothing was found.
                 .body("data.total_count", CoreMatchers.equalTo(0));
 
-        UtilIT.sleepForReindex(String.valueOf(datasetId), apiToken, 5);
+        UtilIT.sleepForDatasetIndex(String.valueOf(datasetId), apiToken);
         Response searchUnpublishedNoSubtreeForDataset = UtilIT.search(identifier.replace("FK2/", ""), apiToken, "");
         searchUnpublishedNoSubtreeForDataset.prettyPrint();
         searchUnpublishedNoSubtreeForDataset.then().assertThat()
                 .statusCode(OK.getStatusCode())
                 .body("data.total_count", CoreMatchers.equalTo(1));
         
-        UtilIT.sleepForReindex(String.valueOf(datasetId), apiToken, 5);
+        UtilIT.sleepForDatasetIndex(String.valueOf(datasetId), apiToken);
         Response searchUnpublishedNoSubtreeForDatasetNoAPI = UtilIT.search(identifier.replace("FK2/", ""), null, "");
         searchUnpublishedNoSubtreeForDatasetNoAPI.prettyPrint();
         searchUnpublishedNoSubtreeForDatasetNoAPI.then().assertThat()
@@ -1082,6 +1111,8 @@ public class SearchIT {
         publishDataset2.then().assertThat()
                 .statusCode(OK.getStatusCode());
 
+        UtilIT.sleepForDatasetIndex(datasetPid, apiToken);
+        UtilIT.sleepForDatasetIndex(datasetPid2, apiToken);
         Response searchPublishedSubtree = UtilIT.search(searchPart, apiToken, "&subtree="+dataverseAlias);
         searchPublishedSubtree.prettyPrint();
         searchPublishedSubtree.then().assertThat()
@@ -1108,14 +1139,14 @@ public class SearchIT {
                 .statusCode(OK.getStatusCode())
                 .body("data.total_count", CoreMatchers.equalTo(2));
         
-        UtilIT.sleepForReindex(String.valueOf(datasetId), apiToken, 5);
+        UtilIT.sleepForDatasetIndex(String.valueOf(datasetId), apiToken);
         Response searchPublishedRootSubtreeForDataset = UtilIT.search(identifier.replace("FK2/", ""), apiToken, "&subtree=root");
         searchPublishedRootSubtreeForDataset.prettyPrint();
         searchPublishedRootSubtreeForDataset.then().assertThat()
                 .statusCode(OK.getStatusCode())
                 .body("data.total_count", CoreMatchers.equalTo(1));
 
-        UtilIT.sleepForReindex(String.valueOf(datasetId), apiToken, 5);
+        UtilIT.sleepForDatasetIndex(String.valueOf(datasetId), apiToken);
         Response searchPublishedRootSubtreeForDatasetNoAPI = UtilIT.search(identifier.replace("FK2/", ""), null, "&subtree=root");
         searchPublishedRootSubtreeForDatasetNoAPI.prettyPrint();
         searchPublishedRootSubtreeForDatasetNoAPI.then().assertThat()
@@ -1135,26 +1166,26 @@ public class SearchIT {
         createDataverseResponse.prettyPrint();
         String dataverseAlias = UtilIT.getAliasFromResponse(createDataverseResponse);
 
-        Response setMetadataBlocks = UtilIT.setMetadataBlocks(dataverseAlias, Json.createArrayBuilder().add("citation").add("geospatial"), apiToken);
+        Response setMetadataBlocks = UtilIT.setMetadataBlocks(dataverseAlias, JsonUtil.createArrayBuilder().add("citation").add("geospatial"), apiToken);
         setMetadataBlocks.prettyPrint();
         setMetadataBlocks.then().assertThat().statusCode(OK.getStatusCode());
 
-        JsonObjectBuilder datasetJson = Json.createObjectBuilder()
-                .add("datasetVersion", Json.createObjectBuilder()
-                        .add("metadataBlocks", Json.createObjectBuilder()
-                                .add("citation", Json.createObjectBuilder()
-                                        .add("fields", Json.createArrayBuilder()
-                                                .add(Json.createObjectBuilder()
+        JsonObjectBuilder datasetJson = JsonUtil.createObjectBuilder()
+                .add("datasetVersion", JsonUtil.createObjectBuilder()
+                        .add("metadataBlocks", JsonUtil.createObjectBuilder()
+                                .add("citation", JsonUtil.createObjectBuilder()
+                                        .add("fields", JsonUtil.createArrayBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
                                                         .add("typeName", "title")
                                                         .add("value", "Dataverse HQ")
                                                         .add("typeClass", "primitive")
                                                         .add("multiple", false)
                                                 )
-                                                .add(Json.createObjectBuilder()
-                                                        .add("value", Json.createArrayBuilder()
-                                                                .add(Json.createObjectBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
+                                                        .add("value", JsonUtil.createArrayBuilder()
+                                                                .add(JsonUtil.createObjectBuilder()
                                                                         .add("authorName",
-                                                                                Json.createObjectBuilder()
+                                                                                JsonUtil.createObjectBuilder()
                                                                                         .add("value", "Simpson, Homer")
                                                                                         .add("typeClass", "primitive")
                                                                                         .add("multiple", false)
@@ -1165,11 +1196,11 @@ public class SearchIT {
                                                         .add("multiple", true)
                                                         .add("typeName", "author")
                                                 )
-                                                .add(Json.createObjectBuilder()
-                                                        .add("value", Json.createArrayBuilder()
-                                                                .add(Json.createObjectBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
+                                                        .add("value", JsonUtil.createArrayBuilder()
+                                                                .add(JsonUtil.createObjectBuilder()
                                                                         .add("datasetContactEmail",
-                                                                                Json.createObjectBuilder()
+                                                                                JsonUtil.createObjectBuilder()
                                                                                         .add("value", "hsimpson@mailinator.com")
                                                                                         .add("typeClass", "primitive")
                                                                                         .add("multiple", false)
@@ -1180,11 +1211,11 @@ public class SearchIT {
                                                         .add("multiple", true)
                                                         .add("typeName", "datasetContact")
                                                 )
-                                                .add(Json.createObjectBuilder()
-                                                        .add("value", Json.createArrayBuilder()
-                                                                .add(Json.createObjectBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
+                                                        .add("value", JsonUtil.createArrayBuilder()
+                                                                .add(JsonUtil.createObjectBuilder()
                                                                         .add("dsDescriptionValue",
-                                                                                Json.createObjectBuilder()
+                                                                                JsonUtil.createObjectBuilder()
                                                                                         .add("value", "Headquarters for Dataverse.")
                                                                                         .add("typeClass", "primitive")
                                                                                         .add("multiple", false)
@@ -1195,8 +1226,8 @@ public class SearchIT {
                                                         .add("multiple", true)
                                                         .add("typeName", "dsDescription")
                                                 )
-                                                .add(Json.createObjectBuilder()
-                                                        .add("value", Json.createArrayBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
+                                                        .add("value", JsonUtil.createArrayBuilder()
                                                                 .add("Other")
                                                         )
                                                         .add("typeClass", "controlledVocabulary")
@@ -1205,39 +1236,39 @@ public class SearchIT {
                                                 )
                                         )
                                 )
-                                .add("geospatial", Json.createObjectBuilder()
-                                        .add("fields", Json.createArrayBuilder()
-                                                .add(Json.createObjectBuilder()
+                                .add("geospatial", JsonUtil.createObjectBuilder()
+                                        .add("fields", JsonUtil.createArrayBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
                                                         .add("typeName", "geographicBoundingBox")
                                                         .add("typeClass", "compound")
                                                         .add("multiple", true)
-                                                        .add("value", Json.createArrayBuilder()
-                                                                .add(Json.createObjectBuilder()
+                                                        .add("value", JsonUtil.createArrayBuilder()
+                                                                .add(JsonUtil.createObjectBuilder()
                                                                         // The box is roughly on Cambridge, MA
                                                                         // See https://linestrings.com/bbox/#-71.187346,42.33661,-71.043056,42.409599
                                                                         .add("westLongitude",
-                                                                                Json.createObjectBuilder()
+                                                                                JsonUtil.createObjectBuilder()
                                                                                         .add("value", "-71.187346")
                                                                                         .add("typeClass", "primitive")
                                                                                         .add("multiple", false)
                                                                                         .add("typeName", "westLongitude")
                                                                         )
                                                                         .add("southLatitude",
-                                                                                Json.createObjectBuilder()
+                                                                                JsonUtil.createObjectBuilder()
                                                                                         .add("value", "42.33661")
                                                                                         .add("typeClass", "primitive")
                                                                                         .add("multiple", false)
                                                                                         .add("typeName", "southLatitude")
                                                                         )
                                                                         .add("eastLongitude",
-                                                                                Json.createObjectBuilder()
+                                                                                JsonUtil.createObjectBuilder()
                                                                                         .add("value", "-71.043056")
                                                                                         .add("typeClass", "primitive")
                                                                                         .add("multiple", false)
                                                                                         .add("typeName", "eastLongitude")
                                                                         )
                                                                         .add("northLatitude",
-                                                                                Json.createObjectBuilder()
+                                                                                JsonUtil.createObjectBuilder()
                                                                                         .add("value", "42.409599")
                                                                                         .add("typeClass", "primitive")
                                                                                         .add("multiple", false)
@@ -1324,26 +1355,26 @@ public class SearchIT {
 
         // Using the "astrophysics" block because it contains all field types relevant for range queries
         // (int, float and date)
-        Response setMetadataBlocks = UtilIT.setMetadataBlocks(dataverseAlias, Json.createArrayBuilder().add("citation").add("astrophysics"), apiToken);
+        Response setMetadataBlocks = UtilIT.setMetadataBlocks(dataverseAlias, JsonUtil.createArrayBuilder().add("citation").add("astrophysics"), apiToken);
         setMetadataBlocks.prettyPrint();
         setMetadataBlocks.then().assertThat().statusCode(OK.getStatusCode());
 
-        JsonObjectBuilder datasetJson = Json.createObjectBuilder()
-                .add("datasetVersion", Json.createObjectBuilder()
-                        .add("metadataBlocks", Json.createObjectBuilder()
-                                .add("citation", Json.createObjectBuilder()
-                                        .add("fields", Json.createArrayBuilder()
-                                                .add(Json.createObjectBuilder()
+        JsonObjectBuilder datasetJson = JsonUtil.createObjectBuilder()
+                .add("datasetVersion", JsonUtil.createObjectBuilder()
+                        .add("metadataBlocks", JsonUtil.createObjectBuilder()
+                                .add("citation", JsonUtil.createObjectBuilder()
+                                        .add("fields", JsonUtil.createArrayBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
                                                         .add("typeName", "title")
                                                         .add("value", "Test Astrophysics Dataset")
                                                         .add("typeClass", "primitive")
                                                         .add("multiple", false)
                                                 )
-                                                .add(Json.createObjectBuilder()
-                                                        .add("value", Json.createArrayBuilder()
-                                                                .add(Json.createObjectBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
+                                                        .add("value", JsonUtil.createArrayBuilder()
+                                                                .add(JsonUtil.createObjectBuilder()
                                                                         .add("authorName",
-                                                                                Json.createObjectBuilder()
+                                                                                JsonUtil.createObjectBuilder()
                                                                                         .add("value", "Simpson, Homer")
                                                                                         .add("typeClass", "primitive")
                                                                                         .add("multiple", false)
@@ -1354,11 +1385,11 @@ public class SearchIT {
                                                         .add("multiple", true)
                                                         .add("typeName", "author")
                                                 )
-                                                .add(Json.createObjectBuilder()
-                                                        .add("value", Json.createArrayBuilder()
-                                                                .add(Json.createObjectBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
+                                                        .add("value", JsonUtil.createArrayBuilder()
+                                                                .add(JsonUtil.createObjectBuilder()
                                                                         .add("datasetContactEmail",
-                                                                                Json.createObjectBuilder()
+                                                                                JsonUtil.createObjectBuilder()
                                                                                         .add("value", "hsimpson@mailinator.com")
                                                                                         .add("typeClass", "primitive")
                                                                                         .add("multiple", false)
@@ -1369,11 +1400,11 @@ public class SearchIT {
                                                         .add("multiple", true)
                                                         .add("typeName", "datasetContact")
                                                 )
-                                                .add(Json.createObjectBuilder()
-                                                        .add("value", Json.createArrayBuilder()
-                                                                .add(Json.createObjectBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
+                                                        .add("value", JsonUtil.createArrayBuilder()
+                                                                .add(JsonUtil.createObjectBuilder()
                                                                         .add("dsDescriptionValue",
-                                                                                Json.createObjectBuilder()
+                                                                                JsonUtil.createObjectBuilder()
                                                                                         .add("value", "This is a test dataset.")
                                                                                         .add("typeClass", "primitive")
                                                                                         .add("multiple", false)
@@ -1384,8 +1415,8 @@ public class SearchIT {
                                                         .add("multiple", true)
                                                         .add("typeName", "dsDescription")
                                                 )
-                                                .add(Json.createObjectBuilder()
-                                                        .add("value", Json.createArrayBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
+                                                        .add("value", JsonUtil.createArrayBuilder()
                                                                 .add("Other")
                                                         )
                                                         .add("typeClass", "controlledVocabulary")
@@ -1394,16 +1425,16 @@ public class SearchIT {
                                                 )
                                         )
                                 )
-                                .add("astrophysics", Json.createObjectBuilder()
-                                        .add("fields", Json.createArrayBuilder()
-                                                .add(Json.createObjectBuilder()
+                                .add("astrophysics", JsonUtil.createObjectBuilder()
+                                        .add("fields", JsonUtil.createArrayBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
                                                         .add("typeName", "coverage.Temporal")
                                                         .add("typeClass", "compound")
                                                         .add("multiple", true)
-                                                        .add("value", Json.createArrayBuilder()
-                                                                .add(Json.createObjectBuilder()
+                                                        .add("value", JsonUtil.createArrayBuilder()
+                                                                .add(JsonUtil.createObjectBuilder()
                                                                         .add("coverage.Temporal.StartTime",
-                                                                                Json.createObjectBuilder()
+                                                                                JsonUtil.createObjectBuilder()
                                                                                         .add("value", "2015-01-01")
                                                                                         .add("typeClass", "primitive")
                                                                                         .add("multiple", false)
@@ -1412,13 +1443,13 @@ public class SearchIT {
                                                                 )
                                                         )
                                                 )
-                                                .add(Json.createObjectBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
                                                         .add("typeName", "coverage.ObjectCount")
                                                         .add("typeClass", "primitive")
                                                         .add("multiple", false)
                                                         .add("value", "9000")
                                                 )
-                                                .add(Json.createObjectBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
                                                         .add("typeName", "coverage.SkyFraction")
                                                         .add("typeClass", "primitive")
                                                         .add("multiple", false)
@@ -1515,7 +1546,7 @@ public class SearchIT {
         createDataverseResponse.prettyPrint();
         String dataverseAlias = UtilIT.getAliasFromResponse(createDataverseResponse);
 
-        Response setMetadataBlocks = UtilIT.setMetadataBlocks(dataverseAlias, Json.createArrayBuilder().add("citation"), apiToken);
+        Response setMetadataBlocks = UtilIT.setMetadataBlocks(dataverseAlias, JsonUtil.createArrayBuilder().add("citation"), apiToken);
         setMetadataBlocks.prettyPrint();
         setMetadataBlocks.then().assertThat().statusCode(OK.getStatusCode());
 
@@ -1523,22 +1554,22 @@ public class SearchIT {
         // (ISO-8601 format, e.g. YYYY-MM-DDThh:mm:ssZ, YYYYY-MM-DD, YYYY-MM, YYYY)
         // (See: https://solr.apache.org/guide/solr/latest/indexing-guide/date-formatting-math.html)
         // So the date currently cannot be indexed
-        JsonObjectBuilder datasetJson = Json.createObjectBuilder()
-                .add("datasetVersion", Json.createObjectBuilder()
-                        .add("metadataBlocks", Json.createObjectBuilder()
-                                .add("citation", Json.createObjectBuilder()
-                                        .add("fields", Json.createArrayBuilder()
-                                                .add(Json.createObjectBuilder()
+        JsonObjectBuilder datasetJson = JsonUtil.createObjectBuilder()
+                .add("datasetVersion", JsonUtil.createObjectBuilder()
+                        .add("metadataBlocks", JsonUtil.createObjectBuilder()
+                                .add("citation", JsonUtil.createObjectBuilder()
+                                        .add("fields", JsonUtil.createArrayBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
                                                         .add("typeName", "title")
                                                         .add("value", "Test Dataset")
                                                         .add("typeClass", "primitive")
                                                         .add("multiple", false)
                                                 )
-                                                .add(Json.createObjectBuilder()
-                                                        .add("value", Json.createArrayBuilder()
-                                                                .add(Json.createObjectBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
+                                                        .add("value", JsonUtil.createArrayBuilder()
+                                                                .add(JsonUtil.createObjectBuilder()
                                                                         .add("authorName",
-                                                                                Json.createObjectBuilder()
+                                                                                JsonUtil.createObjectBuilder()
                                                                                         .add("value", "Simpson, Homer")
                                                                                         .add("typeClass", "primitive")
                                                                                         .add("multiple", false)
@@ -1549,11 +1580,11 @@ public class SearchIT {
                                                         .add("multiple", true)
                                                         .add("typeName", "author")
                                                 )
-                                                .add(Json.createObjectBuilder()
-                                                        .add("value", Json.createArrayBuilder()
-                                                                .add(Json.createObjectBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
+                                                        .add("value", JsonUtil.createArrayBuilder()
+                                                                .add(JsonUtil.createObjectBuilder()
                                                                         .add("datasetContactEmail",
-                                                                                Json.createObjectBuilder()
+                                                                                JsonUtil.createObjectBuilder()
                                                                                         .add("value", "hsimpson@mailinator.com")
                                                                                         .add("typeClass", "primitive")
                                                                                         .add("multiple", false)
@@ -1564,11 +1595,11 @@ public class SearchIT {
                                                         .add("multiple", true)
                                                         .add("typeName", "datasetContact")
                                                 )
-                                                .add(Json.createObjectBuilder()
-                                                        .add("value", Json.createArrayBuilder()
-                                                                .add(Json.createObjectBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
+                                                        .add("value", JsonUtil.createArrayBuilder()
+                                                                .add(JsonUtil.createObjectBuilder()
                                                                         .add("dsDescriptionValue",
-                                                                                Json.createObjectBuilder()
+                                                                                JsonUtil.createObjectBuilder()
                                                                                         .add("value", "This is a test dataset.")
                                                                                         .add("typeClass", "primitive")
                                                                                         .add("multiple", false)
@@ -1579,22 +1610,22 @@ public class SearchIT {
                                                         .add("multiple", true)
                                                         .add("typeName", "dsDescription")
                                                 )
-                                                .add(Json.createObjectBuilder()
-                                                        .add("value", Json.createArrayBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
+                                                        .add("value", JsonUtil.createArrayBuilder()
                                                                 .add("Other")
                                                         )
                                                         .add("typeClass", "controlledVocabulary")
                                                         .add("multiple", true)
                                                         .add("typeName", "subject")
                                                 )
-                                                .add(Json.createObjectBuilder()
+                                                .add(JsonUtil.createObjectBuilder()
                                                         .add("typeName", "timePeriodCovered")
                                                         .add("typeClass", "compound")
                                                         .add("multiple", true)
-                                                        .add("value", Json.createArrayBuilder()
-                                                                .add(Json.createObjectBuilder()
+                                                        .add("value", JsonUtil.createArrayBuilder()
+                                                                .add(JsonUtil.createObjectBuilder()
                                                                         .add("timePeriodCoveredStart",
-                                                                                Json.createObjectBuilder()
+                                                                                JsonUtil.createObjectBuilder()
                                                                                         .add("value", "15-01-01")
                                                                                         .add("typeClass", "primitive")
                                                                                         .add("multiple", false)
@@ -1671,7 +1702,7 @@ public class SearchIT {
         Response publishDataset = UtilIT.publishDatasetViaNativeApi(datasetPid, "major", apiToken);
         publishDataset.then().assertThat()
                 .statusCode(OK.getStatusCode());
-        UtilIT.sleepForReindex(datasetPid, apiToken, 5);
+        UtilIT.sleepForDatasetIndex(datasetPid, apiToken);
 
         // Wait for reindex of dataverse after publishing
         String searchDataverseWithDatasetQuery = "identifier:" + dataverseAlias + " AND datasetCount:1";
@@ -1917,7 +1948,7 @@ public class SearchIT {
         Response publishGrandchildDataset = UtilIT.publishDatasetViaNativeApi(grandchildDatasetPid, "major", apiToken);
         publishGrandchildDataset.then().assertThat()
                 .statusCode(OK.getStatusCode());
-        UtilIT.sleepForReindex(grandchildDatasetPid, apiToken, 5);
+        UtilIT.sleepForDatasetIndex(grandchildDatasetPid, apiToken);
 
         // Wait for reindex of dataverse after publishing
         String searchDataverseWithGrandchildDatasetQuery = "identifier:" + dataverseAlias4 + " AND datasetCount:1";
@@ -1980,10 +2011,10 @@ public class SearchIT {
                 .statusCode(200);
         pathToFile = "src/test/resources/tab/test.tab";
         String searchableUniqueId = "testtab"+ UUID.randomUUID().toString().substring(0, 8); // so the search only returns 1 file
-        JsonObjectBuilder json = Json.createObjectBuilder()
+        JsonObjectBuilder json = JsonUtil.createObjectBuilder()
                 .add("description", searchableUniqueId)
                 .add("restrict", "true")
-                .add("categories", Json.createArrayBuilder().add("Data"));
+                .add("categories", JsonUtil.createArrayBuilder().add("Data"));
         Response uploadTabFile = UtilIT.uploadFileViaNative(datasetId.toString(), pathToFile, json.build(), apiToken);
         uploadTabFile.prettyPrint();
         uploadTabFile.then().assertThat()
@@ -2005,6 +2036,7 @@ public class SearchIT {
         publishDataset.then().assertThat()
                 .statusCode(OK.getStatusCode());
 
+        UtilIT.sleepForDatasetIndex(String.valueOf(datasetId), apiToken);
         Response searchResp = UtilIT.search("dataverseproject", apiToken);
         searchResp.prettyPrint();
         searchResp.then().assertThat()
@@ -2023,7 +2055,7 @@ public class SearchIT {
                 .body("data.items[0].url", CoreMatchers.containsString("/dataverse/"))
                 .body("data.items[0]", CoreMatchers.not(CoreMatchers.hasItem("image_url")));
 
-        searchResp = UtilIT.search(datasetPid, apiToken);
+        searchResp = UtilIT.search("id:dataset_" + datasetId, apiToken);
         searchResp.prettyPrint();
         searchResp.then().assertThat()
                 .statusCode(OK.getStatusCode())
@@ -2094,7 +2126,7 @@ public class SearchIT {
 
             // This call forces a wait for dataset indexing to finish and gives time for file uploads to complete
             UtilIT.search("id:dataset_" + datasetId, apiToken);
-            UtilIT.sleepForReindex(datasetId, apiToken, 3);
+            UtilIT.sleepForDatasetIndex(datasetId, apiToken);
         }
 
         // Test Search without show_type_counts
@@ -2219,7 +2251,7 @@ public class SearchIT {
         search.prettyPrint();
         search.then().assertThat()
                 .statusCode(OK.getStatusCode())
-                .body("data.items[0].name", is("data.tab"))
+                .body("data.items[0].name", is("data.csv")) // as of 6.11, we are indexing the original names of ingested tab. files
                 .body("data.items[0].variables", is(4))
                 .body("data.items[0].observations", is(3));
     }
@@ -2291,6 +2323,7 @@ public class SearchIT {
 
         UtilIT.publishDatasetViaNativeApi(datasetId, "major", apiToken).then().assertThat().statusCode(OK.getStatusCode());
 
+        UtilIT.sleepForDatasetIndex(String.valueOf(datasetId), apiToken);
         // Test that the Dataverse collection that the dataset was created in is returned
         Response searchResponse = UtilIT.search("*", apiToken, "&subtree=" + dataverseAlias + "&type=dataset&show_collections=true");
         searchResponse.prettyPrint();
@@ -2313,7 +2346,7 @@ public class SearchIT {
 
         UtilIT.linkDataset(datasetPid, dataverse2Alias, apiToken).then().assertThat().statusCode(OK.getStatusCode());
 
-        UtilIT.sleepForReindex(String.valueOf(datasetId), apiToken, 5);
+        UtilIT.sleepForDatasetIndex(String.valueOf(datasetId), apiToken);
 
         // Test that the Dataverse collection that the dataset was linked to is also returned
         searchResponse = UtilIT.search("*", apiToken, "&subtree=" + dataverseAlias + "&type=dataset&show_collections=true");
@@ -2359,6 +2392,7 @@ public class SearchIT {
         publishDataset.then().assertThat()
                 .statusCode(OK.getStatusCode());
 
+        UtilIT.sleepForDatasetIndex(String.valueOf(datasetId), apiToken);
         // Verify no files in search results initially
         Response searchBeforeFileUpload = UtilIT.search("parentId:" + datasetId, apiToken);
         searchBeforeFileUpload.prettyPrint();
@@ -2421,4 +2455,292 @@ public class SearchIT {
                 .statusCode(OK.getStatusCode());
     }
 
+    @Test
+    public void testWithThumbnailAutoSelect() {
+        Response createUser = UtilIT.createRandomUser();
+        createUser.prettyPrint();
+        createUser.then().assertThat().statusCode(OK.getStatusCode());
+        String apiToken = UtilIT.getApiTokenFromResponse(createUser);
+
+        Response createDataverseResponse = UtilIT.createRandomDataverse(apiToken);
+        createDataverseResponse.prettyPrint();
+        createDataverseResponse.then().assertThat().statusCode(CREATED.getStatusCode());
+        String dataverseAlias = UtilIT.getAliasFromResponse(createDataverseResponse);
+        UtilIT.publishDataverseViaNativeApi(dataverseAlias, apiToken);
+
+        Response createDatasetResponse = UtilIT.createRandomDatasetViaNativeApi(dataverseAlias, apiToken);
+        createDatasetResponse.prettyPrint();
+        createDatasetResponse.then().assertThat().statusCode(CREATED.getStatusCode());
+        Integer datasetId = UtilIT.getDatasetIdFromResponse(createDatasetResponse);
+        String persistentId = UtilIT.getDatasetPersistentIdFromResponse(createDatasetResponse);
+
+        uploadFile(datasetId, "src/test/resources/tab/test.tab", apiToken);
+        uploadFile(datasetId, "src/main/webapp/resources/images/dataverse-icon-1200.png", apiToken);
+        uploadFile(datasetId, "src/main/webapp/resources/images/dataverseproject.png", apiToken);
+        Response publishResponse = UtilIT.publishDatasetViaNativeApi(datasetId, "major", apiToken);
+        publishResponse.prettyPrint();
+        publishResponse.then().assertThat().statusCode(OK.getStatusCode());
+        UtilIT.sleepForDatasetIndex(datasetId.toString(), apiToken);
+
+        Response search1 = UtilIT.search("id:dataset_" + datasetId, apiToken);
+        search1.prettyPrint();
+        search1.then().assertThat()
+                .body("data.items[0].name", equalTo("Darwin's Finches"))
+                .body("data.items[0].image_url", notNullValue())
+                .statusCode(OK.getStatusCode());
+
+        Response getDatasetResponse = UtilIT.getDatasetWithOwners(persistentId, apiToken, false);
+        getDatasetResponse.prettyPrint();
+        getDatasetResponse.then().assertThat()
+                .body("data.image_url", notNullValue())
+                .statusCode(OK.getStatusCode());
+    }
+
+    @Test
+    public void testSearchHighlightsEncodeUntrustedMarkup() throws IOException {
+        Response createUser = UtilIT.createRandomUser();
+        String apiToken = UtilIT.getApiTokenFromResponse(createUser);
+
+        Response createDataverseResponse = UtilIT.createRandomDataverse(apiToken);
+        createDataverseResponse.then().assertThat().statusCode(CREATED.getStatusCode());
+        String dataverseAlias = UtilIT.getAliasFromResponse(createDataverseResponse);
+
+        String searchTerm = "highlightxss" + UUID.randomUUID().toString().replace("-", "");
+        String title = "Title <b>Bob</b> <script>alert(1)</script> </span><img src=x onerror=alert(2)> " + searchTerm;
+        String description = "Description <i>formatted</i> " + searchTerm + " continues";
+        Response createDatasetResponse = UtilIT.createDataset(dataverseAlias,
+                datasetWithSearchText(title, description), apiToken);
+        createDatasetResponse.then().assertThat().statusCode(CREATED.getStatusCode());
+        Integer datasetId = UtilIT.getDatasetIdFromResponse(createDatasetResponse);
+
+        UtilIT.publishDataverseViaNativeApi(dataverseAlias, apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode());
+        UtilIT.publishDatasetViaNativeApi(datasetId, "major", apiToken).then().assertThat()
+                .statusCode(OK.getStatusCode());
+        assertTrue(UtilIT.sleepForSearch(searchTerm, apiToken, "", 1, UtilIT.MAXIMUM_INGEST_LOCK_DURATION),
+                "Dataset with the unique search term should be indexed");
+
+        String searchPage = given()
+                .queryParam("q", searchTerm)
+                .get("/dataverse/" + dataverseAlias)
+                .then().assertThat()
+                .statusCode(OK.getStatusCode())
+                .extract().asString();
+
+        org.jsoup.nodes.Document document = org.jsoup.Jsoup.parse(searchPage);
+        org.jsoup.nodes.Element result = document.select(".datasetResult").stream()
+                .filter(datasetResult -> datasetResult.text().contains(searchTerm))
+                .findFirst()
+                .orElse(null);
+        assertNotNull(result, "Expected the published dataset search result");
+        assertTrue(result.text().contains("<b>Bob</b>"),
+                "Title markup should remain visible as text in the highlighted snippet");
+        assertTrue(result.text().contains("<script>alert(1)</script>"),
+                "Script markup should remain visible as text");
+        assertTrue(result.text().contains("</span><img src=x onerror=alert(2)>"),
+                "Injected highlight-closing markup should remain visible as text");
+        assertTrue(result.text().contains("Description formatted " + searchTerm + " continues"),
+                "The description highlight should use plain text with its HTML formatting removed");
+        assertTrue(result.select("script, img, b, i").isEmpty(),
+                "User-supplied markup must not become active elements in the result");
+        org.jsoup.select.Elements matchSpans = result.select(".search-term-match");
+        org.jsoup.nodes.Element titleMatch = matchSpans.stream()
+                .filter(match -> match.closest("a") != null)
+                .findFirst()
+                .orElse(null);
+        org.jsoup.nodes.Element descriptionMatch = matchSpans.stream()
+                .filter(match -> match.closest("a") == null)
+                .findFirst()
+                .orElse(null);
+        assertNotNull(titleMatch, "The title highlight should retain the application-generated match formatting");
+        assertNotNull(descriptionMatch,
+                "The description snippet should retain the application-generated match formatting");
+        assertEquals(searchTerm, titleMatch.text());
+        assertEquals(searchTerm, descriptionMatch.text());
+        assertTrue(result.html().contains("&lt;script&gt;alert(1)&lt;/script&gt;"),
+                "The rendered snippet should HTML-encode user-supplied script markup");
+        assertTrue(result.html().contains("&lt;b&gt;Bob&lt;/b&gt;"),
+                "The rendered snippet should HTML-encode user-supplied formatting markup");
+        assertTrue(result.html().contains("&lt;/span&gt;&lt;img src=x onerror=alert(2)&gt;"),
+                "The rendered snippet should HTML-encode markup that attempts to close the match span");
+    }
+
+    // The keyword term URIs are external vocabulary terms. The retrieval URI points to a closed port, so no
+    // vocabulary service is needed: indexing looks the terms up in the database all the same.
+    private static final String KEYWORD_CVOC_CONF = """
+            [{
+              "field-name": "keyword",
+              "term-uri-field": "keywordTermURI",
+              "cvoc-url": "https://example.org/vocab/",
+              "js-url": "https://example.org/vocab/script.js",
+              "protocol": "skosmos",
+              "retrieval-uri": "http://localhost:9/{0}",
+              "allow-free-text": false,
+              "languages": "en",
+              "vocabs": {"example": {"vocabularyUri": "https://example.org/vocab/", "uriSpace": "https://example.org/vocab/term/"}},
+              "managed-fields": {},
+              "retrieval-filtering": {
+                "@context": {"termName": "https://schema.org/name", "lang": "@language", "value": "@value"},
+                "@id": {"pattern": "{0}", "params": ["@id"]},
+                "termName": {"pattern": "{0}", "params": ["/graph/uri=@id/prefLabel"]}
+              }
+            }]""";
+
+    /**
+     * Indexing looks up every external vocabulary term in the database. When each lookup first checks the
+     * whole dataset for changes, the time grows with the square of the number of terms (#12765).
+     */
+    @Test
+    public void testIndexDatasetWithManyExternalVocabularyTerms() throws IOException {
+        Response createUser = UtilIT.createRandomUser();
+        createUser.then().assertThat().statusCode(OK.getStatusCode());
+        String apiToken = UtilIT.getApiTokenFromResponse(createUser);
+
+        Response createDataverseResponse = UtilIT.createRandomDataverse(apiToken);
+        createDataverseResponse.then().assertThat().statusCode(CREATED.getStatusCode());
+        String dataverseAlias = UtilIT.getAliasFromResponse(createDataverseResponse);
+
+        Response getCvocConf = UtilIT.getSetting(SettingsServiceBean.Key.CVocConf);
+        String previousCvocConf = getCvocConf.getStatusCode() == OK.getStatusCode() ? getCvocConf.jsonPath().getString("data.message") : null;
+        UtilIT.setSetting(SettingsServiceBean.Key.CVocConf, KEYWORD_CVOC_CONF).then().assertThat().statusCode(OK.getStatusCode());
+        try {
+            int terms = 3000;
+            // not through UtilIT.createDataset, which prints the whole dataset
+            Response createDatasetResponse = given()
+                    .header(UtilIT.API_TOKEN_HTTP_HEADER, apiToken)
+                    .body(datasetWithKeywordTerms(terms))
+                    .contentType("application/json")
+                    .post("/api/dataverses/" + dataverseAlias + "/datasets");
+            createDatasetResponse.then().assertThat().statusCode(CREATED.getStatusCode());
+            Integer datasetId = UtilIT.getDatasetIdFromResponse(createDatasetResponse);
+
+            // a few seconds; minutes when every lookup checks the whole dataset
+            assertTrue(UtilIT.sleepForReindex(datasetId.toString(), apiToken, 30),
+                    "a dataset with " + terms + " vocabulary terms should be indexed within 30 seconds");
+
+            // Verify that the info endpoint returns the correctly formatted cvoc config
+            Response getExternalVocabs = UtilIT.getExternalVocabularies();
+            getExternalVocabs.then().assertThat().statusCode(OK.getStatusCode());
+            getExternalVocabs.then()
+                    .body("data", everyItem(hasKey("field-name")))
+                    .body("data", everyItem(hasKey("managed-fields")))
+                    .body("data", everyItem(not(hasKey("headers"))));
+
+            UtilIT.deleteDatasetViaNativeApi(datasetId, apiToken).then().assertThat().statusCode(OK.getStatusCode());
+            UtilIT.deleteDataverse(dataverseAlias, apiToken).then().assertThat().statusCode(OK.getStatusCode());
+            UtilIT.deleteUser(UtilIT.getUsernameFromResponse(createUser)).then().assertThat().statusCode(OK.getStatusCode());
+        } finally {
+            if (previousCvocConf == null) {
+                UtilIT.deleteSetting(SettingsServiceBean.Key.CVocConf);
+            } else {
+                UtilIT.setSetting(SettingsServiceBean.Key.CVocConf, previousCvocConf);
+            }
+        }
+    }
+
+    private static String datasetWithKeywordTerms(int terms) throws IOException {
+        JsonArrayBuilder keywords = JsonUtil.createArrayBuilder();
+        for (int i = 1; i <= terms; i++) {
+            keywords.add(JsonUtil.createObjectBuilder()
+                    .add("keywordValue", primitiveField("keywordValue", "Term " + i))
+                    .add("keywordTermURI", primitiveField("keywordTermURI", "https://example.org/vocab/term/" + i))
+                    .add("keywordVocabulary", primitiveField("keywordVocabulary", "Example vocabulary"))
+                    .add("keywordVocabularyURI", primitiveField("keywordVocabularyURI", "https://example.org/vocab/")));
+        }
+        JsonObject dataset = JsonUtil.getJsonObject(Files.readString(Path.of("scripts/search/tests/data/dataset-finch1.json")));
+        JsonObject version = dataset.getJsonObject("datasetVersion");
+        JsonObject blocks = version.getJsonObject("metadataBlocks");
+        JsonObject citation = blocks.getJsonObject("citation");
+        JsonArray fields = JsonUtil.createArrayBuilder(citation.getJsonArray("fields"))
+                .add(JsonUtil.createObjectBuilder()
+                        .add("typeName", "keyword")
+                        .add("multiple", true)
+                        .add("typeClass", "compound")
+                        .add("value", keywords))
+                .build();
+        return JsonUtil.createObjectBuilder(dataset)
+                .add("datasetVersion", JsonUtil.createObjectBuilder(version)
+                        .add("metadataBlocks", JsonUtil.createObjectBuilder(blocks)
+                                .add("citation", JsonUtil.createObjectBuilder(citation).add("fields", fields))))
+                .build().toString();
+    }
+
+    private static String datasetWithSearchText(String title, String description) throws IOException {
+        JsonObject dataset = JsonUtil.getJsonObject(Files.readString(Path.of("scripts/search/tests/data/dataset-finch1.json")));
+        JsonObject version = dataset.getJsonObject("datasetVersion");
+        JsonObject blocks = version.getJsonObject("metadataBlocks");
+        JsonObject citation = blocks.getJsonObject("citation");
+        JsonArrayBuilder fields = JsonUtil.createArrayBuilder();
+        for (JsonObject field : citation.getJsonArray("fields").getValuesAs(JsonObject.class)) {
+            String typeName = field.getString("typeName");
+            if ("title".equals(typeName)) {
+                fields.add(JsonUtil.createObjectBuilder(field).add("value", title));
+            } else if ("dsDescription".equals(typeName)) {
+                JsonObject descriptionValue = JsonUtil.createObjectBuilder()
+                        .add("dsDescriptionValue", primitiveField("dsDescriptionValue", description))
+                        .build();
+                fields.add(JsonUtil.createObjectBuilder(field)
+                        .add("value", JsonUtil.createArrayBuilder().add(descriptionValue)));
+            } else {
+                fields.add(field);
+            }
+        }
+        return JsonUtil.createObjectBuilder(dataset)
+                .add("datasetVersion", JsonUtil.createObjectBuilder(version)
+                        .add("metadataBlocks", JsonUtil.createObjectBuilder(blocks)
+                                .add("citation", JsonUtil.createObjectBuilder(citation).add("fields", fields))))
+                .build().toString();
+    }
+
+    private static JsonObject primitiveField(String typeName, String value) {
+        return JsonUtil.createObjectBuilder()
+                .add("typeName", typeName)
+                .add("multiple", false)
+                .add("typeClass", "primitive")
+                .add("value", value)
+                .build();
+    }
+
+    private void assertThumbnailMessageImageEquals(String expectedImage, Response response, String messagePrefix)
+            throws IOException {
+        String message = JsonPath.from(response.body().asString()).getString("data.message");
+        assertTrue(message.startsWith(messagePrefix));
+        assertThumbnailImagesEqual(expectedImage, message.substring(messagePrefix.length()));
+    }
+
+    private void assertThumbnailImagesEqual(String expectedImage, String actualImage) throws IOException {
+        BufferedImage expected = decodeThumbnailImage(expectedImage);
+        BufferedImage actual = decodeThumbnailImage(actualImage);
+        assertNotNull(expected);
+        assertNotNull(actual);
+        assertEquals(expected.getWidth(), actual.getWidth());
+        assertEquals(expected.getHeight(), actual.getHeight());
+        for (int y = 0; y < expected.getHeight(); y++) {
+            for (int x = 0; x < expected.getWidth(); x++) {
+                assertEquals(expected.getRGB(x, y), actual.getRGB(x, y),
+                        "Thumbnail pixels differ at (" + x + ", " + y + ")");
+            }
+        }
+    }
+
+    private BufferedImage decodeThumbnailImage(String image) throws IOException {
+        String base64Image = image.startsWith(FileUtil.DATA_URI_SCHEME)
+                ? image.substring(FileUtil.DATA_URI_SCHEME.length())
+                : image;
+        return ImageIO.read(new ByteArrayInputStream(Base64.getDecoder().decode(base64Image)));
+    }
+
+    private long uploadFile(Integer datasetId, String pathToFile, String apiToken) {
+        JsonObjectBuilder json = JsonUtil.createObjectBuilder()
+                .add("description", "Test Data")
+                .add("directoryLabel", "data/subdir1")
+                .add("categories", JsonUtil.createArrayBuilder()
+                        .add("Data")
+                );
+        Response addResponse = UtilIT.uploadFileViaNative(datasetId.toString(), pathToFile, json.build(), apiToken);
+        addResponse.prettyPrint();
+        addResponse.then().assertThat().statusCode(OK.getStatusCode());
+        assertTrue(UtilIT.sleepForLock(datasetId.longValue(), "Ingest", apiToken, UtilIT.MAXIMUM_INGEST_LOCK_DURATION), "Failed test if Ingest Lock exceeds max duration " + pathToFile);
+        return UtilIT.getDataFileIdFromResponse(addResponse);
+    }
 }

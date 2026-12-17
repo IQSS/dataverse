@@ -28,6 +28,7 @@ Supported Metadata Export Formats
 
 Once a dataset has been published, its metadata can be exported in a variety of other metadata standards and formats, which help make datasets more :doc:`discoverable </admin/discoverability>` and usable in other systems, such as other data repositories. On each dataset page's metadata tab, the following exports are available:
 
+- Croissant (example: :download:`max-croissant.json <../../../../src/test/resources/croissant/max/expected/max-croissant.json>`)
 - Dublin Core
 - DDI (Data Documentation Initiative Codebook 2.5)
 - DDI HTML Codebook (A more human-readable, HTML version of the DDI Codebook 2.5 metadata export)
@@ -37,10 +38,9 @@ Once a dataset has been published, its metadata can be exported in a variety of 
 - OpenAIRE
 - Schema.org JSON-LD
 
-Additional formats can be enabled. See :ref:`inventory-of-external-exporters` in the Installation Guide. To highlight a few:
+Additional formats can be enabled. See :ref:`inventory-of-external-exporters` in the Installation Guide. For example:
 
-- Croissant
-- RO-Crate
+- RO-Crate: See also https://www.researchobject.org/ro-crate/dataverse
 
 Each of these metadata exports contains the metadata of the most recently published version of the dataset.
 
@@ -359,7 +359,7 @@ NetCDF and HDF5 files can be explored and visualized with H5Web_, which has been
 NcML
 ~~~~
 
-For NetCDF and HDF5 files, an attempt will be made to extract metadata in NcML_ (XML) format and save it as an auxiliary file. (See also :doc:`/developers/aux-file-support` in the Developer Guide.) A previewer for these NcML files is available (see :ref:`file-previews`).
+For NetCDF and HDF5 files, an attempt will be made to extract metadata in NcML_ (XML) format and save it as a public auxiliary file, even if the file is restricted. (See also :doc:`/developers/aux-file-support` in the Developer Guide.) A previewer for these NcML files is available (see :ref:`file-previews`).
 
 Please note that only modern versions of these formats, the ones based on HDF5 such as NetCDF 4+ and HDF5 itself (rather than HDF4), will yield an NcML auxiliary file.
 
@@ -439,6 +439,7 @@ Go to the dataset you would like to edit, where you will see the listing of file
 - Restrict the selected files
 - Unrestrict the selected files (only if the selected files are restricted)
 - Add tags to the selected files
+- Embargo the selected files
 
 You will not have to leave the dataset page to complete these action, except for editing file metadata, which will bring you to the Edit Files page. There you will have to click the "Save Changes" button to apply your edits and return to the dataset page.
 
@@ -456,9 +457,7 @@ The File Path metadata field is a Dataverse installation's way of representing a
 
 A file's File Path can be manually added or edited on the Edit Files page. Changing a file's File Path will change its location in the folder structure that is created when a user downloads the full dataset or a selection of files from it.
 
-If there is more than one file in the dataset, and once at least one of them has a non-empty directory path, the Dataset Page will present an option for switching between the traditional table view, and the tree-like view of the files showing the folder structure, as in the example below: 
-
-|image-file-tree-view|
+If there is more than one file in the dataset, and once at least one of them has a non-empty directory path, the Dataset Page will present an option for switching between the traditional table view, and the tree-like view of the files showing the folder structure.
 
 File Tags
 ---------
@@ -573,6 +572,8 @@ When you access a dataset's permissions page, you will see two sections:
 
 **Users/Groups:** Here you can assign roles to specific users or groups, determining which actions they are permitted to take on your dataset. You can also reference a list of all users who have roles assigned to them for your dataset and remove their roles if you please. Some of the users listed may have roles assigned at the Dataverse collection level, in which case those roles can only be removed from the Dataverse collection permissions page.
 
+A special "scoped superuser" role is also available at the dataset level, which grants a user administrative privileges over the dataset. Users with this role assigned on a dataset can perform tasks that are typically restricted to global superusers, such as moving the dataset or managing its PIDs. To move a dataset, a user needs to have this role assigned not only on the dataset, but its original (source) and new (destination) Dataverse collections as well. For more information, see the :doc:`/admin/dashboard` section of the Admin Guide.
+
 **Roles:** Here you can reference a full list of roles that can be assigned to users of your dataset. Each role lists the permissions that it offers.
 
 File-Level
@@ -626,7 +627,7 @@ A **Provenance File** is the preferred way of submitting provenance information 
 
 Once you upload a provenance file, the Dataverse installation will need some additional information in order to accurately connect it to your data file. Once provenance file upload finishes, an input box labeled "Connect entity" will appear under the file. Provenance files contain a list of "entities", which include your data file as well as any objects associated with it (e.g. a chart, a spellchecker, etc.). You will need to tell the Dataverse installation which entity within the provenance file represents your data file. You may type the name of the entity into the box, or click the arrow next to the box and select the entity from a list of all entities in the provenance file. 
 
-For more information on entities and the contents of provenance files, see `the W3C PROV Model Primer  <https://www.w3.org/TR/prov-primer/#intuitive-overview-of-prov>`_.
+For more information on entities and the contents of provenance files, see `the W3C PROV Model Primer  <https://www.w3.org/TR/prov-primer/#intuitive-overview-of-prov>`_. The uploaded file must be in JSON format as described in `the PROV-JSON specification  <https://www.w3.org/submissions/2013/SUBM-prov-json-20130424/>`_.
 
 Once you've uploaded your Provenance File and connected the proper entity, you can hit the Preview button to view the raw JSON of the Provenance File. This can help you confirm that you've uploaded the right file. Be sure to double-check it, because the Provenance File will made *permanent* once it's finalized. At that point you will not be able to *replace*, *remove*, or otherwise *edit* the Provenance File. This ensures that the Provenance File maintains a stable, immutable record of the data file's history. This finalization of the Provenance File happens at different points depending on the status of your data file. If this is a brand new data file that has never been published before, then its associated Provenance File will be made permanent once you publish the dataset. If this data file *has* been published in a previous version of your dataset, then its associated Provenance File will be made permanent as soon as you upload the Provenance File and click "Save Changes" on the warning popup.
 
@@ -725,7 +726,7 @@ Preview URL to Review Unpublished Dataset
 
 Creating a Preview URL for a draft version of your dataset allows you to share your dataset (for viewing and downloading files, including :ref:`restricted <restricted-files>` and :ref:`embargoed <embargoes>` files) before it is published to a wide group of people who might not have a user account on the Dataverse installation. Anyone you send the Preview URL to will not have to log in to the Dataverse installation to view the unpublished dataset. Once a dataset has been published, you may create new General Preview URLs for subsequent draft versions, but the Anonymous Preview URL will no longer be available.
 
-**Note:** To create a Preview URL, you must have the *ManageDatasetPermissions* permission for your draft dataset, usually given by the :ref:`roles <permissions>` *Curator* or *Administrator*.
+**Note:** To create a Preview URL, you must have the *ManageDatasetPermissions* permission for your draft dataset, usually given by the :ref:`roles <permissions>` *Curator* or *Administrator*. Take into account that before being able to create an Anonymous Preview URL, your system administrator much configure :ref:`a setting <:AnonymizedFieldTypeNames>` that indicates which fields will be withheld (Author Name, for example) when dataset access occurs via a Preview Url with Anonymized Access.
 
 #. Go to your unpublished dataset
 #. Select the “Edit” button
@@ -750,7 +751,7 @@ Note that only one Preview URL (normal or with anonymized access) can be configu
 Embargoes
 =========
 
-A Dataverse instance may be configured to support file-level embargoes. Embargoes make file content inaccessible after a dataset version is published  - until the embargo end date.
+A Dataverse instance may be configured to support file-level embargoes. Embargoes make file content inaccessible after a dataset version is published  - until the embargo end date. A reason for the embargo may be supplied when creating the embargo. A reason may be :ref:`required <dataverse.feature.require-embargo-reason>` in some Dataverse instances.
 This means that file previews and the ability to download files will be blocked. The effect is similar to when a file is restricted except that the embargo will end at the specified date without further action and during the embargo, requests for file access cannot be made. 
 Embargoes of files in a version 1.0 dataset may also affect the date shown in the dataset and file citations. The recommended practice is for the citation to reflect the date on which all embargoes on files in version 1.0 end. (Since Dataverse creates one persistent identifier per dataset and doesn't create new ones for each version, the publication of later versions, with or without embargoed files, does not affect the citation date.)
 
@@ -762,6 +763,8 @@ Once a dataset with embargoed files has been published, no further action is nee
 - "Rolling" embargoes on time-series data can be supported by publishing multiple dataset versions and adding new embargoes on the files added in that version. For example, every year, files containing the prior year's results can be added to a dataset and given an embargo ending one year later than the embargoes set in the last dataset version, and the new dataset version can then be published. The datafiles published in the different versions will become available when their individual embargoes expire at yearly intervals.
 
 As the primary use case of embargoes is to make the existence of data known now, with a promise (to a journal, project team, etc.) that the data itself will become available at a given future date, users cannot change an embargo once a dataset version is published. Dataverse instance administrators do have the ability to correct mistakes and make changes if/when circumstances warrant.
+
+.. _retention-periods:
 
 Retention Periods
 =================
@@ -847,21 +850,120 @@ Dataset Types
 
 .. note:: Development of the dataset types feature is ongoing. Please see https://github.com/IQSS/dataverse-pm/issues/307 for details.
 
-Out of the box, all datasets have a dataset type of "dataset". Superusers can add additional types such as "software" or "workflow" using the :ref:`api-add-dataset-type` API endpoint.
+The vision for dataset types is to have variations on datasets. The best documented use case is :ref:`review-datasets-user`, as explained below, but other types of datasets are possible such as software datasets (see :ref:`api-add-dataset-type` for an example) or workflow datasets.
 
-Once more than one type appears in search results, a facet called "Dataset Type" will appear allowing you to filter down to a certain type.
+Out of the box, all datasets have a dataset type of "dataset", which is the traditional research data related dataset in Dataverse. Superusers can add additional types using the :ref:`api-add-dataset-type` API endpoint. These additional dataset types cannot be used until a superuser has allowed them on a per-collection basis using the :ref:`collection-attributes-api` API endpoint (by passing ``allowedDatasetTypes``).
 
-If your installation is configured to use DataCite as a persistent ID (PID) provider, the appropriate type ("Dataset", "Software", "Workflow") will be sent to DataCite when the dataset is published for those three types.
+Dataset types can be listed, added, or deleted via API. See :ref:`api-dataset-types` in the API Guide for more.
 
-Currently, specifying a type for a dataset can only be done via API and only when the dataset is created. The type can't currently be changed afterward. For details, see the following sections of the API guide:
+Currently, specifying a type for a dataset can only be done via API and only when the dataset is created. (The type can't be changed afterward.) For details, see the following sections of the API guide:
 
 - :ref:`api-create-dataset-with-type` (Native API)
 - :ref:`api-semantic-create-dataset-with-type` (Semantic API)
 - :ref:`import-dataset-with-type`
 
-Dataset types can be listed, added, or deleted via API. See :ref:`api-dataset-types` in the API Guide for more.
+Once more than one type appears in dataset search results, a facet called "Dataset Type" will appear allowing you to filter down to a certain type.
 
-Dataset types can be linked with metadata blocks to make fields from those blocks available when datasets of that type are created or edited. See :ref:`api-link-dataset-type` and :ref:`list-metadata-blocks-for-a-collection` for details.
+Dataset types can be linked with metadata blocks to make fields from those blocks available when datasets of that type are created or edited (via API). See :ref:`api-link-dataset-type` and :ref:`list-metadata-blocks-for-a-collection` for details.
+
+Dataset types can change the "type" in Citation Style Language (CSL) output. See :ref:`get-citation-in-other-formats` for details.
+
+If your installation is configured to use DataCite as a persistent ID (PID) provider, the dataset type may be sent to DataCite as ``resourceTypeGeneral`` (see also `upstream schema <https://datacite-metadata-schema.readthedocs.io/en/latest/properties/resourcetype/>`_). See the table under :ref:`dataset-types-datacite` for details.
+
+.. _review-datasets-user:
+
+Review Datasets
+---------------
+
+.. note:: This is an experimental feature.
+
+.. _review-datasets-overview:
+
+Review Dataset Overview
+~~~~~~~~~~~~~~~~~~~~~~~
+
+Review datasets are a specialized type of dataset that can be used to review resources (such as datasets) in the Dataverse installation itself or resources in external data repositories.
+
+This feature is only available via API and only if it has been configured by a superuser for your collection. See :ref:`review-datasets-setup` for details.
+
+In the recommended setup, a collection is created that is managed by a research community, typically approved at the installation level.
+
+In a typical use case, the reviews will be generated by these research communities based on the aggregation of scores for a particular domain by community-identified experts. These scores are stored in a custom metadata block, a rubric. An additional metadata block is required to hold information about the review itself, such a pointer to the resource being reviewed.
+
+We recommend implementing a policy where there is only one review of a given resource per collection.
+
+Almost all functionality is the same between regular datasets and review datasets. Review datasets build upon existing dataset functionality such as custom metadata blocks, versioning, publishing workflows, permissions, and file handling.
+
+Review datasets build on the :ref:`dataset-types` feature, allowing users to choose a dataset type of "review", which leads to a couple differences from regular datasets.
+
+First, when multiple dataset types exist, a "Dataset Type" search facet appears that allows users to narrow results to the various kinds of dataset types that have been added, such as dataset, review, software, workflow, etc. (Under the "Collections, Datasets, Files" area, review datasets are considered datasets.)
+
+Second, when review datasets are published, different ``resourceType`` metadata is sent to DataCite. Review datasets send "Other" for the field ``resourceTypeGeneral`` ("Work Type" in the UI at https://commons.datacite.org) and "Review" as the ``resourceType`` value. See the table under :ref:`dataset-types-datacite` for details and comparison. Please note that we are not using the "PeerReview" for ``resourceTypeGeneral`` because it is (in our view) specific to scholarly communications and may carry related connotations.
+
+The following table summaries how regular datasets compare to review datasets.
+
+.. list-table:: Differences between regular and review datasets
+   :header-rows: 1
+   :stub-columns: 1
+   :align: left
+
+   * -
+     - Regular Dataset
+     - Review Dataset
+   * - Collections/Datasets/Files search facet
+     - dataset
+     - dataset
+   * - Dataset Type search facet
+     - dataset
+     - review
+   * - DataCite
+     - See table under :ref:`api-add-dataset-type`
+     - See table under :ref:`api-add-dataset-type`
+
+.. _creating-a-review-dataset:
+
+Creating a Review Dataset
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+You can only create a review dataset if setup has already been done by a superuser. See :ref:`review-datasets-setup` for details.
+
+Review Datasets can only be created via API. You have the following options:
+
+- :ref:`api-create-dataset-with-type` (Native API)
+
+  - Here is an example JSON file for reference: :download:`dataset-create-review.json <../_static/api/dataset-create-review.json>`.
+
+- :ref:`api-semantic-create-dataset-with-type` (Semantic API)
+- :ref:`import-dataset-with-type`
+
+When creating a review dataset you will likely need to fill in required fields like ``itemReviewedUrl`` as well as fields from one or more "rubric" metadata blocks, as described above under :ref:`review-datasets-overview`.
+
+If you point ``itemReviewedUrl`` at the URL form of a dataset (e.g. https://doi.org/10.5072/FK2/ABCDEF) that is in the same Dataverse installation as the review dataset, the review dataset is considered a local review and can be listed using the :ref:`api-list-reviews` API endpoint. These reviews appear in the Croissant metadata export if you enable the :ref:`dataverse.feature.croissant-with-local-reviews` feature flag.
+
+.. _dataset-types-datacite:
+
+Dataset Types and DataCite
+--------------------------
+
+Adding certain dataset types will result in a value other than "Dataset" being sent to DataCite (if you use DataCite) as shown in the table below.
+
+.. list-table:: Values sent to DataCite for resourceTypeGeneral by Dataset Type
+   :header-rows: 1
+   :stub-columns: 1
+   :align: left
+
+   * - Dataset Type
+     - Value sent to DataCite
+   * - dataset
+     - <resourceType resourceTypeGeneral="Dataset"/>
+   * - software
+     - <resourceType resourceTypeGeneral="Software"/>
+   * - workflow
+     - <resourceType resourceTypeGeneral="Workflow"/>
+   * - review
+     - <resourceType resourceTypeGeneral="Other">Review</resourceType>
+
+Note that the value for resourceType (which is either empty or "Review", as shown above) can be overridden by values in the "Data Type" (``kindOfData``) metadata field.
 
 .. |image1| image:: ./img/DatasetDiagram.png
    :class: img-responsive
@@ -870,8 +972,6 @@ Dataset types can be linked with metadata blocks to make fields from those block
 .. |file-upload-prov-button| image:: ./img/prov0.png
    :class: img-responsive
 .. |file-upload-prov-window| image:: ./img/prov1.png
-   :class: img-responsive
-.. |image-file-tree-view| image:: ./img/file-tree-view.png
    :class: img-responsive
 .. |cw-image1| image:: ./img/computational-workflow-diagram.png
    :class: img-responsive

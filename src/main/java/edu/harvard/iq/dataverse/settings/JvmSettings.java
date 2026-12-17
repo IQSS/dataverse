@@ -88,6 +88,7 @@ public enum JvmSettings {
     SCOPE_API(PREFIX, "api"),
     API_SIGNING_SECRET(SCOPE_API, "signing-secret"),
     API_ALLOW_INCOMPLETE_METADATA(SCOPE_API, "allow-incomplete-metadata"),
+    API_LAST_API_USE_INTERVAL(SCOPE_API, "last-api-use-interval"),
     // API: BLOCKED_API SETTINGS
     SCOPE_API_BLOCKED(SCOPE_API, "blocked"),
     API_BLOCKED_ENDPOINTS(SCOPE_API_BLOCKED, "endpoints"),
@@ -96,7 +97,12 @@ public enum JvmSettings {
     // API: MDC Citation updates
     SCOPE_API_MDC(SCOPE_API, "mdc"),
     API_MDC_UPDATE_MIN_DELAY_MS(SCOPE_API_MDC, "min-delay-ms"),
-    
+    GUESTBOOK_RESPONSE_SIGNEDURL_TIMEOUT_MINUTES(SCOPE_API, "guestbook-response-timeout-minutes"),
+    GUESTBOOK_RESPONSE_EXTERNAL_TOOL_TIMEOUT_MINUTES(SCOPE_API, "guestbook-response-external-tool-timeout-minutes"),
+    // API: Builtin user sign-up
+    SCOPE_API_SIGNUP(SCOPE_API, "signup"),
+    API_SIGNUP_RATE_LIMIT_PER_HOUR(SCOPE_API_SIGNUP, "rate-limit-per-hour"),
+    API_SIGNUP_ORCID_REDIRECT_URIS(SCOPE_API_SIGNUP, "orcid-redirect-uris"),
 
     // SIGNPOSTING SETTINGS
     SCOPE_SIGNPOSTING(PREFIX, "signposting"),
@@ -108,6 +114,10 @@ public enum JvmSettings {
     // This is a special placeholder-type setting entry, to be filled in by FeatureFlag entries during lookup.
     // Avoids adding flag entries twice.
     FEATURE_FLAG(SCOPE_FLAGS),
+    
+    // LEGACY BEHAVIOUR SETTINGS
+    SCOPE_LEGACY(PREFIX, "legacy"),
+    LEGACY_API_RESPONSE_MESSAGE_STYLE(SCOPE_LEGACY, "api-response-message-style"),
     
     // METADATA SETTINGS
     SCOPE_METADATA(PREFIX, "metadata"),
@@ -276,6 +286,11 @@ public enum JvmSettings {
     BAGIT_SOURCE_ORG_NAME(SCOPE_BAGIT_SOURCEORG, "name"),
     BAGIT_SOURCEORG_ADDRESS(SCOPE_BAGIT_SOURCEORG, "address"),
     BAGIT_SOURCEORG_EMAIL(SCOPE_BAGIT_SOURCEORG, "email"),
+    SCOPE_BAGIT_ZIP(SCOPE_BAGIT, "zip"),
+    BAGIT_ZIP_MAX_FILE_SIZE(SCOPE_BAGIT_ZIP, "max-file-size"),
+    BAGIT_ZIP_MAX_DATA_SIZE(SCOPE_BAGIT_ZIP, "max-data-size"),
+    BAGIT_ZIP_HOLEY(SCOPE_BAGIT_ZIP, "holey"),
+    BAGIT_ARCHIVE_ON_VERSION_UPDATE(SCOPE_BAGIT, "archive-on-version-update"),
 
     // STORAGE USE SETTINGS
     SCOPE_STORAGEUSE(PREFIX, "storageuse"),
@@ -302,6 +317,9 @@ public enum JvmSettings {
     SCOPE_LOCALCONTEXTS(PREFIX, "localcontexts"),
     LOCALCONTEXTS_URL(SCOPE_LOCALCONTEXTS, "url"),
     LOCALCONTEXTS_API_KEY(SCOPE_LOCALCONTEXTS, "api-key"),
+
+    // LEGACY SETTINGS
+    SCHEMAORG_IN_HTML_HEAD(SCOPE_LEGACY, "schemaorg-in-html-head"),
     
     // LinkedDataNotification
     SCOPE_LINKEDDATANOTIFICATION(PREFIX, "ldn"),
@@ -309,7 +327,7 @@ public enum JvmSettings {
     SCOPE_COARNOTIFY(SCOPE_LINKEDDATANOTIFICATION, "coar-notify"),
     SCOPE_COARNOTIFY_RELATIONSHIP_ANNOUNCEMENT(SCOPE_COARNOTIFY, "relationship-announcement"),
     COARNOTIFY_RELATIONSHIP_ANNOUNCEMENT_NOTIFY_SUPERUSERS_ONLY(SCOPE_COARNOTIFY_RELATIONSHIP_ANNOUNCEMENT, "notify-superusers-only"),
-    ;
+   ;
 
     private static final String SCOPE_SEPARATOR = ".";
     public static final String PLACEHOLDER_KEY = "%s";

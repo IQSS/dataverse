@@ -98,6 +98,10 @@ public class DownloadInstanceWriter implements MessageBodyWriter<DownloadInstanc
                     throw new NotFoundException("Datafile " + dataFile.getId() + ": Failed to locate and/or open physical file.");
                 }
 
+                if (di.getDownloadInfo().getFileMetadata() != null) {
+                    storageIO.setFileName(di.getDownloadInfo().getFileMetadata().getLabel());
+                }
+
                 
                 boolean redirectSupported = false;
                 String auxiliaryTag = null;
@@ -168,7 +172,7 @@ public class DownloadInstanceWriter implements MessageBodyWriter<DownloadInstanc
                                 if ("original".equals(di.getConversionParamValue())) {
                                     auxiliaryTag = StoredOriginalFile.SAVED_ORIGINAL_FILENAME_EXTENSION;
                                     auxiliaryType = dataFile.getOriginalFileFormat(); 
-                                    auxiliaryFileName = dataFile.getOriginalFileName();
+                                    auxiliaryFileName = dataFile.getOriginalFileName(di.getDownloadInfo().getFileMetadata());
                                 } else {
                                     // format conversions - can redirect, but only if 
                                     // it has been cached already. 
@@ -323,6 +327,7 @@ public class DownloadInstanceWriter implements MessageBodyWriter<DownloadInstanc
                             if ("original".equals(di.getConversionParamValue())) {
                                 logger.fine("stored original of an ingested file requested");
                                 storageIO = StoredOriginalFile.retreive(storageIO);
+                                storageIO.setFileName(dataFile.getOriginalFileName(di.getDownloadInfo().getFileMetadata()));
                             } else {
                                 // Other format conversions: 
                                 logger.fine("format conversion on a tabular file requested (" + di.getConversionParamValue() + ")");
@@ -642,7 +647,7 @@ public class DownloadInstanceWriter implements MessageBodyWriter<DownloadInstanc
         }
     }
     
-    // TODO: Return ".md" for "text/markdown" as well as other extensions in MimeTypeDetectionByFileExtension.properties
+    // TODO: Return file extensions for extensions in MimeTypeDetectionByFileExtension.properties and not supported by Tika
     private String getFileExtension(AuxiliaryFile auxFile) {
         String fileExtension = "";
         if (auxFile == null) {

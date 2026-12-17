@@ -1,6 +1,7 @@
 package edu.harvard.iq.dataverse.api;
 
 import edu.harvard.iq.dataverse.util.BundleUtil;
+import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import io.restassured.RestAssured;
 
 import static io.restassured.RestAssured.given;
@@ -20,6 +21,7 @@ import jakarta.json.JsonObjectBuilder;
 
 import static jakarta.ws.rs.core.Response.Status.*;
 import static org.hamcrest.Matchers.notNullValue;
+import static org.hamcrest.Matchers.nullValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.equalTo;
@@ -27,7 +29,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.hamcrest.CoreMatchers;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 public class UsersIT {
@@ -187,9 +188,9 @@ public class UsersIT {
         
         String pathToFile = "src/main/webapp/resources/images/dataverseproject.png";
 
-        JsonObjectBuilder json = Json.createObjectBuilder()
+        JsonObjectBuilder json = JsonUtil.createObjectBuilder()
                 .add("description", "my description")
-                .add("categories", Json.createArrayBuilder()
+                .add("categories", JsonUtil.createArrayBuilder()
                         .add("Data")
                 );
 
@@ -597,8 +598,7 @@ public class UsersIT {
                 .body("data.count", equalTo(2));
     }
 
-    // This test is disabled because it is only compatible with the containerized development environment and would cause the Jenkins job to fail.
-    @Disabled
+    @Test
     public void testRegisterOIDCUser() {
         // Set Up - Get the admin access token from the OIDC provider
         Response adminOidcLoginResponse = UtilIT.performKeycloakROPCLogin("admin", "admin");
@@ -671,7 +671,7 @@ public class UsersIT {
         );
         registerOidcUserResponse.then().assertThat()
                 .statusCode(BAD_REQUEST.getStatusCode())
-                .body("message", equalTo("Error parsing the POSTed User json: Invalid token=CURLYOPEN at (line no=1, column no=2, offset=1). Expected tokens are: [STRING]"));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("users.api.errors.invalidUserJson")));
 
         // Should return error when the provided User JSON is valid but the provided Bearer token is invalid
         registerOidcUserResponse = UtilIT.registerOidcUser(
@@ -768,7 +768,7 @@ public class UsersIT {
     }
 
     private Response convertUserFromBcryptToSha1(long idOfBcryptUserToConvert, String password) {
-        JsonObjectBuilder data = Json.createObjectBuilder();
+        JsonObjectBuilder data = JsonUtil.createObjectBuilder();
         data.add("builtinUserId", idOfBcryptUserToConvert);
         data.add("password", password);
         Response response = given()
@@ -776,6 +776,97 @@ public class UsersIT {
                 .body(data.build().toString())
                 .post("/api/admin/convertUserFromBcryptToSha1");
         return response;
+    }
+
+
+    @Test
+    public void testSignUpBuiltinUser() {
+        String username = "signup" + UUID.randomUUID().toString().substring(0, 8);
+        String email = username + "@mailinator.com";
+        String password = "Str0ngPassw0rd" + UUID.randomUUID().toString().substring(0, 4);
+
+        Response createSuperuser = UtilIT.createRandomUser();
+        String superuserUsername = UtilIT.getUsernameFromResponse(createSuperuser);
+        String superuserApiToken = UtilIT.getApiTokenFromResponse(createSuperuser);
+        UtilIT.makeSuperUser(superuserUsername).then().assertThat().statusCode(OK.getStatusCode());
+
+        String validJson = JsonUtil.createObjectBuilder()
+                .add("username", username)
+                .add("firstName", "Ada")
+                .add("lastName", "Lovelace")
+                .add("emailAddress", email)
+                .add("password", password)
+                .add("affiliation", "Harvard University")
+                .add("position", "Researcher")
+                .add("termsAccepted", true)
+                .build().toString();
+
+        Response signUp = UtilIT.signUpBuiltinUser(validJson);
+        signUp.prettyPrint();
+        signUp.then().assertThat()
+                .statusCode(CREATED.getStatusCode())
+                .body("data.identifier", equalTo("@" + username));
+
+        Response createdUser = UtilIT.getAuthenticatedUser(username, superuserApiToken);
+        createdUser.then().assertThat()
+                .statusCode(OK.getStatusCode())
+                .body("data.email", equalTo(email))
+                .body("data.affiliation", equalTo("Harvard University"))
+                .body("data.authenticationProviderId", equalTo("builtin"))
+                .body("data.authenticatedOrcid", nullValue());
+
+        Response duplicate = UtilIT.signUpBuiltinUser(validJson);
+        duplicate.then().assertThat()
+                .statusCode(BAD_REQUEST.getStatusCode())
+                .body("fieldErrors.username", equalTo(BundleUtil.getStringFromBundle("user.username.taken")))
+                .body("fieldErrors.emailAddress", equalTo(BundleUtil.getStringFromBundle("user.email.taken")));
+
+        String invalidJson = JsonUtil.createObjectBuilder()
+                .add("username", "not valid!")
+                .add("firstName", "")
+                .add("emailAddress", "not-an-email")
+                .add("password", "x")
+                .add("termsAccepted", false)
+                .build().toString();
+        Response invalid = UtilIT.signUpBuiltinUser(invalidJson);
+        invalid.prettyPrint();
+        invalid.then().assertThat()
+                .statusCode(BAD_REQUEST.getStatusCode())
+                .body("fieldErrors.username", equalTo(BundleUtil.getStringFromBundle("user.username.invalid")))
+                .body("fieldErrors.emailAddress", equalTo(BundleUtil.getStringFromBundle("oauth2.newAccount.emailInvalid")))
+                .body("fieldErrors.termsAccepted", equalTo(BundleUtil.getStringFromBundle("user.acccountterms.required")))
+                .body("fieldErrors.firstName", notNullValue())
+                .body("fieldErrors.lastName", notNullValue())
+                .body("fieldErrors.password", notNullValue());
+
+        String withRor = JsonUtil.createObjectBuilder()
+                .add("username", username + "x")
+                .add("firstName", "Ada")
+                .add("lastName", "Lovelace")
+                .add("emailAddress", "x" + email)
+                .add("password", password)
+                .add("affiliationRor", "https://ror.org/03vek6s52")
+                .add("termsAccepted", true)
+                .build().toString();
+        UtilIT.signUpBuiltinUser(withRor).then().assertThat()
+                .statusCode(BAD_REQUEST.getStatusCode())
+                .body("message", equalTo(BundleUtil.getStringFromBundle("users.api.signup.errors.affiliationRorNotSupported")));
+
+        String withInvalidOrcidToken = JsonUtil.createObjectBuilder()
+                .add("username", username + "y")
+                .add("firstName", "Ada")
+                .add("lastName", "Lovelace")
+                .add("emailAddress", "y" + email)
+                .add("password", password)
+                .add("orcidToken", "not-a-valid-token")
+                .add("termsAccepted", true)
+                .build().toString();
+        UtilIT.signUpBuiltinUser(withInvalidOrcidToken).then().assertThat()
+                .statusCode(BAD_REQUEST.getStatusCode())
+                .body("fieldErrors.orcid", equalTo(BundleUtil.getStringFromBundle("users.api.signup.errors.orcidTokenInvalid")));
+
+        UtilIT.deleteUser(username).then().assertThat().statusCode(OK.getStatusCode());
+        UtilIT.deleteUser(superuserUsername).then().assertThat().statusCode(OK.getStatusCode());
     }
 
 }

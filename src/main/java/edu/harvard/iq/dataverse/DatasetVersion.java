@@ -1,21 +1,22 @@
 package edu.harvard.iq.dataverse;
 
-import edu.harvard.iq.dataverse.settings.JvmSettings;
-import edu.harvard.iq.dataverse.util.MarkupChecker;
-import edu.harvard.iq.dataverse.util.PersonOrOrgUtil;
-import edu.harvard.iq.dataverse.util.BundleUtil;
-import edu.harvard.iq.dataverse.util.DataFileComparator;
 import edu.harvard.iq.dataverse.DatasetFieldType.FieldType;
 import edu.harvard.iq.dataverse.branding.BrandingUtil;
 import edu.harvard.iq.dataverse.dataset.DatasetUtil;
 import edu.harvard.iq.dataverse.license.License;
-import edu.harvard.iq.dataverse.util.FileUtil;
-import edu.harvard.iq.dataverse.util.StringUtil;
-import edu.harvard.iq.dataverse.util.SystemConfig;
-import edu.harvard.iq.dataverse.util.DateUtil;
+import edu.harvard.iq.dataverse.settings.JvmSettings;
+import edu.harvard.iq.dataverse.util.*;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import edu.harvard.iq.dataverse.util.json.NullSafeJsonBuilder;
 import edu.harvard.iq.dataverse.workflows.WorkflowComment;
+import jakarta.json.*;
+import jakarta.persistence.*;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+import jakarta.validation.constraints.Size;
+import org.apache.commons.lang3.StringUtils;
+
 import java.io.Serializable;
 import java.net.MalformedURLException;
 import java.net.URI;
@@ -28,39 +29,6 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
-import jakarta.json.Json;
-import jakarta.json.JsonArray;
-import jakarta.json.JsonArrayBuilder;
-import jakarta.json.JsonObject;
-import jakarta.json.JsonObjectBuilder;
-import jakarta.persistence.CascadeType;
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.EnumType;
-import jakarta.persistence.Enumerated;
-import jakarta.persistence.GeneratedValue;
-import jakarta.persistence.GenerationType;
-import jakarta.persistence.Id;
-import jakarta.persistence.Index;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.NamedQueries;
-import jakarta.persistence.NamedQuery;
-import jakarta.persistence.OneToMany;
-import jakarta.persistence.OneToOne;
-import jakarta.persistence.OrderBy;
-import jakarta.persistence.Table;
-import jakarta.persistence.Temporal;
-import jakarta.persistence.TemporalType;
-import jakarta.persistence.Transient;
-import jakarta.persistence.UniqueConstraint;
-import jakarta.persistence.Version;
-import jakarta.validation.ConstraintViolation;
-import jakarta.validation.Validation;
-import jakarta.validation.Validator;
-import jakarta.validation.constraints.Size;
-import org.apache.commons.lang3.StringUtils;
-
 /**
  *
  * @author skraffmiller
@@ -70,8 +38,6 @@ import org.apache.commons.lang3.StringUtils;
     @NamedQuery(name = "DatasetVersion.findUnarchivedReleasedVersion",
                query = "SELECT OBJECT(o) FROM DatasetVersion AS o WHERE o.dataset.harvestedFrom IS NULL and o.releaseTime IS NOT NULL and o.archivalCopyLocation IS NULL"
     ), 
-    @NamedQuery(name = "DatasetVersion.findById", 
-                query = "SELECT o FROM DatasetVersion o LEFT JOIN FETCH o.fileMetadatas WHERE o.id=:id"), 
     @NamedQuery(name = "DatasetVersion.findByDataset",
                 query = "SELECT o FROM DatasetVersion o WHERE o.dataset.id=:datasetId ORDER BY o.versionNumber DESC, o.minorVersionNumber DESC"),
     @NamedQuery(name = "DatasetVersion.findByDesiredStatesAndDataset",
@@ -132,6 +98,7 @@ public class DatasetVersion implements Serializable {
     public static final String ARCHIVAL_STATUS_PENDING = "pending";
     public static final String ARCHIVAL_STATUS_SUCCESS = "success";
     public static final String ARCHIVAL_STATUS_FAILURE = "failure";
+    public static final String ARCHIVAL_STATUS_OBSOLETE = "obsolete";
     
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -167,7 +134,7 @@ public class DatasetVersion implements Serializable {
     private Dataset dataset;
 
     @OneToMany(mappedBy = "datasetVersion", cascade = {CascadeType.REMOVE, CascadeType.MERGE, CascadeType.PERSIST})
-    @OrderBy("label") // this is not our preferred ordering, which is with the AlphaNumericComparator, but does allow the files to be grouped by category
+    @OrderBy("label, id") // this is not our preferred ordering, which is with the AlphaNumericComparator, but does allow the files to be grouped by category; adding id, to avoid ambiguity when there are duplicate filenames. (L.A., 05-2026)
     private List<FileMetadata> fileMetadatas = new ArrayList();
     
     @OneToOne(cascade = {CascadeType.MERGE, CascadeType.PERSIST, CascadeType.REMOVE}, orphanRemoval=true)
@@ -231,8 +198,12 @@ public class DatasetVersion implements Serializable {
     @Transient
     private DatasetVersionDifference dvd;
     
+    //The Json version of the archivalCopyLocation string
     @Transient 
-    private JsonObject archivalStatus;
+    private JsonObject archivalCopyLocationJson;
+
+    @Transient
+    private Boolean hasFiles = null;
     
     public Long getId() {
         return this.id;
@@ -383,25 +354,25 @@ public class DatasetVersion implements Serializable {
     public String getArchivalCopyLocationStatus() {
         populateArchivalStatus(false);
         
-        if(archivalStatus!=null) {
-            return archivalStatus.getString(ARCHIVAL_STATUS);
+        if(archivalCopyLocationJson!=null) {
+            return archivalCopyLocationJson.getString(ARCHIVAL_STATUS);
         } 
         return null;
     }
     public String getArchivalCopyLocationMessage() {
         populateArchivalStatus(false);
-        if(archivalStatus!=null) {
-            return archivalStatus.getString(ARCHIVAL_STATUS_MESSAGE);
+        if(archivalCopyLocationJson!=null && archivalCopyLocationJson.containsKey(ARCHIVAL_STATUS_MESSAGE)) {
+            return archivalCopyLocationJson.getString(ARCHIVAL_STATUS_MESSAGE);
         } 
         return null;
     }
     
     private void populateArchivalStatus(boolean force) {
-        if(archivalStatus ==null || force) {
+        if(archivalCopyLocationJson ==null || force) {
             if(archivalCopyLocation!=null) {
                 try {
-            archivalStatus = JsonUtil.getJsonObject(archivalCopyLocation);
-                } catch(Exception e) {
+                    archivalCopyLocationJson = JsonUtil.getJsonObject(archivalCopyLocation);
+                } catch (Exception e) {
                     logger.warning("DatasetVersion id: " + id + "has a non-JsonObject value, parsing error: " + e.getMessage());
                     logger.fine(archivalCopyLocation);
                 }
@@ -412,6 +383,15 @@ public class DatasetVersion implements Serializable {
     public void setArchivalCopyLocation(String location) {
         this.archivalCopyLocation = location;
         populateArchivalStatus(true);
+    }
+
+    // Convenience method to just change the status without changing the location
+    public void setArchivalStatusOnly(String status) {
+        populateArchivalStatus(false);
+        JsonObjectBuilder job = JsonUtil.createObjectBuilder(archivalCopyLocationJson);
+        job.add(DatasetVersion.ARCHIVAL_STATUS, status);
+        archivalCopyLocationJson = job.build();
+        archivalCopyLocation = JsonUtil.prettyPrint(archivalCopyLocationJson);
     }
 
     public String getDeaccessionLink() {
@@ -706,23 +686,7 @@ public class DatasetVersion implements Serializable {
             */
             
             for (FileMetadata fm : this.getFileMetadatas()) {
-                FileMetadata newFm = new FileMetadata();
-                // TODO: 
-                // the "category" will be removed, shortly. 
-                // (replaced by multiple, tag-like categories of 
-                // type DataFileCategory) -- L.A. beta 10
-                //newFm.setCategory(fm.getCategory());
-                // yep, these are the new categories:
-                newFm.setCategories(fm.getCategories());
-                newFm.setDescription(fm.getDescription());
-                newFm.setLabel(fm.getLabel());
-                newFm.setDirectoryLabel(fm.getDirectoryLabel());
-                newFm.setRestricted(fm.isRestricted());
-                newFm.setDataFile(fm.getDataFile());
-                newFm.setDatasetVersion(dsv);
-                newFm.setProvFreeForm(fm.getProvFreeForm());
-                
-                dsv.getFileMetadatas().add(newFm);
+                fm.createCopyInVersion(dsv);
             }
             
             if (this.getTermsOfUseAndAccess()!= null){
@@ -837,7 +801,7 @@ public class DatasetVersion implements Serializable {
     /**
      * @return A string with the description of the dataset as-is from the
      * database (if available, or empty string) without passing it through
-     * methods such as stripAllTags, sanitizeBasicHTML or similar.
+     * methods such as plainTextWithAllTagsStripped, sanitizeBasicHTML or similar.
      */
     public String getDescription() {
         for (DatasetField dsf : this.getDatasetFields()) {
@@ -881,10 +845,10 @@ public class DatasetVersion implements Serializable {
 
     /**
      * @return Strip out all A string with the description of the dataset that
-     * has been passed through the stripAllTags method to remove all HTML tags.
+     * has been passed through the plainTextWithAllTagsStripped method to remove all HTML tags.
      */
     public String getDescriptionPlainText() {
-        return MarkupChecker.stripAllTags(getDescription());
+        return MarkupChecker.plainTextWithAllTagsStripped(getDescription());
     }
 
     /* This method is (only) used in creating schema.org json-jd where Google requires a text description <5000 chars.
@@ -895,7 +859,7 @@ public class DatasetVersion implements Serializable {
         List<String> plainTextDescriptions = new ArrayList<String>();
         
         for (String htmlDescription : getDescriptions()) {
-            plainTextDescriptions.add(MarkupChecker.stripAllTags(htmlDescription));
+            plainTextDescriptions.add(MarkupChecker.plainTextWithAllTagsStripped(htmlDescription));
         }
         String description = String.join("\n", plainTextDescriptions);
         if (description.length() >= 5000) {
@@ -1342,16 +1306,16 @@ public class DatasetVersion implements Serializable {
                     String[] coverageItem = null;
                     for (DatasetField subField : geoCoverage.getChildDatasetFields()) {
                         if (subField.getDatasetFieldType().getName().equals(DatasetFieldConstant.country)) {
-                            country = subField.getDisplayValue();
+                            country = subField.getValue();
                         }
                         if (subField.getDatasetFieldType().getName().equals(DatasetFieldConstant.state)) {
-                            state = subField.getDisplayValue();
+                            state = subField.getValue();
                         }
                         if (subField.getDatasetFieldType().getName().equals(DatasetFieldConstant.city)) {
-                            city = subField.getDisplayValue();
+                            city = subField.getValue();
                         }
                         if (subField.getDatasetFieldType().getName().equals(DatasetFieldConstant.otherGeographicCoverage)) {
-                            other = subField.getDisplayValue();
+                            other = subField.getValue();
                         }
 
                         coverageItem = new String[]{country, state, city, other};
@@ -1897,16 +1861,16 @@ public class DatasetVersion implements Serializable {
         if (jsonLd != null) {
             return jsonLd;
         }
-        JsonObjectBuilder job = Json.createObjectBuilder();
+        JsonObjectBuilder job = JsonUtil.createObjectBuilder();
         job.add("@context", "http://schema.org");
         job.add("@type", "Dataset");
         // Note that whenever you use "@id" you should also use "identifier" and vice versa.
         job.add("@id", this.getDataset().getPersistentURL());
         job.add("identifier", this.getDataset().getPersistentURL());
         job.add("name", this.getTitle());
-        JsonArrayBuilder authors = Json.createArrayBuilder();
+        JsonArrayBuilder authors = JsonUtil.createArrayBuilder();
         for (DatasetAuthor datasetAuthor : this.getDatasetAuthors()) {
-            JsonObjectBuilder author = Json.createObjectBuilder();
+            JsonObjectBuilder author = JsonUtil.createObjectBuilder();
             String name = datasetAuthor.getName().getDisplayValue();
             String identifierAsUrl = datasetAuthor.getIdentifierAsUrl();
             DatasetField authorAffiliation = datasetAuthor.getAffiliation();
@@ -1928,7 +1892,7 @@ public class DatasetVersion implements Serializable {
                     author.add("familyName", familyName);
                 }
                 if (!StringUtil.isEmpty(affiliation)) {
-                    author.add("affiliation", Json.createObjectBuilder().add("@type", "Organization").add("name", affiliation));
+                    author.add("affiliation", JsonUtil.createObjectBuilder().add("@type", "Organization").add("name", affiliation));
                 }
                 //Currently all possible identifier URLs are for people not Organizations
                 if(identifierAsUrl != null) {
@@ -1942,7 +1906,7 @@ public class DatasetVersion implements Serializable {
                 // Organization
                 author.add("@type", "Organization");
                 if (!StringUtil.isEmpty(affiliation)) {
-                    author.add("parentOrganization", Json.createObjectBuilder().add("@type", "Organization").add("name", affiliation));
+                    author.add("parentOrganization", JsonUtil.createObjectBuilder().add("@type", "Organization").add("name", affiliation));
                 }
             }
             // Both cases
@@ -1997,7 +1961,7 @@ public class DatasetVersion implements Serializable {
          * metadata fields for the version. -- L.A. 
          * (see #2243 for details/discussion/feedback from Google)
          */
-        JsonArrayBuilder keywords = Json.createArrayBuilder();
+        JsonArrayBuilder keywords = JsonUtil.createArrayBuilder();
         
         for (String subject : this.getDatasetSubjects()) {
             keywords.add(subject);
@@ -2027,7 +1991,7 @@ public class DatasetVersion implements Serializable {
          */
         List<DatasetRelPublication> relatedPublications = getRelatedPublications();
         if (!relatedPublications.isEmpty()) {
-            JsonArrayBuilder jsonArrayBuilder = Json.createArrayBuilder();
+            JsonArrayBuilder jsonArrayBuilder = JsonUtil.createArrayBuilder();
             for (DatasetRelPublication relatedPub : relatedPublications) {
                 boolean addToArray = false;
                 String pubCitation = relatedPub.getText();
@@ -2035,7 +1999,7 @@ public class DatasetVersion implements Serializable {
                 if (pubCitation != null || pubUrl != null) {
                     addToArray = true;
                 }
-                JsonObjectBuilder citationEntry = Json.createObjectBuilder();
+                JsonObjectBuilder citationEntry = JsonUtil.createObjectBuilder();
                 citationEntry.add("@type", "CreativeWork");
                 if (pubCitation != null) {
                     citationEntry.add("name", pubCitation);
@@ -2062,7 +2026,7 @@ public class DatasetVersion implements Serializable {
         
         List<String> timePeriodsCovered = this.getTimePeriodsCovered();
         if (timePeriodsCovered.size() > 0) {
-            JsonArrayBuilder temporalCoverage = Json.createArrayBuilder();
+            JsonArrayBuilder temporalCoverage = JsonUtil.createArrayBuilder();
             for (String timePeriod : timePeriodsCovered) {
                 temporalCoverage.add(timePeriod);
             }
@@ -2087,7 +2051,7 @@ public class DatasetVersion implements Serializable {
         
         String installationBrandName = BrandingUtil.getInstallationBrandName();
         
-        job.add("includedInDataCatalog", Json.createObjectBuilder()
+        job.add("includedInDataCatalog", JsonUtil.createObjectBuilder()
                 .add("@type", "DataCatalog")
                 .add("name", installationBrandName)
                 .add("url", SystemConfig.getDataverseSiteUrlStatic())
@@ -2097,18 +2061,18 @@ public class DatasetVersion implements Serializable {
          * Both "publisher" and "provider" are included but they have the same
          * values. Some services seem to prefer one over the other.
          */
-        job.add("publisher", Json.createObjectBuilder()
+        job.add("publisher", JsonUtil.createObjectBuilder()
                 .add("@type", "Organization")
                 .add("name", installationBrandName)
         );
-        job.add("provider", Json.createObjectBuilder()
+        job.add("provider", JsonUtil.createObjectBuilder()
                 .add("@type", "Organization")
                 .add("name", installationBrandName)
         );
 
         List<String> funderNames = getFunders();
         if (!funderNames.isEmpty()) {
-            JsonArrayBuilder funderArray = Json.createArrayBuilder();
+            JsonArrayBuilder funderArray = JsonUtil.createArrayBuilder();
             for (String funderName : funderNames) {
                 JsonObjectBuilder funder = NullSafeJsonBuilder.jsonObjectBuilder();
                 funder.add("@type", "Organization");
@@ -2121,7 +2085,7 @@ public class DatasetVersion implements Serializable {
         boolean commaSeparated = true;
         List<String> spatialCoverages = getSpatialCoverages(commaSeparated);
         if (!spatialCoverages.isEmpty()) {
-            JsonArrayBuilder spatialArray = Json.createArrayBuilder();
+            JsonArrayBuilder spatialArray = JsonUtil.createArrayBuilder();
             for (String spatialCoverage : spatialCoverages) {
                 spatialArray.add(spatialCoverage);
             }
@@ -2130,7 +2094,7 @@ public class DatasetVersion implements Serializable {
 
         List<FileMetadata> fileMetadatasSorted = getFileMetadatasSorted();
         if (fileMetadatasSorted != null && !fileMetadatasSorted.isEmpty()) {
-            JsonArrayBuilder fileArray = Json.createArrayBuilder();
+            JsonArrayBuilder fileArray = JsonUtil.createArrayBuilder();
             String dataverseSiteUrl = SystemConfig.getDataverseSiteUrlStatic();
             for (FileMetadata fileMetadata : fileMetadatasSorted) {
                 JsonObjectBuilder fileObject = NullSafeJsonBuilder.jsonObjectBuilder();
@@ -2141,13 +2105,13 @@ public class DatasetVersion implements Serializable {
                 fileObject.add("name", fileMetadata.getLabel());
                 fileObject.add("encodingFormat", fileMetadata.getDataFile().getContentType());
                 fileObject.add("contentSize", fileMetadata.getDataFile().getFilesize());
-                fileObject.add("description", MarkupChecker.stripAllTags(fileMetadata.getDescription()));
+                fileObject.add("description", MarkupChecker.plainTextWithAllTagsStripped(fileMetadata.getDescription()));
                 fileObject.add("@id", filePidUrlAsString);
                 fileObject.add("identifier", filePidUrlAsString);
                 boolean hideFilesBoolean = JvmSettings.HIDE_SCHEMA_DOT_ORG_DOWNLOAD_URLS.lookupOptional(Boolean.class).orElse(false);
                 if (!hideFilesBoolean) {
                     String nullDownloadType = null;
-                    fileObject.add("contentUrl", dataverseSiteUrl + FileUtil.getFileDownloadUrlPath(nullDownloadType, fileMetadata.getDataFile().getId(), false, fileMetadata.getId()));
+                    fileObject.add("contentUrl", dataverseSiteUrl + FileUtil.getFileDownloadUrlPath(nullDownloadType, fileMetadata.getDataFile().getId(), false, fileMetadata.getId(), null));
                 }
                 fileArray.add(fileObject);
             }
@@ -2156,7 +2120,7 @@ public class DatasetVersion implements Serializable {
         jsonLd = job.build().toString();
 
         //Most fields above should be stripped/sanitized but, since this is output in the dataset page as header metadata, do a final sanitize step to make sure
-        jsonLd = MarkupChecker.stripAllTags(jsonLd);
+        jsonLd = MarkupChecker.plainTextWithAllTagsStripped(jsonLd);
 
         return jsonLd;
     }
@@ -2228,6 +2192,13 @@ public class DatasetVersion implements Serializable {
         }
 
         this.versionNote = note;
+    }
+
+    public Boolean hasFiles() {
+        return hasFiles;
+    }
+    public void setHasFiles(Boolean hasFiles) {
+        this.hasFiles =  hasFiles;
     }
 }
 

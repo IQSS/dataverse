@@ -12,7 +12,7 @@ These instructions are oriented around Docker but the "classic" instructions we 
 Quickstart
 ----------
 
-First, install Java 17, Maven, and Docker.
+First, install Java 21, Maven, and Docker.
 
 After cloning the `dataverse repo <https://github.com/IQSS/dataverse>`_, run this:
 
@@ -20,11 +20,13 @@ After cloning the `dataverse repo <https://github.com/IQSS/dataverse>`_, run thi
 
 (Note that if you are Windows, you must run the command above in `WSL <https://learn.microsoft.com/windows/wsl>`_ rather than cmd.exe. See :doc:`windows`.)
 
-After some time you should be able to log in:
+After some time you should be able to log in to the classic, Java Server Faces (JSF) user interface:
 
 - url: http://localhost:8080
 - username: dataverseAdmin
 - password: admin1
+
+You are encouraged to also run, use, and hack on the modern, React-based, Single Page Application (SPA) web interface, which makes use of the backend services you just started in Docker. See https://github.com/IQSS/dataverse-frontend for details on building and starting the new UI.
 
 Detailed Steps
 --------------
@@ -32,9 +34,9 @@ Detailed Steps
 Install Java
 ~~~~~~~~~~~~
 
-The recommended version is Java 17 because it's the version we test with. See https://github.com/IQSS/dataverse/pull/9764.
+The recommended version is Java 21 because it's the version we test with. See https://github.com/IQSS/dataverse/pull/12043.
 
-On Mac and Windows, we suggest using `SDKMAN <https://sdkman.io>`_ to install Temurin (Eclipe's name for its OpenJDK distribution). Type ``sdk install java 17`` and then hit the "tab" key until you get to a version that ends with ``-tem`` and then hit enter.
+On Mac and Windows, we suggest using `SDKMAN <https://sdkman.io>`_ to install Temurin (Eclipe's name for its OpenJDK distribution). Type ``sdk install java 21`` and then hit the "tab" key until you get to a version that ends with ``-tem`` and then hit enter. If you don't set this version as the default, you will need to type ``sdk use java 21`` and then hit the tab to autocomplete the version.
 
 Alternatively you can download Temurin from https://adoptium.net (formerly `AdoptOpenJDK <https://adoptopenjdk.net>`_).
 

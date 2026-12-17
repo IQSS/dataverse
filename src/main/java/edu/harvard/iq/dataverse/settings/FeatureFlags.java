@@ -31,6 +31,16 @@ public enum FeatureFlags {
      */
     API_SESSION_AUTH("api-session-auth"),
     /**
+     * Enables CSRF hardening for session-cookie API authentication. A request authenticated
+     * by session cookie from a fully authenticated user must carry an Origin or Referer
+     * header matching the site origin. A mismatched header is rejected with 403; a request
+     * carrying neither header falls back to guest access.
+     *
+     * @apiNote Raise flag by setting "dataverse.feature.api-session-auth-hardening"
+     * @since Dataverse 6.13
+     */
+    API_SESSION_AUTH_HARDENING("api-session-auth-hardening"),
+    /**
      * Enables API authentication via Bearer Token.
      * @apiNote Raise flag by setting "dataverse.feature.api-bearer-auth"
      * @since Dataverse 5.14:
@@ -97,6 +107,17 @@ public enum FeatureFlags {
      * @since Dataverse 6.8:
      */
     API_BEARER_AUTH_USE_OAUTH_USER_ON_ID_MATCH("api-bearer-auth-use-oauth-user-on-id-match"),
+
+    /**
+     * When creating a dataset via API, if neither a license nor any terms of use are provided,
+     * the system normally assigns the default license.
+     *
+     * <p>If this feature flag is enabled, no license is assigned (and no terms) in this case.</p>
+     *
+     * @apiNote Raise flag by setting "dataverse.feature.do-not-assume-default-license"
+     * @since Dataverse 6.12
+     */
+    DO_NOT_ASSUME_DEFAULT_LICENSE("do-not-assume-default-license"),
 
     /**
      * For published (public) objects, don't use a join when searching Solr. 
@@ -249,8 +270,76 @@ public enum FeatureFlags {
      * @since Dataverse 6.9
      */ 
     ONLY_UPDATE_DATACITE_WHEN_NEEDED("only-update-datacite-when-needed"),
+    
+    /**
+     * Historically, success messages have returned success messages as {data:{message:...}}.
+     * Error messages have been return as either {message:...} or {message:{message:...}}.
+     * While the alignment of error messages is opt-out (see {@link JvmSettings#LEGACY_API_RESPONSE_MESSAGE_STYLE},
+     * changing the response format of ~230 success responses may cause a lot of friction.
+     * This feature flag makes sure any early adopters can change to the unified response layout,
+     * and it will graduate to the new default later.
+     *
+     * @apiNote Raise flag by setting "dataverse.feature.unify-api-response-message-style"
+     * @since Dataverse 6.12
+     */
+    UNIFY_API_RESPONSE_MESSAGE_STYLE("unify-api-response-message-style"),
+    
+    /** Require Embargo Reason. By default, adding a reason when embargoing is optional. This 
+     * flag makes a reason required, both in the UI and API.
+     */
+    REQUIRE_EMBARGO_REASON("require-embargo-reason"),
 
+    /**
+     * The croissant and croissantSlim metadata export formats can include an extra
+     * "reviews" array if local reviews exist.
+     */
+    CROISSANT_WITH_LOCAL_REVIEWS("croissant-with-local-reviews"),
+
+    /**
+     * Experimental: Allow Locally FAIR Data. With Locally FAIR, access to a
+     * collection and published data in it are restricited to people/groups
+     * specified. For a non-privileged user, the collection, datasets, and files
+     * will not be returned in search results, requests to access the relevant pages
+     * will fail with 404 responses, etc. This functionality is explicitly
+     * experimental at present and will be confusing and/or ineffective if other
+     * settings for the collection, datasets, files are not appopriate for Locally
+     * FAIR data. For example, using DataCite DOIs results in the datasets (and
+     * files is configured) being reported to DataCite and thus the fact of their
+     * existence and their metadata would be visible despite the Locally FAIR
+     * restriction. See the Guides for further considerations.
+     *
+     * @apiNote Raise flag by setting
+     *          "dataverse.feature.allow-locally-fair-data"
+     * @since Dataverse 6.10
+     */
+    ALLOW_LOCALLY_FAIR_DATA("allow-locally-fair-data"),
+
+    /**
+     * Enables the unauthenticated sign-up API endpoint (POST /api/users/signup)
+     * that lets new users create a builtin account, e.g. from the SPA sign-up form.
+     * Like the JSF sign-up page, the endpoint also honors the :AllowSignUp setting.
+     *
+     * @apiNote Raise flag by setting
+     *          "dataverse.feature.api-builtin-user-signup"
+     * @since Dataverse 6.13
+     */
+    API_BUILTIN_USER_SIGNUP("api-builtin-user-signup"),
+
+    /**
+     * By default, the lastApiUseTime timestamp of an authenticated user is updated
+     * in the database on every authenticated API call. With this flag enabled, the
+     * timestamp is only updated if the currently recorded value is older than the
+     * interval configured with {@link JvmSettings#API_LAST_API_USE_INTERVAL}
+     * (3600 seconds by default). This avoids an UPDATE on the authenticateduser
+     * table after every call when a client makes frequent API requests.
+     *
+     * @apiNote Raise flag by setting
+     *          "dataverse.feature.delay-lastapiuse-update"
+     * @since Dataverse 6.13
+     */
+    DELAY_LASTAPIUSE_UPDATE("delay-lastapiuse-update"),
     ;
+    
     
     final String flag;
     final boolean defaultStatus;
@@ -284,6 +373,17 @@ public enum FeatureFlags {
      */
     public boolean enabled() {
         return JvmSettings.FEATURE_FLAG.lookupOptional(Boolean.class, flag).orElse(defaultStatus);
+    }
+    
+    /**
+     * Returns the scoped configuration key for this feature flag.
+     * The key is constructed by inserting the flag name into the {@link JvmSettings#FEATURE_FLAG} pattern,
+     * resulting in a string of the form "dataverse.feature.{flag}".
+     *
+     * @return the scoped configuration key as a String
+     */
+    public String getScopedKey() {
+        return JvmSettings.FEATURE_FLAG.insert(flag);
     }
 
 }

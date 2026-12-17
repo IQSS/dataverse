@@ -54,7 +54,7 @@ body .ui-widget {font-size: inherit;}
 
 footer {height:0px; color:#767676;}
 #dvfooter {padding-top:60px;}
-#dvfooter.widget-view {position:fixed; left:0; bottom:0; margin:0; padding:4px 0 0 0; min-height:44p; height:auto; background:#fff;}
+#dvfooter.widget-view {position:fixed; left:0; bottom:0; margin:0; padding:4px 0 0 0; min-height:44px; height:auto; background:#fff;}
 #dvfooter .poweredbylogo {text-align:right;}
 #dvfooter .poweredbylogo span {font-size:.85em;margin-right:.3em;}
 #dvfooter .version {vertical-align:bottom;white-space:nowrap;}
@@ -109,6 +109,22 @@ td.col-select-width, th.col-select-width {width:36px;}
 .clear-both {clear:both;}
 
 table.selectManyCheckboxBlock input {margin-right:4px;}
+
+/* Controlled Vocabulary Autocomplete / Slow Mode */
+.vocab-slow-link {
+    font-size: 0.85em;
+    color: #666;
+    display: block;
+    margin-top: 4px;
+    text-align: right;
+}
+.vocab-slow-link:hover {
+    color: #333;
+    text-decoration: underline;
+}
+body .no-selectall .ui-selectcheckboxmenu-header .ui-chkbox {
+    display: none;
+}
 table.selectManyCheckboxBlock label {font-weight:normal;}
 .normal-text {font-weight:normal;}
 .normal-text input {margin-right:4px;}
@@ -228,7 +244,7 @@ body.widget-view #dataverse-header-block {padding-top:0px;}
 #dataverseHeader .dataverseHeaderCell.dataverseHeaderLogo img {max-width:100px; max-height:100px;}
 #dataverseHeader .dataverseHeaderName {padding:2em 1em 2em 0em;}
 #dataverseHeader .dataverseHeaderName .dataverseHeaderDataverseName {font-size: 1.3em;}
-#dataverseHeader .dataverseHeaderName span.label.label-unpublished {vertical-align:text-top; line-height: normal; margin-left:1em;}
+#dataverseHeader .dataverseHeaderName span.label {line-height: normal; margin-left:.5em;}
 #dataverseHeader .dataverseHeaderTagline {padding-left:2em; font-size:1.3em;}
 #dataverseHeader .dataverseHeaderLink {padding-left:2em;}
 #dataverseHeader .dataverseHeaderName .dataverseHeaderDataverseName h1 {
@@ -597,6 +613,84 @@ div[id$='roleDisplay'] span.label, div[id$='roleDetails'] span.label {display:in
 /* -------- THEME/THUMBNAIL UPLOAD -------- */
 .uploadNewLogo {width: 85%;}
 
+.thumbnail-data-scroller .ui-datascroller-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+}
+.thumbnail-data-scroller .ui-datascroller-item {
+    width: 33.3333%;
+    padding: 6px;
+    box-sizing: border-box;
+}
+.thumbnail-candidate {
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 6px;
+    min-height: 120px;
+    transition: background-color 0.2s, border-color 0.2s;
+}
+.thumbnail-candidate:hover {
+    background-color: #f5f5f5;
+    border-color: #ddd;
+}
+.thumbnail-candidate label {
+    display: block;
+    cursor: pointer;
+    font-weight: normal;
+    margin: 0;
+}
+.thumbnail-candidate input[type="radio"] {
+    position: static;
+    margin: 0 0 6px 0;
+    cursor: pointer;
+}
+.thumbnail-candidate .thumb-img-container {
+    height: 64px;
+    width: 64px;
+    margin: 0 auto 5px auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: #f7f7f9;
+    border: 1px solid #e3e3e3;
+    border-radius: 4px;
+    position: relative;
+    overflow: hidden;
+}
+.thumbnail-candidate .thumb-spinner {
+    width: 22px;
+    height: 22px;
+    border: 2px solid #ddd;
+    border-top-color: #337ab7;
+    border-radius: 50%;
+    animation: thumb-spin 0.8s linear infinite;
+    position: absolute;
+    z-index: 1;
+}
+@keyframes thumb-spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+.thumbnail-candidate .thumb-img-container img {
+    max-height: 64px;
+    max-width: 64px;
+    object-fit: contain;
+    position: relative;
+    z-index: 2;
+    opacity: 0;
+    transition: opacity 0.2s ease-in;
+}
+.thumbnail-candidate .thumb-img-container img.loaded {
+    opacity: 1;
+}
+.thumbnail-candidate .thumb-filename {
+    display: block;
+    word-break: break-all;
+}
+
 /* -------- DATASET -------- */
 #datasetVersionBlock span.label {vertical-align:text-top; line-height:normal; margin-left: .5em;}
 #title-label-block span:first-of-type {margin-left:0 !important;}
@@ -936,6 +1030,9 @@ div.dvnDifferanceTable .versionValue {
 }
 div[id$="versionsTable"] tbody {word-break:break-word;}
 
+.archive-submit-link {
+    display: block;
+}
 
 /* DATATABLE + DROPDOWN BUTTON + OVERFLOW VISIBLE */
 thead.ui-datatable-scrollable-theadclone {display:none}
@@ -999,6 +1096,7 @@ div.ui-autocomplete > ul, div.ui-autocomplete > ul > li > input {width:100%;} /*
 span.ui-autocomplete {width:100%;} /* FIX WIDTH FOR AUTOCOMPLETE IN P:FRAGMENT */
 span.ui-autocomplete input.ui-autocomplete-input {width:100%;}
 .ui-autocomplete input {padding:6px 12px; margin:0;}
+.ui-autocomplete-moretext {padding:6px 12px; pointer-events:none; font-weight:normal; color:#333; text-decoration:none;}
 
 /* Overwrite Bootstrap */
 .btn, .input-group-btn {white-space: normal !important;}

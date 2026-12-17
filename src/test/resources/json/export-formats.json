@@ -13,8 +13,8 @@
       "isHarvestable": true,
       "isVisibleInUserInterface": true,
       "XMLNameSpace": "http://datacite.org/schema/kernel-4",
-      "XMLSchemaLocation": "http://datacite.org/schema/kernel-4 http://schema.datacite.org/meta/kernel-4.5/metadata.xsd",
-      "XMLSchemaVersion": "4.5"
+      "XMLSchemaLocation": "http://datacite.org/schema/kernel-4 http://schema.datacite.org/meta/kernel-4.7/metadata.xsd",
+      "XMLSchemaVersion": "4.7"
     },
     "oai_dc": {
       "displayName": "Dublin Core",
@@ -49,6 +49,12 @@
       "XMLSchemaLocation": "https://ddialliance.org/Specification/DDI-Codebook/2.5/XMLSchema/codebook.xsd",
       "XMLSchemaVersion": "2.5"
     },
+    "croissant": {
+      "displayName": "Croissant",
+      "mediaType": "application/json",
+      "isHarvestable": false,
+      "isVisibleInUserInterface": true
+    },
     "dcterms": {
       "displayName": "Dublin Core",
       "mediaType": "application/xml",
@@ -64,6 +70,12 @@
       "isHarvestable": false,
       "isVisibleInUserInterface": true
     },
+    "croissantSlim": {
+        "displayName": "Croissant Slim",
+        "mediaType": "application/json",
+        "isHarvestable": false,
+        "isVisibleInUserInterface": false
+    },    
     "dataverse_json": {
       "displayName": "JSON",
       "mediaType": "application/json",

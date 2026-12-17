@@ -3,7 +3,6 @@ package edu.harvard.iq.dataverse.engine.command.impl;
 import edu.harvard.iq.dataverse.DataFile;
 import edu.harvard.iq.dataverse.Dataset;
 import edu.harvard.iq.dataverse.DatasetField;
-import edu.harvard.iq.dataverse.DatasetFieldServiceBean;
 import edu.harvard.iq.dataverse.DatasetVersion;
 import edu.harvard.iq.dataverse.DatasetVersionDifference;
 import edu.harvard.iq.dataverse.DatasetVersionUser;
@@ -15,9 +14,7 @@ import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
 import edu.harvard.iq.dataverse.engine.command.AbstractCommand;
 import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
-import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.CommandExecutionException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.*;
 import edu.harvard.iq.dataverse.pidproviders.PidProvider;
 import edu.harvard.iq.dataverse.pidproviders.PidUtil;
 import edu.harvard.iq.dataverse.pidproviders.doi.fake.FakeDOIProvider;
@@ -31,7 +28,6 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import static java.util.stream.Collectors.joining;
 
-import jakarta.ejb.EJB;
 import jakarta.validation.ConstraintViolation;
 import edu.harvard.iq.dataverse.settings.JvmSettings;
 
@@ -110,28 +106,28 @@ public abstract class AbstractDatasetCommand<T> extends AbstractCommand<T> {
         Set<ConstraintViolation> constraintViolations = dsv.validate();
         if (!constraintViolations.isEmpty()) {
             if (lenient) {
-                // populate invalid fields with N/A
+                // populate invalid primitive fields with N/A
+                // Note: controlled vocabulary fields should NOT get N/A values in datasetfieldvalue,
+                // as this creates an inconsistent state where the CV field appears valid but is empty.
+                // See https://github.com/IQSS/dataverse/issues/11900
                 constraintViolations.stream()
                     .filter(cv -> cv.getRootBean() instanceof DatasetField)
                     .map(cv -> ((DatasetField) cv.getRootBean()))
+                    .filter(f -> !f.getDatasetFieldType().isControlledVocabulary())
                     .forEach(f -> f.setSingleValue(DatasetField.NA_VALUE));
 
             } else {
+                for (ConstraintViolation cv : constraintViolations) {
+                    if (cv.getRootBean() instanceof TermsOfUseAndAccess) {
+                        throw new UserFacingIllegalCommandException(
+                                BundleUtil.getStringFromBundle("dataset.message.toua.invalid"), this);
+                    }
+                }
+
                 // explode with a helpful message
                 String validationMessage = constraintViolations.stream()
                     .map(cv -> cv.getMessage() + " (Invalid value:" + cv.getInvalidValue() + ")")
                     .collect(joining(", ", "Validation Failed: ", "."));
-                
-                validationMessage  += constraintViolations.stream()
-                    .filter(cv -> cv.getRootBean() instanceof TermsOfUseAndAccess)
-                    .map(cv -> cv.toString());
-                
-                for (ConstraintViolation cv : constraintViolations){
-                    if (cv.getRootBean() instanceof TermsOfUseAndAccess){
-                        throw new IllegalCommandException(validationMessage,  this);
-                    }
-                }
-
                 throw new IllegalCommandException(validationMessage, this);
             }
         }
@@ -197,7 +193,7 @@ public abstract class AbstractDatasetCommand<T> extends AbstractCommand<T> {
                     throw new CommandException(BundleUtil.getStringFromBundle("dataset.publish.error", pidProvider.getProviderInformation()), this);
                 }
             } else {
-                throw new IllegalCommandException("This dataset may not be published because its id registry service is not supported.", this);
+                throw new UserFacingIllegalCommandException("This dataset may not be published because its id registry service is not supported.", this);
             }
 
         }
@@ -285,7 +281,7 @@ public abstract class AbstractDatasetCommand<T> extends AbstractCommand<T> {
                 throw new CommandException(BundleUtil.getStringFromBundle("file.register.error", pidProvider.getProviderInformation()), this);
             }
         } else {
-            throw new IllegalCommandException("This datafile may not have a PID because its id registry service is not supported.", this);
+            throw new UserFacingIllegalCommandException("This datafile may not have a PID because its id registry service is not supported.", this);
         }
 
     }
@@ -313,6 +309,16 @@ public abstract class AbstractDatasetCommand<T> extends AbstractCommand<T> {
             if (ctxt.dsField().getCVocConf(true).containsKey(df.getDatasetFieldType().getId())) {
                 ctxt.dsField().registerExternalVocabValues(df);
             }
+        }
+    }
+
+    // To block Publishing dataset or Submitting dataset for review
+    protected boolean getRequiresFilesToPublishOrReviewDataset(CommandContext ctxt) {
+        if (ctxt.permissions().isSuperuserOn(getUser(), getDataset())) {
+            return false;
+        } else {
+            Dataverse dv = getDataset().getOwner();
+            return dv != null &&  dv.getEffectiveRequiresFilesToPublishDataset();
         }
     }
 }

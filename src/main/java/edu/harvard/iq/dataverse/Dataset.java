@@ -8,51 +8,23 @@ import edu.harvard.iq.dataverse.license.License;
 import edu.harvard.iq.dataverse.makedatacount.DatasetExternalCitations;
 import edu.harvard.iq.dataverse.makedatacount.DatasetMetrics;
 import edu.harvard.iq.dataverse.settings.FeatureFlags;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.sql.Timestamp;
-import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Date;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Objects;
-import java.util.Set;
-import jakarta.persistence.CascadeType;
-import jakarta.persistence.ColumnResult;
-import jakarta.persistence.Entity;
-import jakarta.persistence.Index;
-import jakarta.persistence.JoinColumn;
-import jakarta.persistence.ManyToOne;
-import jakarta.persistence.NamedNativeQuery;
-import jakarta.persistence.NamedQueries;
-import jakarta.persistence.NamedQuery;
-import jakarta.persistence.NamedStoredProcedureQuery;
-import jakarta.persistence.OneToMany;
-import jakarta.persistence.OneToOne;
-import jakarta.persistence.OrderBy;
-import jakarta.persistence.ParameterMode;
-import jakarta.persistence.SqlResultSetMapping;
-import jakarta.persistence.StoredProcedureParameter;
-import jakarta.persistence.Table;
-import jakarta.persistence.Temporal;
-import jakarta.persistence.TemporalType;
-
 import edu.harvard.iq.dataverse.settings.JvmSettings;
 import edu.harvard.iq.dataverse.storageuse.StorageUse;
 import edu.harvard.iq.dataverse.util.StringUtil;
 import edu.harvard.iq.dataverse.util.SystemConfig;
+import jakarta.persistence.*;
+
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.sql.Timestamp;
+import java.text.SimpleDateFormat;
+import java.util.*;
 
 /**
  *
  * @author skraffmiller
  */
 @NamedQueries({
-    // Dataset.findById should only be used if you're going to iterate over files (otherwise, lazy loading in DatasetService.find() is better).
-    // If you are going to iterate over files, preferably call the DatasetService.findDeep() method i.s.o. using this query directly.
-    @NamedQuery(name = "Dataset.findById", 
-                query = "SELECT o FROM Dataset o LEFT JOIN FETCH o.files WHERE o.id=:id"),
     @NamedQuery(name = "Dataset.findIdStale",
                query = "SELECT d.id FROM Dataset d WHERE d.indexTime is NULL OR d.indexTime < d.modificationTime"),
     @NamedQuery(name = "Dataset.findIdStalePermission",
@@ -94,25 +66,6 @@ import edu.harvard.iq.dataverse.util.SystemConfig;
     }
 )
 
-/*
-    Below is the database stored procedure for getting a string dataset id.
-    Used when the Dataverse is (optionally) configured to use
-    procedurally generated values for dataset ids, instead of the default
-    random strings. 
-
-    The use of a stored procedure to create an identifier is explained in the
-    installation documentation (where an example script is supplied).
-    The stored procedure can be implemented using other SQL flavors -
-    without having to modify the application code. 
-            -- L.A. 4.6.2 (modified by C.S. for version 5.4.1+)
-*/ 
-@NamedStoredProcedureQuery(
-        name = "Dataset.generateIdentifierFromStoredProcedure",
-        procedureName = "generateIdentifierFromStoredProcedure",
-        parameters = {
-            @StoredProcedureParameter(mode = ParameterMode.OUT, type = String.class)
-        }
-)
 @Entity
 @Table(indexes = {
     @Index(columnList = "guestbook_id"),
@@ -406,21 +359,7 @@ public class Dataset extends DvObjectContainer {
             in a pre-save validation SEK 12/6/2021
             */
             for (FileMetadata fm : latestVersion.getFileMetadatas()) {
-                FileMetadata newFm = new FileMetadata();
-                // TODO: 
-                // the "category" will be removed, shortly. 
-                // (replaced by multiple, tag-like categories of 
-                // type DataFileCategory) -- L.A. beta 10
-                //newFm.setCategory(fm.getCategory());
-                // yep, these are the new categories:
-                newFm.setCategories(fm.getCategories());
-                newFm.setDescription(fm.getDescription());
-                newFm.setLabel(fm.getLabel());
-                newFm.setDirectoryLabel(fm.getDirectoryLabel());
-                newFm.setRestricted(fm.isRestricted());
-                newFm.setDataFile(fm.getDataFile());
-                newFm.setDatasetVersion(dsv);
-                newFm.setProvFreeForm(fm.getProvFreeForm());
+                FileMetadata newFm = fm.createCopyInVersion(dsv);
                 newFm.setInPriorVersion(true);
 
                 //fmVarMet would be updated in DCT
@@ -432,8 +371,6 @@ public class Dataset extends DvObjectContainer {
                         newFm.copyVarGroups(fm.getVarGroups());
                     }
                 }
-                
-                dsv.getFileMetadatas().add(newFm);
             }
             
             if (latestVersion.getTermsOfUseAndAccess()!= null){
@@ -529,6 +466,26 @@ public class Dataset extends DvObjectContainer {
         for (DatasetVersion version : this.getVersions()) {
             if (version.isReleased()) {
                 return version;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns the second-most-recent released version of this dataset.
+     * Assumes versions are ordered from most recent to oldest.
+     * 
+     * @return The prior released version, or null if there is only one or no released versions
+     */
+    public DatasetVersion getPriorReleasedVersion() {
+        boolean foundReleasedVersion = false;
+        for (DatasetVersion version : this.getVersions()) {
+            if (version.isReleased()) {
+                if(foundReleasedVersion) {
+                    return version;
+                } else {
+                    foundReleasedVersion = true;
+                }
             }
         }
         return null;
@@ -680,6 +637,10 @@ public class Dataset extends DvObjectContainer {
         return retVal;         
     }
 
+    public String getGlobalIdForFileStorageAsString() {
+        return getProtocolForFileStorage() + ":" + getAuthorityForFileStorage() + "/" + getIdentifierForFileStorage();
+    }
+
     public String getNextMajorVersionString() {
         // Never need to get the next major version for harvested studies.
         if (isHarvested()) {
@@ -777,6 +738,13 @@ public class Dataset extends DvObjectContainer {
         this.thumbnailFile = thumbnailFile;
     }
 
+    public String getThumbnailUrl() {
+        if (thumbnailFile != null || !isUseGenericThumbnail()) {
+            return SystemConfig.getDataverseSiteUrlStatic() + "/api/datasets/" + this.getId() + "/logo";
+        }
+        return null;
+    }
+
     public boolean isUseGenericThumbnail() {
         return useGenericThumbnail;
     }
@@ -820,13 +788,17 @@ public class Dataset extends DvObjectContainer {
     public void setHarvestedFrom(HarvestingClient harvestingClientConfig) {
         this.harvestedFrom = harvestingClientConfig;
     }
-    
+
     public boolean isHarvested() {
         return this.harvestedFrom != null;
     }
 
+    public boolean isLinked() {
+        return (datasetLinkingDataverses != null && datasetLinkingDataverses.size() > 0);
+    }
+
     private String harvestIdentifier;
-     
+
     public String getHarvestIdentifier() {
         return harvestIdentifier;
     }
@@ -1007,6 +979,10 @@ public class Dataset extends DvObjectContainer {
 
     public DatasetThumbnail getDatasetThumbnail(int size) {
         return DatasetUtil.getThumbnail(this, size);
+    }
+
+    public DatasetThumbnail getDatasetThumbnail(int size, boolean canViewUnpublished) {
+        return DatasetUtil.getThumbnail(this, null, size, canViewUnpublished);
     }
     
     /** 

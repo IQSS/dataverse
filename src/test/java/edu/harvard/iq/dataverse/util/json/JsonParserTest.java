@@ -16,11 +16,14 @@ import edu.harvard.iq.dataverse.authorization.groups.impl.ipaddress.ip.IpAddress
 import edu.harvard.iq.dataverse.authorization.groups.impl.maildomain.MailDomainGroup;
 import edu.harvard.iq.dataverse.authorization.groups.impl.maildomain.MailDomainGroupTest;
 import edu.harvard.iq.dataverse.authorization.users.GuestUser;
+import edu.harvard.iq.dataverse.branding.BrandingUtil;
 import edu.harvard.iq.dataverse.dataset.DatasetType;
 import edu.harvard.iq.dataverse.dataset.DatasetTypeServiceBean;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
+import edu.harvard.iq.dataverse.license.License;
 import edu.harvard.iq.dataverse.license.LicenseServiceBean;
 import edu.harvard.iq.dataverse.mocks.MockDatasetFieldSvc;
+import edu.harvard.iq.dataverse.pidproviders.doi.AbstractDOIProvider;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Assumptions;
@@ -29,25 +32,22 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 
-import jakarta.json.Json;
 import jakarta.json.JsonArray;
 import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonObjectBuilder;
-import jakarta.json.JsonReader;
 import jakarta.json.JsonValue;
-import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.StringReader;
 import java.math.BigDecimal;
 import java.text.ParseException;
+import java.time.Instant;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.mockito.MockedStatic;
 
 /**
  *
@@ -59,18 +59,85 @@ public class JsonParserTest {
     MockSettingsSvc settingsSvc = null;
     LicenseServiceBean licenseService = Mockito.mock(LicenseServiceBean.class);
     DatasetTypeServiceBean datasetTypeService = Mockito.mock(DatasetTypeServiceBean.class);
+    TemplateServiceBean templateService = Mockito.mock(TemplateServiceBean.class);
     DatasetFieldType keywordType;
     DatasetFieldType descriptionType;
     DatasetFieldType subjectType;
     DatasetFieldType pubIdType;
     DatasetFieldType compoundSingleType;
+    DatasetFieldType compoundNoRepeatsType;
     JsonParser sut;
+
+    final static String guestbookJson = """
+                {
+                  "name": "my test guestbook",
+                  "enabled": true,
+                  "emailRequired": true,
+                  "nameRequired": true,
+                  "institutionRequired": false,
+                  "positionRequired": false,
+                  "customQuestions": [
+                    {
+                      "question": "how's your day",
+                      "required": true,
+                      "displayOrder": 0,
+                      "type": "text",
+                      "hidden": false
+                    },
+                    {
+                      "question": "Describe yourself",
+                      "required": false,
+                      "displayOrder": 1,
+                      "type": "textarea",
+                      "hidden": false
+                    },
+                    {
+                      "question": "What color car do you drive",
+                      "required": true,
+                      "displayOrder": 2,
+                      "type": "options",
+                      "hidden": false,
+                      "optionValues": [
+                        {
+                          "value": "Red",
+                          "displayOrder": 0
+                        },
+                        {
+                          "value": "White",
+                          "displayOrder": 1
+                        },
+                        {
+                          "value": "Yellow",
+                          "displayOrder": 2
+                        },
+                        {
+                          "value": "Purple",
+                          "displayOrder": 3
+                        }
+                      ]
+                    },
+                    {
+                      "question": "Address",
+                      "required": false,
+                      "displayOrder": 3,
+                      "type": "textarea",
+                      "hidden": false
+                    }
+                  ]
+                }
+        """;
     
     public JsonParserTest() {
     }
     
     @BeforeAll
     public static void setUpClass() {
+        SettingsServiceBean settingsServiceMock = Mockito.mock(SettingsServiceBean.class);
+        // Return default false/empty or expected values for settings keys
+        Mockito.lenient().when(settingsServiceMock.getValueForKey(Mockito.any())).thenReturn(null);
+
+        // Inject the mock into BrandingUtil's static reference if it uses a setter or field
+        BrandingUtil.injectServices(null, settingsServiceMock);
     }
     
     @AfterAll
@@ -110,12 +177,22 @@ public class JsonParserTest {
             t.setParentDatasetFieldType(compoundSingleType);
         }
         compoundSingleType.setChildDatasetFieldTypes(childTypes);
+
+        // a compound type that does not allow multiples, so that the single value branch of
+        // parseCompoundValue gets exercised as well
+        compoundNoRepeatsType = datasetFieldTypeSvc.add(new DatasetFieldType("series", FieldType.TEXT, false));
+        Set<DatasetFieldType> seriesChildTypes = new HashSet<>();
+        seriesChildTypes.add( datasetFieldTypeSvc.add(new DatasetFieldType("seriesName", FieldType.TEXT, false)) );
+        for ( DatasetFieldType t : seriesChildTypes ) {
+            t.setParentDatasetFieldType(compoundNoRepeatsType);
+        }
+        compoundNoRepeatsType.setChildDatasetFieldTypes(seriesChildTypes);
         settingsSvc = new MockSettingsSvc();
         DatasetType datasetType = new DatasetType();
         datasetType.setName(DatasetType.DEFAULT_DATASET_TYPE);
         datasetType.setId(1l);
         Mockito.when(datasetTypeService.getByName(DatasetType.DEFAULT_DATASET_TYPE)).thenReturn(datasetType);
-        sut = new JsonParser(datasetFieldTypeSvc, null, settingsSvc, licenseService, datasetTypeService);
+        sut = new JsonParser(datasetFieldTypeSvc, null, settingsSvc, licenseService, datasetTypeService, templateService);
     }
     
     @Test 
@@ -199,10 +276,94 @@ public class JsonParserTest {
 "          }"; 
    
         String text = compoundString;
-        JsonReader jsonReader = Json.createReader(new StringReader(text));
-        JsonObject obj = jsonReader.readObject();
+        JsonObject obj = JsonUtil.getJsonObject(text);
 
         assertThrows(JsonParseException.class, () -> sut.parseField(obj));
+    }
+
+    @Test
+    void testChildFieldRejectedAtTopLevel() {
+        // "lat" is a child of the compound field "coordinate", so it may not be submitted
+        // on its own as if it were a top level primitive field. See #12752.
+        JsonObject obj = JsonUtil.getJsonObject("""
+                {
+                  "typeName": "lat",
+                  "typeClass": "primitive",
+                  "multiple": false,
+                  "value": "42"
+                }""");
+
+        assertThrows(JsonParseException.class, () -> sut.parseField(obj));
+    }
+
+    @Test
+    void testChildFieldRejectedAtTopLevelWithoutTypeChecking() {
+        // The editMetadata APIs parse with testType=false, so typeClass and multiple are not
+        // checked at all. The child check still has to hold. See #12752.
+        JsonObject obj = JsonUtil.getJsonObject("""
+                {
+                  "typeName": "lat",
+                  "value": "42"
+                }""");
+
+        assertThrows(JsonParseException.class, () -> sut.parseField(obj, Boolean.FALSE));
+    }
+
+    @Test
+    void testChildFieldRejectedInFieldsArray() {
+        // Same as above, via the "fields" array used by editMetadata and deleteMetadata.
+        JsonObject obj = JsonUtil.getJsonObject("""
+                {
+                  "fields": [
+                    {
+                      "typeName": "lat",
+                      "value": "42"
+                    }
+                  ]
+                }""");
+
+        assertThrows(JsonParseException.class, () -> sut.parseMultipleFields(obj));
+    }
+
+    @Test
+    void testChildValidationSingleValueCompound() {
+        // "description" is not a child of "series". The branch handling compound fields that do
+        // not allow multiples used to skip this check entirely.
+        JsonObject obj = JsonUtil.getJsonObject("""
+                {
+                  "typeName": "series",
+                  "typeClass": "compound",
+                  "multiple": false,
+                  "value": {
+                    "description": {
+                      "typeName": "description",
+                      "typeClass": "primitive",
+                      "multiple": false,
+                      "value": "0"
+                    }
+                  }
+                }""");
+
+        assertThrows(JsonParseException.class, () -> sut.parseField(obj));
+    }
+
+    @Test
+    void testSingleValueCompoundRoundTrip() throws JsonParseException {
+        DatasetField expected = new DatasetField();
+        expected.setDatasetFieldType( datasetFieldTypeSvc.findByName("series") );
+        DatasetFieldCompoundValue val = new DatasetFieldCompoundValue();
+        val.setParentDatasetField(expected);
+        DatasetField seriesName = new DatasetField();
+        seriesName.setDatasetFieldType( datasetFieldTypeSvc.findByName("seriesName") );
+        seriesName.setDatasetFieldValues( Collections.singletonList(new DatasetFieldValue(seriesName, "My Series")) );
+        val.setChildDatasetFields( Collections.singletonList(seriesName) );
+        expected.setDatasetFieldCompoundValues( Collections.singletonList(val) );
+
+        JsonObject json = JsonPrinter.json(expected);
+
+        DatasetField actual = sut.parseField(json);
+
+        assertFieldsEqual(expected, actual);
     }
     
     
@@ -240,10 +401,8 @@ public class JsonParserTest {
      */
     @Test
     public void testParseCompleteDataverse() throws JsonParseException {
-        
-        JsonObject dvJson;
-        try (FileReader reader = new FileReader("doc/sphinx-guides/source/_static/api/dataverse-complete.json")) {
-            dvJson = Json.createReader(reader).readObject();
+        try {
+            JsonObject dvJson = JsonUtil.getJsonObjectFromFile("doc/sphinx-guides/source/_static/api/dataverse-complete.json");
             Dataverse actual = sut.parseDataverse(dvJson);
             assertEquals("Scientific Research", actual.getName());
             assertEquals("science", actual.getAlias());
@@ -261,6 +420,7 @@ public class JsonParserTest {
              * hard coded to true.
              */
             assertFalse(actual.isPermissionRoot());
+            assertFalse(actual.isGuestbookRoot());
         } catch (IOException ioe) {
             throw new JsonParseException("Couldn't read test file", ioe);
         }
@@ -273,9 +433,8 @@ public class JsonParserTest {
      */
     @Test
     public void parseDataverseDTO() throws JsonParseException {
-        JsonObject dvJson;
-        try (FileReader reader = new FileReader("doc/sphinx-guides/source/_static/api/dataverse-complete.json")) {
-            dvJson = Json.createReader(reader).readObject();
+        try {
+            JsonObject dvJson = JsonUtil.getJsonObjectFromFile("doc/sphinx-guides/source/_static/api/dataverse-complete.json");
             DataverseDTO actual = sut.parseDataverseDTO(dvJson);
             List<DataverseContact> actualDataverseContacts = actual.getDataverseContacts();
             assertEquals("Scientific Research", actual.getName());
@@ -288,18 +447,28 @@ public class JsonParserTest {
             assertEquals("student@example.edu", actualDataverseContacts.get(1).getContactEmail());
             assertEquals(0, actualDataverseContacts.get(0).getDisplayOrder());
             assertEquals(1, actualDataverseContacts.get(1).getDisplayOrder());
+            assertEquals(Boolean.FALSE, actual.getGuestbookRoot());
         } catch (IOException ioe) {
             throw new JsonParseException("Couldn't read test file", ioe);
         }
     }
-    
+
+    @Test
+    public void testParseDataverseDTOWithoutGuestbookRoot() throws JsonParseException {
+        JsonObject dvJson = JsonUtil.createObjectBuilder()
+                .add("alias", "minimal")
+                .add("name", "minimal")
+                .build();
+        DataverseDTO actual = sut.parseDataverseDTO(dvJson);
+        assertNull(actual.getGuestbookRoot());
+    }
+
     @Test
     public void testParseThemeDataverse() throws JsonParseException {
         
         JsonObject dvJson;
         try (InputStream jsonFile = ClassLoader.getSystemResourceAsStream("json/dataverse-theme.json")) {
-            InputStreamReader reader = new InputStreamReader(jsonFile, "UTF-8");
-            dvJson = Json.createReader(reader).readObject();
+            dvJson = JsonUtil.getJsonObjectFromInputStream(jsonFile);
             Dataverse actual = sut.parseDataverse(dvJson);
             assertEquals("testDv", actual.getName());
             assertEquals("testAlias", actual.getAlias());
@@ -332,8 +501,7 @@ public class JsonParserTest {
         
         JsonObject dvJson;
         try (InputStream jsonFile = ClassLoader.getSystemResourceAsStream("json/minimal-dataverse.json")) {
-            InputStreamReader reader = new InputStreamReader(jsonFile, "UTF-8");
-            dvJson = Json.createReader(reader).readObject();
+            dvJson = JsonUtil.getJsonObjectFromInputStream(jsonFile);
             Dataverse actual = sut.parseDataverse(dvJson);
             assertEquals("testDv", actual.getName());
             assertEquals("testAlias", actual.getAlias());
@@ -356,7 +524,7 @@ public class JsonParserTest {
     void testParseNoAliasDataverse() throws IOException {
         JsonObject dvJson;
         try (InputStream jsonFile = ClassLoader.getSystemResourceAsStream("json/no-alias-dataverse.json")) {
-            dvJson = Json.createReader(jsonFile).readObject();
+            dvJson = JsonUtil.getJsonObjectFromInputStream(jsonFile);
             assertThrows(JsonParseException.class, () -> sut.parseDataverse(dvJson));
         }
     }
@@ -370,7 +538,7 @@ public class JsonParserTest {
     void testParseNoNameDataverse() throws IOException {
         JsonObject dvJson;
         try (InputStream jsonFile = ClassLoader.getSystemResourceAsStream("json/no-name-dataverse.json")) {
-            dvJson = Json.createReader(jsonFile).readObject();
+            dvJson = JsonUtil.getJsonObjectFromInputStream(jsonFile);
             assertThrows(JsonParseException.class, () -> sut.parseDataverse(dvJson));
         }
     }
@@ -385,7 +553,7 @@ public class JsonParserTest {
     void testParseNoContactEmailsDataverse() throws IOException {
         JsonObject dvJson;
         try (InputStream jsonFile = ClassLoader.getSystemResourceAsStream("json/no-contacts-dataverse.json")) {
-            dvJson = Json.createReader(jsonFile).readObject();
+            dvJson = JsonUtil.getJsonObjectFromInputStream(jsonFile);
             assertThrows(JsonParseException.class, () -> sut.parseDataverse(dvJson));
         }
     }
@@ -443,10 +611,9 @@ public class JsonParserTest {
     void testParseEmptyDataset() throws JsonParseException {
         JsonObject dsJson;
         try (InputStream jsonFile = ClassLoader.getSystemResourceAsStream("json/empty-dataset.json")) {
-            InputStreamReader reader = new InputStreamReader(jsonFile, "UTF-8");
-            dsJson = Json.createReader(reader).readObject();
+            dsJson = JsonUtil.getJsonObjectFromInputStream(jsonFile);
             System.out.println(dsJson != null);
-            assertThrows(NullPointerException.class, () -> sut.parseDataset(dsJson));
+            assertThrows(NullPointerException.class, () -> sut.parseDataset(dsJson, null));
         } catch (IOException ioe) {
             throw new JsonParseException("Couldn't read test file", ioe);
         }
@@ -463,8 +630,7 @@ public class JsonParserTest {
     void testParseOvercompleteDatasetVersion() throws IOException {
         JsonObject dsJson;
         try (InputStream jsonFile = ClassLoader.getSystemResourceAsStream("json/complete-dataset-version.json")) {
-            InputStreamReader reader = new InputStreamReader(jsonFile, "UTF-8");
-            dsJson = Json.createReader(reader).readObject();
+            dsJson = JsonUtil.getJsonObjectFromInputStream(jsonFile);
             Assumptions.assumeTrue(dsJson != null);
             assertDoesNotThrow(() -> sut.parseDatasetVersion(dsJson));
         }
@@ -587,7 +753,7 @@ public class JsonParserTest {
     void testMailDomainGroupMissingName() {
         // given
         String noname = "{ \"id\": 1, \"alias\": \"test\", \"domains\": [] }";
-        JsonObject obj = Json.createReader(new StringReader(noname)).readObject();
+        JsonObject obj = JsonUtil.getJsonObject(noname);
         // when && then
         assertThrows(JsonParseException.class, () -> new JsonParser().parseMailDomainGroup(obj));
     }
@@ -596,7 +762,7 @@ public class JsonParserTest {
     void testMailDomainGroupMissingDomains() {
         // given
         String noname = "{ \"name\": \"test\", \"alias\": \"test\" }";
-        JsonObject obj = Json.createReader(new StringReader(noname)).readObject();
+        JsonObject obj = JsonUtil.getJsonObject(noname);
         // when && then
         assertThrows(JsonParseException.class, () -> new JsonParser().parseMailDomainGroup(obj));
     }
@@ -605,26 +771,26 @@ public class JsonParserTest {
     void testMailDomainGroupNotEnabledRegexDomains() {
         // given
         String regexNotEnabled = "{ \"id\": 1, \"alias\": \"test\", \"domains\": [\"^foobar\\\\.com\"] }";
-        JsonObject obj = Json.createReader(new StringReader(regexNotEnabled)).readObject();
+        JsonObject obj = JsonUtil.getJsonObject(regexNotEnabled);
         // when && then
         assertThrows(JsonParseException.class, () -> new JsonParser().parseMailDomainGroup(obj));
     }
 
     @Test
     public void testparseFiles() throws JsonParseException {
-        JsonArrayBuilder metadatasJsonBuilder = Json.createArrayBuilder();
-        JsonObjectBuilder fileMetadataGood = Json.createObjectBuilder();
+        JsonArrayBuilder metadatasJsonBuilder = JsonUtil.createArrayBuilder();
+        JsonObjectBuilder fileMetadataGood = JsonUtil.createObjectBuilder();
         fileMetadataGood.add("label", "myLabel");
-        JsonObjectBuilder fileGood = Json.createObjectBuilder();
+        JsonObjectBuilder fileGood = JsonUtil.createObjectBuilder();
         fileMetadataGood.add("dataFile", fileGood);
-        fileMetadataGood.add("categories", Json.createArrayBuilder()
+        fileMetadataGood.add("categories", JsonUtil.createArrayBuilder()
                 .add("Documentation")
         );
-        JsonObjectBuilder fileMetadataBad = Json.createObjectBuilder();
+        JsonObjectBuilder fileMetadataBad = JsonUtil.createObjectBuilder();
         fileMetadataBad.add("label", "bad");
-        JsonObjectBuilder fileBad = Json.createObjectBuilder();
+        JsonObjectBuilder fileBad = JsonUtil.createObjectBuilder();
         fileMetadataBad.add("dataFile", fileBad);
-        fileMetadataBad.add("categories", Json.createArrayBuilder()
+        fileMetadataBad.add("categories", JsonUtil.createArrayBuilder()
                 .add(BigDecimal.ONE)
         );
         metadatasJsonBuilder.add(fileMetadataGood);
@@ -638,12 +804,12 @@ public class JsonParserTest {
         assertEquals("myLabel", fileMetadatas.get(0).getLabel());
         assertEquals("Documentation", fileMetadatas.get(0).getCategories().get(0).getName());
         assertEquals(null, fileMetadatas.get(1).getCategories());
-        List<FileMetadata> codeCoverage = new JsonParser().parseFiles(Json.createArrayBuilder().add(Json.createObjectBuilder().add("label", "myLabel").add("dataFile", Json.createObjectBuilder().add("categories", JsonValue.NULL))).build(), dsv);
+        List<FileMetadata> codeCoverage = new JsonParser().parseFiles(JsonUtil.createArrayBuilder().add(JsonUtil.createObjectBuilder().add("label", "myLabel").add("dataFile", JsonUtil.createObjectBuilder().add("categories", JsonValue.NULL))).build(), dsv);
         assertEquals(null, codeCoverage.get(0).getCategories());
     }
 
     JsonObject json( String s ) {
-        return Json.createReader( new StringReader(s) ).readObject();
+        return JsonUtil.getJsonObject(s);
     }
     
     public boolean assertFieldsEqual( DatasetField ex, DatasetField act ) {
@@ -699,24 +865,67 @@ public class JsonParserTest {
         throw new IllegalArgumentException("Unknown dataset field type '" + ex.getDatasetFieldType() + "'");
     }
     
+    @Test
+    public void testParseDatasetVersion_LicenseAndTerms() throws JsonParseException {
+        // Prepare mocks
+        License defaultLicense = new License();
+        defaultLicense.setName("CC0 1.0");
+        Mockito.when(licenseService.getDefault()).thenReturn(defaultLicense);
+
+        String baseJson = "{\"metadataBlocks\":{\"citation\":{\"fields\":[]}}}";
+        
+        // Case 1: Flag false (default), terms NOT provided -> should pick default
+        System.setProperty("dataverse.feature.do-not-assume-default-license", "false");
+        DatasetVersion dsv1 = sut.parseDatasetVersion(JsonUtil.getJsonObject(baseJson));
+        assertEquals(defaultLicense, dsv1.getTermsOfUseAndAccess().getLicense());
+
+        // Case 2: Flag false (default), terms PROVIDED -> should NOT pick default
+        String jsonWithTerms = "{\"metadataBlocks\":{\"citation\":{\"fields\":[]}}, \"termsOfUse\":\"Some terms\"}";
+        DatasetVersion dsv2 = sut.parseDatasetVersion(JsonUtil.getJsonObject(jsonWithTerms));
+        assertNull(dsv2.getTermsOfUseAndAccess().getLicense());
+        assertEquals("Some terms", dsv2.getTermsOfUseAndAccess().getTermsOfUse());
+
+        // Case 3: Flag true, terms NOT provided -> should NOT pick default
+        System.setProperty("dataverse.feature.do-not-assume-default-license", "true");
+        DatasetVersion dsv3 = sut.parseDatasetVersion(JsonUtil.getJsonObject(baseJson));
+        assertNull(dsv3.getTermsOfUseAndAccess().getLicense());
+        
+        // Cleanup
+        System.clearProperty("dataverse.feature.do-not-assume-default-license");
+    }
+
     private static class MockSettingsSvc extends SettingsServiceBean {
+        private boolean allowCustomTermsOfUse = false;
+        
+        public void setAllowCustomTermsOfUse(boolean allow) {
+            this.allowCustomTermsOfUse = allow;
+        }
+
         @Override
-        public String getValueForKey( Key key /*, String defaultValue */) {
+        public String getValueForKey(Key key) {
             switch (key) {
                 case Authority:
                     return "10.5072";
                 case Protocol:
                     return "doi";
+                case MetadataLanguages:
+                    return "[{\"locale\":\"en\",\"title\":\"English\"}]";
                 default:
                     break;
             }
-             return null;
+            return null;
+        }
+
+        @Override
+        public String getValueForKey(Key key, String defaultValue) {
+            String val = getValueForKey(key);
+            return (val != null) ? val : defaultValue;
         }
 
         @Override
         public boolean isTrueForKey(Key key, boolean safeDefaultIfKeyNotFound) {
             if (key == Key.AllowCustomTermsOfUse) {
-                return false;
+                return this.allowCustomTermsOfUse;
             }
             return safeDefaultIfKeyNotFound;
         }
@@ -724,7 +933,7 @@ public class JsonParserTest {
 
     @Test
     public void testEnum() throws JsonParseException {
-        JsonArrayBuilder arr = Json.createArrayBuilder();
+        JsonArrayBuilder arr = JsonUtil.createArrayBuilder();
         for (Type entry : Arrays.asList(Type.REVOKEROLE, Type.ASSIGNROLE)) {
             arr.add(entry.name());
         }
@@ -732,5 +941,346 @@ public class JsonParserTest {
         assertEquals(2, typesSet.size(), "Set contains two elements");
         assertTrue(typesSet.contains(Type.REVOKEROLE), "Set contains REVOKEROLE");
         assertTrue(typesSet.contains(Type.ASSIGNROLE), "Set contains ASSIGNROLE");
+    }
+
+    @Test
+    public void testGuestbook() throws JsonParseException {
+        JsonObject jsonObj = JsonUtil.getJsonObject(guestbookJson);
+        Guestbook gb = new Guestbook();
+        gb = sut.parseGuestbook(jsonObj, gb);
+        assertEquals(true, gb.isEnabled());
+        assertEquals(4, gb.getCustomQuestions().size());
+        assertEquals(4, gb.getCustomQuestions().get(2).getCustomQuestionValues().size());
+        assertEquals("Purple", gb.getCustomQuestions().get(2).getCustomQuestionValues().get(3).getValueString());
+        assertEquals(3, gb.getCustomQuestions().get(2).getCustomQuestionValues().get(3).getDisplayOrder());
+    }
+
+    @Test
+    public void testGuestbookResponse() throws JsonParseException {
+        JsonObject jsonObj = JsonUtil.getJsonObject(guestbookJson);
+        Guestbook gb = new Guestbook();
+        gb = sut.parseGuestbook(jsonObj, gb);
+        Long i = 1L;
+        for (CustomQuestion cq : gb.getCustomQuestions()) {
+            cq.setId(i++);
+            cq.setRequired(true);
+        }
+
+        final String guestbookResponseJson = """
+                        {
+                            "name": "My Name",
+                            "email": "my.email@example.com",
+                            "institution": "Harvard",
+                            "position": "Upright",
+                            "answers": [
+                                {
+                                    "id": 1,
+                                    "value": "Good"
+                                },
+                                {
+                                    "id": 2,
+                                    "value": ["Multi","Line"]
+                                },
+                                {
+                                    "id": 3,
+                                    "value": "Yellow"
+                                },
+                                {
+                                    "id": 4,
+                                    "value": "Text area with a string instead of an array"
+                                }
+                            ]
+                        }
+                """;
+        final String guestbookResponseJsonMissing3 = """
+                        {
+                            "answers": [
+                                {
+                                    "id": 1,
+                                    "value": "Good"
+                                },
+                                {
+                                    "id": 2,
+                                    "value": ["Multi","Line"]
+                                }
+                            ]
+                        }
+                """;
+
+        GuestbookResponse guestbookResponse = new GuestbookResponse();
+        guestbookResponse.setGuestbook(gb);
+        jsonObj = JsonUtil.getJsonObject(guestbookResponseJson);
+        GuestbookResponse gbr = sut.parseGuestbookResponse(jsonObj, guestbookResponse);
+        assertTrue(gbr.getCustomQuestionResponses().size() == 4);
+
+        // Test missing required question response
+        try {
+            jsonObj = JsonUtil.getJsonObject(guestbookResponseJsonMissing3);
+            gbr = sut.parseGuestbookResponse(jsonObj, guestbookResponse);
+        } catch (JsonParseException e) {
+            System.out.println(e.getMessage());
+            assertTrue(e.getMessage().contains("What color car do you drive"));
+        }
+        // Test invalid option in question response
+        try {
+            jsonObj = JsonUtil.getJsonObject(guestbookResponseJson.replace("Yellow", "Green"));
+            gbr = sut.parseGuestbookResponse(jsonObj, guestbookResponse);
+        } catch (JsonParseException e) {
+            System.out.println(e.getMessage());
+            assertTrue(e.getMessage().contains("not a valid option (Green)"));
+        }
+        // Test invalid Custom Question ID in question response
+        try {
+            jsonObj = JsonUtil.getJsonObject(guestbookResponseJson.replace("3", "4"));
+            gbr = sut.parseGuestbookResponse(jsonObj, guestbookResponse);
+        } catch (JsonParseException e) {
+            System.out.println(e.getMessage());
+            assertTrue(e.getMessage().contains("ID 4 not found"));
+        }
+
+        // Test overwrite name, email, institution and position.
+        try {
+            jsonObj = JsonUtil.getJsonObject(guestbookResponseJson);
+            gbr = sut.parseGuestbookResponse(jsonObj, guestbookResponse);
+            assertEquals("My Name", gbr.getName());
+            // Removing name from the JSON defaults it to the original value in guestbook response
+            gbr.setName("My Original Name");
+            jsonObj = JsonUtil.getJsonObject(guestbookResponseJson.replace("\"name\": \"My Name\",", ""));
+            gbr = sut.parseGuestbookResponse(jsonObj, guestbookResponse);
+            assertEquals("My Original Name", gbr.getName());
+            // test invalid email (does not change original)
+            gbr.setEmail("original@example.com");
+            jsonObj = JsonUtil.getJsonObject(guestbookResponseJson.replace("my.email@example.com", "badEmail.com"));
+            gbr = sut.parseGuestbookResponse(jsonObj, guestbookResponse);
+            assertEquals("original@example.com", gbr.getEmail());
+            // test valid email (overwrite email)
+            jsonObj = JsonUtil.getJsonObject(guestbookResponseJson.replace("my.email@example.com", "new@example.com"));
+            gbr = sut.parseGuestbookResponse(jsonObj, guestbookResponse);
+            assertEquals("new@example.com", gbr.getEmail());
+        } catch (JsonParseException e) {
+            System.out.println(e.getMessage());
+            assertTrue(e.getMessage().contains("ID 4 not found"));
+        }
+
+        // Test missing "answers" array
+        try {
+            jsonObj = JsonUtil.getJsonObject(guestbookResponseJson.replace("answers", "answer"));
+            gbr = sut.parseGuestbookResponse(jsonObj, guestbookResponse);
+        } catch (JsonParseException e) {
+            System.out.println(e.getMessage());
+            assertTrue(e.getMessage().contains("Guestbook Response entry is required but not present"));
+        }
+        // Test missing "answers" empty array
+        try {
+            jsonObj = JsonUtil.getJsonObject("{\"answers\" : []}");
+            gbr = sut.parseGuestbookResponse(jsonObj, guestbookResponse);
+        } catch (JsonParseException e) {
+            System.out.println(e.getMessage());
+            assertTrue(e.getMessage().contains("Guestbook Response entry is required but not present"));
+        }
+    }
+
+    // Testing that output of JsonPrinter can be used as input to JsonParser
+    // Additional tests can be added but this was created for Issue: API inconsistency for release time between JsonParser/JsonPrinter #11594
+    @Test
+    public void testDatasetVersionJsonPrinterJsonParser() throws JsonParseException {
+        // Set up to prevent NullPointerExceptions
+        String sut = "foobar";
+        DatasetType foobar = new DatasetType();
+        foobar.setName(sut);
+        TermsOfUseAndAccess termsOfUseAndAccess = new TermsOfUseAndAccess();
+        termsOfUseAndAccess.setTermsOfUse("TOU");
+        settingsSvc = new MockSettingsSvc();
+        DatasetType datasetType = new DatasetType();
+        datasetType.setName(DatasetType.DEFAULT_DATASET_TYPE);
+        datasetType.setId(1l);
+        Mockito.when(datasetTypeService.getByName(DatasetType.DEFAULT_DATASET_TYPE)).thenReturn(datasetType);
+        JsonParser jsonParser = new JsonParser(datasetFieldTypeSvc, null, settingsSvc, licenseService, datasetTypeService, templateService);
+
+        Dataset ds = new Dataset();
+        DatasetVersion dsv1 = new DatasetVersion();
+        DatasetVersion dsv2 = new DatasetVersion();
+
+        ds.setGlobalId(new GlobalId(AbstractDOIProvider.DOI_PROTOCOL,"10.5072","FK2/BYM3IW", "/", AbstractDOIProvider.DOI_RESOLVER_URL, null));
+        ds.setDatasetType(foobar);
+        dsv1.setDataset(ds);
+        dsv1.setId(123L);
+        dsv1.setVersionNumber(2L);
+        dsv1.setMinorVersionNumber(3L);
+        dsv1.setReleaseTime(Date.from(Instant.now()));
+        dsv1.setVersionState(DatasetVersion.VersionState.RELEASED);
+        dsv1.setTermsOfUseAndAccess(termsOfUseAndAccess);
+        Dataverse actual = new Dataverse();
+        ds.setOwner(actual);
+
+        try (MockedStatic<BrandingUtil> mockedBranding = Mockito.mockStatic(BrandingUtil.class)) {
+            mockedBranding.when(BrandingUtil::getInstallationBrandName).thenReturn("Root");
+            // Test output of JsonPrinter can be used as input to JsonParser
+            JsonObject json = JsonPrinter.json(dsv1, false).build();
+            jsonParser.parseDatasetVersion(json, dsv2);
+
+        assertEquals(dsv1.getId(), dsv2.getId());
+        assertEquals(dsv1.getVersionNumber(), dsv2.getVersionNumber());
+        assertEquals(dsv1.getMinorVersionNumber(), dsv2.getMinorVersionNumber());
+            assertEquals(dsv1.getReleaseTime().toString(), dsv2.getReleaseTime().toString());
+
+        JsonObjectBuilder stringValuesBuilder = JsonUtil.createObjectBuilder();
+        json.forEach((key, value) -> {
+            if (!"id".equals(key) && !"versionMinorNumber".equals(key)) {
+                stringValuesBuilder.add(key, value);
+            }
+        });
+        stringValuesBuilder.add("id", "123");
+        stringValuesBuilder.add("versionMinorNumber", "3");
+        DatasetVersion stringValuesDsv = new DatasetVersion();
+        jsonParser.parseDatasetVersion(stringValuesBuilder.build(), stringValuesDsv);
+        assertEquals(dsv1.getId(), stringValuesDsv.getId());
+        assertEquals(dsv1.getMinorVersionNumber(), stringValuesDsv.getMinorVersionNumber());
+
+        JsonObjectBuilder legacyMinorVersionBuilder = JsonUtil.createObjectBuilder();
+        json.forEach((key, value) -> {
+            if (!"id".equals(key) && !"versionMinorNumber".equals(key)) {
+                legacyMinorVersionBuilder.add(key, value);
+            }
+        });
+        legacyMinorVersionBuilder.add("id", "123");
+        legacyMinorVersionBuilder.add("minorVersionNumber", "3");
+        DatasetVersion legacyMinorVersionDsv = new DatasetVersion();
+        jsonParser.parseDatasetVersion(legacyMinorVersionBuilder.build(), legacyMinorVersionDsv);
+        assertEquals(dsv1.getId(), legacyMinorVersionDsv.getId());
+        assertEquals(dsv1.getMinorVersionNumber(), legacyMinorVersionDsv.getMinorVersionNumber());
+        }
+
+    }
+
+    @Test
+    public void testParseDataverseThemeRejectsUnsafeLogoFileNames() {
+        for (String invalidName : List.of("../outside.png", "..\\outside.png", "/outside.png", "C:\\outside.png", "logo.html",
+                "%2e%2e")) {
+            JsonObject themeJson = JsonUtil.createObjectBuilder().add("logo", invalidName).build();
+            assertThrows(JsonParseException.class, () -> sut.parseDataverseTheme(themeJson), invalidName);
+        }
+    }
+
+    @Test
+    public void testParseDatasetVersion_AllowFiles() throws JsonParseException {
+        JsonObjectBuilder builder = JsonUtil.createObjectBuilder();
+        JsonObjectBuilder metadataBlocks = JsonUtil.createObjectBuilder();
+        JsonObjectBuilder citation = JsonUtil.createObjectBuilder();
+        citation.add("fields", JsonUtil.createArrayBuilder());
+        metadataBlocks.add("citation", citation);
+        builder.add("metadataBlocks", metadataBlocks);
+
+        JsonArrayBuilder files = JsonUtil.createArrayBuilder();
+        files.add(JsonUtil.createObjectBuilder()
+                .add("label", "test.txt")
+                .add("dataFile", JsonUtil.createObjectBuilder()));
+        builder.add("fileMetadatas", files);
+
+        JsonObject json = builder.build();
+
+        // 1. parseFiles = false -> Expect Exception
+        DatasetVersion dsv1 = new DatasetVersion();
+        JsonParseException exception = assertThrows(JsonParseException.class, () -> sut.parseDatasetVersion(json, dsv1, false));
+        assertEquals("Files cannot be added.", exception.getMessage());
+
+        // 2. parseFiles = true -> Should succeed
+        DatasetVersion dsv2 = new DatasetVersion();
+        sut.parseDatasetVersion(json, dsv2, true);
+        assertFalse(dsv2.getFileMetadatas().isEmpty());
+        assertEquals("test.txt", dsv2.getFileMetadatas().get(0).getLabel());
+    }
+
+    @Test
+    public void testParseDataverseThemeAcceptsSafeLogoFileName() throws JsonParseException {
+        for (String safeName : List.of("logo-1.png", "logo..png", "logo%20name.png")) {
+            JsonObject themeJson = JsonUtil.createObjectBuilder().add("logo", safeName).build();
+            assertEquals(safeName, sut.parseDataverseTheme(themeJson).getLogo());
+        }
+    }
+
+    @Test
+    public void testParseGuestbook_CustomQuestions_PreservesResponses() throws JsonParseException {
+        JsonObjectBuilder qBuilder = JsonUtil.createObjectBuilder();
+        qBuilder.add("id", 456);
+        qBuilder.add("question", "How are you?");
+        qBuilder.add("required", true);
+        qBuilder.add("displayOrder", 1);
+        qBuilder.add("type", "text");
+        qBuilder.add("hidden", false);
+
+        JsonObjectBuilder builder = JsonUtil.createObjectBuilder();
+        builder.add("name", "Test GB");
+        builder.add("enabled", true);
+        builder.add("emailRequired", false);
+        builder.add("nameRequired", false);
+        builder.add("institutionRequired", false);
+        builder.add("positionRequired", false);
+        builder.add("customQuestions", JsonUtil.createArrayBuilder().add(qBuilder));
+
+        JsonObject json = builder.build();
+        Guestbook gb = new Guestbook();
+        gb.setId(1L);
+        CustomQuestion cq = new CustomQuestion();
+        cq.setId(456L);
+        cq.setGuestbook(gb);
+
+        // Add a mock response
+        CustomQuestionResponse cqr = new CustomQuestionResponse();
+        cqr.setId(777L);
+        cqr.setCustomQuestion(cq);
+        cqr.setResponse("Fine");
+        cq.setCustomQuestionResponses(new ArrayList<>(List.of(cqr)));
+
+        gb.setCustomQuestions(new ArrayList<>(List.of(cq)));
+
+        // Parse
+        sut.parseGuestbook(json, gb);
+
+        // Verify that the question in the resulting guestbook still has the response
+        assertNotNull(gb.getCustomQuestions());
+        assertEquals(1, gb.getCustomQuestions().size());
+        CustomQuestion updatedCq = gb.getCustomQuestions().get(0);
+        assertEquals(456L, updatedCq.getId());
+        assertNotNull(updatedCq.getCustomQuestionResponses(), "Responses should be preserved");
+        assertEquals(1, updatedCq.getCustomQuestionResponses().size());
+        assertEquals(777L, updatedCq.getCustomQuestionResponses().get(0).getId());
+    }
+
+    @Test
+    public void testParseGuestbook_CustomQuestions_ClearsOptionsWhenEmptyArrayProvided() throws JsonParseException {
+        JsonObjectBuilder qBuilder = JsonUtil.createObjectBuilder();
+        qBuilder.add("id", 456);
+        qBuilder.add("question", "Choose an option");
+        qBuilder.add("required", false);
+        qBuilder.add("displayOrder", 1);
+        qBuilder.add("type", "radio");
+        qBuilder.add("hidden", false);
+        qBuilder.add("optionValues", JsonUtil.createArrayBuilder());
+
+        JsonObjectBuilder builder = JsonUtil.createObjectBuilder();
+        builder.add("name", "Test GB");
+        builder.add("enabled", true);
+        builder.add("emailRequired", false);
+        builder.add("nameRequired", false);
+        builder.add("institutionRequired", false);
+        builder.add("positionRequired", false);
+        builder.add("customQuestions", JsonUtil.createArrayBuilder().add(qBuilder));
+
+        Guestbook gb = new Guestbook();
+        CustomQuestion cq = new CustomQuestion();
+        cq.setId(456L);
+        CustomQuestionValue option = new CustomQuestionValue();
+        option.setValueString("Old option");
+        option.setCustomQuestion(cq);
+        cq.setCustomQuestionValues(new ArrayList<>(List.of(option)));
+        cq.setGuestbook(gb);
+        gb.setCustomQuestions(new ArrayList<>(List.of(cq)));
+
+        sut.parseGuestbook(builder.build(), gb);
+
+        CustomQuestion updatedCq = gb.getCustomQuestions().get(0);
+        assertNotNull(updatedCq.getCustomQuestionValues());
+        assertTrue(updatedCq.getCustomQuestionValues().isEmpty());
     }
 }

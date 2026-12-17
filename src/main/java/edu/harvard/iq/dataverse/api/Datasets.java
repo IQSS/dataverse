@@ -18,25 +18,33 @@ import edu.harvard.iq.dataverse.authorization.users.User;
 import edu.harvard.iq.dataverse.batch.jobs.importer.ImportMode;
 import edu.harvard.iq.dataverse.dataaccess.*;
 import edu.harvard.iq.dataverse.datacapturemodule.DataCaptureModuleUtil;
-import edu.harvard.iq.dataverse.datasetversionsummaries.DatasetVersionSummary;
-import software.amazon.awssdk.services.s3.model.CompletedPart;
 import edu.harvard.iq.dataverse.datacapturemodule.ScriptRequestResponse;
-import edu.harvard.iq.dataverse.dataset.*;
+import edu.harvard.iq.dataverse.dataset.DatasetThumbnail;
+import edu.harvard.iq.dataverse.dataset.DatasetType;
+import edu.harvard.iq.dataverse.dataset.DatasetTypeServiceBean;
+import edu.harvard.iq.dataverse.dataset.DatasetUtil;
 import edu.harvard.iq.dataverse.datasetutility.AddReplaceFileHelper;
 import edu.harvard.iq.dataverse.datasetutility.DataFileTagException;
 import edu.harvard.iq.dataverse.datasetutility.NoFilesException;
 import edu.harvard.iq.dataverse.datasetutility.OptionalFileParams;
+import edu.harvard.iq.dataverse.datasetversionsummaries.DatasetVersionSummary;
 import edu.harvard.iq.dataverse.engine.command.Command;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
-import edu.harvard.iq.dataverse.engine.command.exception.*;
+import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.PermissionException;
+import edu.harvard.iq.dataverse.engine.command.exception.UnforcedCommandException;
 import edu.harvard.iq.dataverse.engine.command.impl.*;
 import edu.harvard.iq.dataverse.export.ExportService;
+import edu.harvard.iq.dataverse.export.croissant.CroissantExportUtil;
 import edu.harvard.iq.dataverse.externaltools.ExternalTool;
 import edu.harvard.iq.dataverse.externaltools.ExternalToolHandler;
 import edu.harvard.iq.dataverse.globus.GlobusServiceBean;
 import edu.harvard.iq.dataverse.globus.GlobusUtil;
+import edu.harvard.iq.dataverse.i18n.I18nUtil;
 import edu.harvard.iq.dataverse.ingest.IngestServiceBean;
 import edu.harvard.iq.dataverse.ingest.IngestUtil;
+import edu.harvard.iq.dataverse.license.License;
 import edu.harvard.iq.dataverse.makedatacount.*;
 import edu.harvard.iq.dataverse.makedatacount.MakeDataCountLoggingServiceBean.MakeDataCountEntry;
 import edu.harvard.iq.dataverse.metrics.MetricsUtil;
@@ -67,21 +75,25 @@ import jakarta.ws.rs.*;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.*;
 import jakarta.ws.rs.core.Response.Status;
-import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.logging.log4j.util.Strings;
 import org.eclipse.microprofile.openapi.annotations.Operation;
 import org.eclipse.microprofile.openapi.annotations.media.Content;
+import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
 import org.eclipse.microprofile.openapi.annotations.responses.APIResponse;
 import org.eclipse.microprofile.openapi.annotations.tags.Tag;
 import org.glassfish.jersey.media.multipart.FormDataBodyPart;
 import org.glassfish.jersey.media.multipart.FormDataContentDisposition;
 import org.glassfish.jersey.media.multipart.FormDataParam;
+import software.amazon.awssdk.services.s3.model.CompletedPart;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.text.MessageFormat;
 import java.text.SimpleDateFormat;
@@ -98,20 +110,18 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+
 import static edu.harvard.iq.dataverse.api.ApiConstants.*;
-
-import edu.harvard.iq.dataverse.dataset.DatasetType;
-import edu.harvard.iq.dataverse.dataset.DatasetTypeServiceBean;
-import edu.harvard.iq.dataverse.license.License;
-
 import static edu.harvard.iq.dataverse.util.json.JsonPrinter.*;
 import static edu.harvard.iq.dataverse.util.json.NullSafeJsonBuilder.jsonObjectBuilder;
 
+import static jakarta.ws.rs.core.HttpHeaders.ACCEPT_LANGUAGE;
 import static jakarta.ws.rs.core.Response.Status.BAD_REQUEST;
 import static jakarta.ws.rs.core.Response.Status.NOT_FOUND;
 import static jakarta.ws.rs.core.Response.Status.FORBIDDEN;
 
 @Path("datasets")
+@Tag(name = "Datasets", description = "Manage datasets, versions, files, metadata, publication, and dataset administration.")
 public class Datasets extends AbstractApiBean {
 
     private static final Logger logger = Logger.getLogger(Datasets.class.getCanonicalName());
@@ -127,6 +137,9 @@ public class Datasets extends AbstractApiBean {
 
     @EJB
     GuestbookResponseServiceBean guestbookResponseService;
+
+    @EJB
+    GuestbookServiceBean guestbookService;
 
     @EJB
     GlobusServiceBean globusService;
@@ -211,9 +224,16 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{id}")
-    public Response getDataset(@Context ContainerRequestContext crc, @PathParam("id") String id, @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response,  @QueryParam("returnOwners") boolean returnOwners) {
+    @Operation(summary = "Read dataset details",
+            description = "Returns dataset metadata and the latest accessible version, and records metrics for released dataset access.")
+    public Response getDataset(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String id,
+            @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response,
+            @Parameter(description = "Whether to include owner information in the response.")
+            @QueryParam("returnOwners") boolean returnOwners) {
         return response( req -> {
-            final Dataset retrieved = execCommand(new GetDatasetCommand(req, findDatasetOrDie(id, true)));
+            final Dataset retrieved = execCommand(new GetDatasetCommand(req, findDatasetUserCanSeeOrDie(id, req)));
             final DatasetVersion latest = execCommand(new GetLatestAccessibleDatasetVersionCommand(req, retrieved));
             final JsonObjectBuilder jsonbuilder = json(retrieved, returnOwners);
             //Report MDC if this is a released version (could be draft if user has access, or user may not have access at all and is not getting metadata beyond the minimum)
@@ -229,17 +249,19 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("/export")
     @Produces({"application/xml", "application/json", "application/html", "application/ld+json", "*/*" })
-    public Response exportDataset(@Context ContainerRequestContext crc, @QueryParam("persistentId") String persistentId,
-            @QueryParam("version") String versionId, @QueryParam("exporter") String exporter,
+    @Operation(summary = "Export dataset metadata",
+            description = "Exports dataset metadata by persistent id using the requested version and exporter.")
+    public Response exportDataset(@Context ContainerRequestContext crc, @Parameter(description = "Persistent identifier.") @QueryParam("persistentId") String persistentId,
+            @Parameter(description = "Dataset version selector.") @QueryParam("version") String versionId, @Parameter(description = "Exporter option.") @QueryParam("exporter") String exporter,
             @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response) {
 
+        DataverseRequest req = createDataverseRequest(getRequestUser(crc));
         try {
-            Dataset dataset = datasetService.findByGlobalId(persistentId);
+            Dataset dataset = datasetService.findDatasetUserCanSeeByGlobalId(persistentId, req);
             if (dataset == null) {
                 return error(Response.Status.NOT_FOUND, "A dataset with the persistentId " + persistentId + " could not be found.");
             }
 
-            DataverseRequest req = createDataverseRequest(getRequestUser(crc));
             DatasetVersion datasetVersion = null;
             try {
                 String versionToLookUp = DS_VERSION_LATEST_PUBLISHED;
@@ -254,7 +276,7 @@ public class Datasets extends AbstractApiBean {
 
             // Trying to get version 1.0 for a dataset that's already at 3.0, for example, is not supported.
             if (!datasetVersion.isDraft() && versionId != null) {
-                Command<DatasetVersion> cmd = new GetLatestPublishedDatasetVersionCommand(dvRequestService.getDataverseRequest(), dataset);
+                Command<DatasetVersion> cmd = new GetLatestPublishedDatasetVersionCommand(req, dataset);
                 DatasetVersion latestPublishedVersion = commandEngine.submit(cmd);
                 if (latestPublishedVersion == null) {
                     return error(BAD_REQUEST, "Non-draft version requested but for published versions only the latest (" + DS_VERSION_LATEST_PUBLISHED + ") is supported.");
@@ -267,6 +289,17 @@ public class Datasets extends AbstractApiBean {
             ExportService instance = ExportService.getInstance();
 
             InputStream is = instance.getExport(datasetVersion, exporter);
+            if (FeatureFlags.CROISSANT_WITH_LOCAL_REVIEWS.enabled()
+                    && (exporter.equals("croissant") || exporter.equals("croissantSlim"))) {
+                // Rewrite the export on the fly and insert local reviews until we have a solution for https://github.com/gdcc/dataverse-spi/issues/5
+                JsonObjectBuilder reviews = CroissantExportUtil
+                        .getReviews(commandEngine.submit(new GetDatasetReviewsCommand(req, dataset)));
+                String content = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+                JsonObject croissantJson = JsonUtil.getJsonObject(content);
+                String updatedContent = JsonUtil.createObjectBuilder(croissantJson)
+                        .add("reviews", reviews.build().getJsonArray("reviews")).build().toString();
+                is = new ByteArrayInputStream(updatedContent.getBytes(StandardCharsets.UTF_8));
+            }
 
             String mediaType = instance.getMediaType(exporter);
 
@@ -288,7 +321,9 @@ public class Datasets extends AbstractApiBean {
     @DELETE
     @AuthRequired
     @Path("{id}")
-    public Response deleteDataset(@Context ContainerRequestContext crc, @PathParam("id") String id) {
+    @Operation(summary = "Deletes a dataset",
+            description = "Deletes the latest draft version or destroys an unpublished single-version dataset after checking delete permissions.")
+    public Response deleteDataset(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id) {
         // Internally, "DeleteDatasetCommand" simply redirects to "DeleteDatasetVersionCommand"
         // (and there's a comment that says "TODO: remove this command")
         // do we need an exposed API call for it?
@@ -306,8 +341,8 @@ public class Datasets extends AbstractApiBean {
             boolean destroy = false;
 
             if (doomed.getVersions().size() == 1) {
-                if (doomed.isReleased() && (!(u instanceof AuthenticatedUser) || !u.isSuperuser())) {
-                    throw new WrappedResponse(error(Response.Status.UNAUTHORIZED, "Only superusers can delete published datasets"));
+                if (doomed.isReleased() && !permissionSvc.isSuperuserOn(u, doomed)) {
+                    throw new WrappedResponse(error(Response.Status.UNAUTHORIZED, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser")));
                 }
                 destroy = true;
             } else {
@@ -338,15 +373,17 @@ public class Datasets extends AbstractApiBean {
     @DELETE
     @AuthRequired
     @Path("{id}/destroy")
-    public Response destroyDataset(@Context ContainerRequestContext crc, @PathParam("id") String id) {
+    @Operation(summary = "Destroys a dataset",
+            description = "Permanently destroys a dataset and finalizes physical file deletion when the requester is authorized.")
+    public Response destroyDataset(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id) {
 
         User u = getRequestUser(crc);
         return response(req -> {
-            // first check if dataset is released, and if so, if user is a superuser
+            // first check if dataset is released, and if so, if user is a scoped superuser
             Dataset doomed = findDatasetOrDie(id);
 
-            if (doomed.isReleased() && (!(u instanceof AuthenticatedUser) || !u.isSuperuser())) {
-                throw new WrappedResponse(error(Response.Status.UNAUTHORIZED, "Destroy can only be called by superusers."));
+            if (doomed.isReleased() && !permissionSvc.isSuperuserOn(u, doomed)) {
+                throw new WrappedResponse(error(Response.Status.UNAUTHORIZED, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser")));
             }
 
             // Gather the locations of the physical files that will need to be
@@ -364,14 +401,23 @@ public class Datasets extends AbstractApiBean {
                 fileService.finalizeFileDeletes(deleteStorageLocations);
             }
 
-            return ok("Dataset " + id + " destroyed");
+            return ok(getDatasetDestroyedMessage(id, doomed));
         }, u);
+    }
+
+    static String getDatasetDestroyedMessage(String id, Dataset dataset) {
+        String datasetIdentifier = PERSISTENT_ID_KEY.equals(id)
+                ? dataset.getGlobalId().asString()
+                : id;
+        return "Dataset " + datasetIdentifier + " destroyed";
     }
 
     @DELETE
     @AuthRequired
     @Path("{id}/versions/{versionId}")
-    public Response deleteDraftVersion(@Context ContainerRequestContext crc, @PathParam("id") String id,  @PathParam("versionId") String versionId ){
+    @Operation(summary = "Deletes a draft dataset version",
+            description = "Deletes the draft version of a dataset and finalizes physical file deletion for removed files.")
+    public Response deleteDraftVersion(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id,  @Parameter(description = "Dataset version selector.") @PathParam("versionId") String versionId ){
         if (!DS_VERSION_DRAFT.equals(versionId)) {
             return badRequest("Only the " + DS_VERSION_DRAFT + " version can be deleted");
         }
@@ -409,7 +455,9 @@ public class Datasets extends AbstractApiBean {
     @DELETE
     @AuthRequired
     @Path("{datasetId}/deleteLink/{linkedDataverseId}")
-    public Response deleteDatasetLinkingDataverse(@Context ContainerRequestContext crc, @PathParam("datasetId") String datasetId, @PathParam("linkedDataverseId") String linkedDataverseId) {
+    @Operation(summary = "Deletes a dataset link",
+            description = "Removes a link from a dataverse to a dataset and reindexes the dataset.")
+    public Response deleteDatasetLinkingDataverse(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id.") @PathParam("datasetId") String datasetId, @Parameter(description = "Dataverse id containing the dataset link.") @PathParam("linkedDataverseId") String linkedDataverseId) {
                 boolean index = true;
         return response(req -> {
             execCommand(new DeleteDatasetLinkingDataverseCommand(req, findDatasetOrDie(datasetId), findDatasetLinkingDataverseOrDie(datasetId, linkedDataverseId), index));
@@ -420,7 +468,12 @@ public class Datasets extends AbstractApiBean {
     @PUT
     @AuthRequired
     @Path("{id}/citationdate")
-    public Response setCitationDate(@Context ContainerRequestContext crc, @PathParam("id") String id, String dsfTypeName) {
+    @Operation(summary = "Sets the dataset citation date field",
+            description = "Sets the dataset field type used as the dataset citation date.")
+    @RequestBody(description = "Dataset field type name to use as the citation date, or :publicationDate for the default publication date.")
+    public Response setCitationDate(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id,
+            @RequestBody(description = "Dataset field type name to use as the citation date, or :publicationDate for the default publication date.")
+            String dsfTypeName) {
         return response( req -> {
             if ( dsfTypeName.trim().isEmpty() ){
                 return badRequest("Please provide a dataset field type in the requst body.");
@@ -441,7 +494,9 @@ public class Datasets extends AbstractApiBean {
     @DELETE
     @AuthRequired
     @Path("{id}/citationdate")
-    public Response useDefaultCitationDate(@Context ContainerRequestContext crc, @PathParam("id") String id) {
+    @Operation(summary = "Restores the default citation date",
+            description = "Restores the dataset citation date to use the default publication date.")
+    public Response useDefaultCitationDate(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id) {
         return response( req -> {
             execCommand(new SetDatasetCitationDateCommand(req, findDatasetOrDie(id), null));
             return ok("Citation Date for dataset " + id + " set to default");
@@ -451,14 +506,16 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{id}/versions")
-    public Response listVersions(@Context ContainerRequestContext crc, @PathParam("id") String id, @QueryParam("excludeFiles") Boolean excludeFiles,@QueryParam("excludeMetadataBlocks") Boolean excludeMetadataBlocks, @QueryParam("limit") Integer limit, @QueryParam("offset") Integer offset) {
+    @Operation(summary = "Lists dataset versions",
+            description = "Lists versions for a dataset with optional file, metadata block, limit, and offset controls.")
+    public Response listVersions(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id, @Parameter(description = "Whether files are excluded from the returned dataset version metadata.") @QueryParam("excludeFiles") Boolean excludeFiles,@Parameter(description = "Whether metadata blocks are excluded from the returned dataset version metadata.") @QueryParam("excludeMetadataBlocks") Boolean excludeMetadataBlocks, @Parameter(description = "Maximum number of results to return.") @QueryParam("limit") Integer limit, @Parameter(description = "Result offset.") @QueryParam("offset") Integer offset) {
 
         return response( req -> {
-            Dataset dataset = findDatasetOrDie(id);
+            Dataset dataset = findDatasetUserCanSeeOrDie(id, req);
             Boolean deepLookup = excludeFiles == null ? true : !excludeFiles;
             Boolean includeMetadataBlocks = excludeMetadataBlocks == null ? true : !excludeMetadataBlocks;
 
-            return ok( execCommand( new ListVersionsCommand(req, dataset, offset, limit, deepLookup) )
+            return ok( execCommand( new ListVersionsCommand(req, dataset, offset, limit) )
                                 .stream()
                                 .map( d -> json(d, deepLookup, includeMetadataBlocks) )
                                 .collect(toJsonArray()));
@@ -468,14 +525,16 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{id}/versions/{versionId}")
+    @Operation(summary = "Returns a dataset version",
+            description = "Returns metadata for a selected dataset version with optional file, metadata block, owner, and deaccession controls.")
     public Response getVersion(@Context ContainerRequestContext crc,
-                               @PathParam("id") String datasetId,
-                               @PathParam("versionId") String versionId,
-                               @QueryParam("excludeFiles") Boolean excludeFiles,
-                               @QueryParam("excludeMetadataBlocks") Boolean excludeMetadataBlocks,
-                               @QueryParam("includeDeaccessioned") boolean includeDeaccessioned,
-                               @QueryParam("returnOwners") boolean returnOwners,
-                               @QueryParam("ignoreSettingExcludeEmailFromExport") Boolean ignoreSettingToExcludeEmailFromExport,
+                               @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+                               @Parameter(description = "Dataset version selector.") @PathParam("versionId") String versionId,
+                               @Parameter(description = "Whether files are excluded from the returned dataset version metadata.") @QueryParam("excludeFiles") Boolean excludeFiles,
+                               @Parameter(description = "Whether metadata blocks are excluded from the returned dataset version metadata.") @QueryParam("excludeMetadataBlocks") Boolean excludeMetadataBlocks,
+                               @Parameter(description = "Whether deaccessioned dataset versions are included.") @QueryParam("includeDeaccessioned") boolean includeDeaccessioned,
+                               @Parameter(description = "Whether owner information is included in the response.") @QueryParam("returnOwners") boolean returnOwners,
+                               @Parameter(description = "Whether the configured email-exclusion setting is ignored for the export.") @QueryParam("ignoreSettingExcludeEmailFromExport") Boolean ignoreSettingToExcludeEmailFromExport,
                                @Context UriInfo uriInfo,
                                @Context HttpHeaders headers) {
         return response( req -> {
@@ -486,7 +545,7 @@ public class Datasets extends AbstractApiBean {
             //If excludeFiles is null the default is to provide the files and because of this we need to check permissions.
             boolean checkPerms = includeFiles;
 
-            Dataset dataset = findDatasetOrDie(datasetId);
+            Dataset dataset = findDatasetUserCanSeeOrDie(datasetId, req);
             DatasetVersion requestedDatasetVersion = getDatasetVersionOrDie(req,
                                                                             versionId,
                                                                             dataset,
@@ -498,9 +557,6 @@ public class Datasets extends AbstractApiBean {
             if (requestedDatasetVersion == null || requestedDatasetVersion.getId() == null) {
                 return notFound("Dataset version not found");
             }
-            if (includeFiles) {
-                requestedDatasetVersion = datasetversionService.findDeep(requestedDatasetVersion.getId());
-            }
 
             // Check to see if the caller wants to ignore the ExcludeEmailFromExport setting in the metadata block and that they have permission to do so
             // Let the JsonPrinter know to ignore the ExcludeEmailFromExport setting so the emails will show for this API call by permitted user
@@ -510,7 +566,7 @@ public class Datasets extends AbstractApiBean {
             }
 
             JsonObjectBuilder jsonBuilder = json(requestedDatasetVersion, null, includeFiles,
-                    returnOwners, includeMetadataBlocks, ignoreSettingExcludeEmailFromExport);
+                    returnOwners, includeMetadataBlocks, false, ignoreSettingExcludeEmailFromExport);
             return ok(jsonBuilder);
 
         }, getRequestUser(crc));
@@ -519,22 +575,24 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{id}/versions/{versionId}/files")
+    @Operation(summary = "Lists files in a dataset version",
+            description = "Lists file metadata for a dataset version with pagination, text search, category, tag, content type, access status, and ordering filters.")
     public Response getVersionFiles(@Context ContainerRequestContext crc,
-                                    @PathParam("id") String datasetId,
-                                    @PathParam("versionId") String versionId,
-                                    @QueryParam("limit") Integer limit,
-                                    @QueryParam("offset") Integer offset,
-                                    @QueryParam("contentType") String contentType,
-                                    @QueryParam("accessStatus") String accessStatus,
-                                    @QueryParam("categoryName") String categoryName,
-                                    @QueryParam("tabularTagName") String tabularTagName,
-                                    @QueryParam("searchText") String searchText,
-                                    @QueryParam("orderCriteria") String orderCriteria,
-                                    @QueryParam("includeDeaccessioned") boolean includeDeaccessioned,
+                                    @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+                                    @Parameter(description = "Dataset version selector.") @PathParam("versionId") String versionId,
+                                    @Parameter(description = "Maximum number of results to return.") @QueryParam("limit") Integer limit,
+                                    @Parameter(description = "Result offset.") @QueryParam("offset") Integer offset,
+                                    @Parameter(description = "File content type filter.") @QueryParam("contentType") String contentType,
+                                    @Parameter(description = "File access status filter.") @QueryParam("accessStatus") String accessStatus,
+                                    @Parameter(description = "File category name filter.") @QueryParam("categoryName") String categoryName,
+                                    @Parameter(description = "Tabular data tag filter.") @QueryParam("tabularTagName") String tabularTagName,
+                                    @Parameter(description = "File search text filter.") @QueryParam("searchText") String searchText,
+                                    @Parameter(description = "File ordering criteria.") @QueryParam("orderCriteria") String orderCriteria,
+                                    @Parameter(description = "Whether deaccessioned dataset versions are included.") @QueryParam("includeDeaccessioned") boolean includeDeaccessioned,
                                     @Context UriInfo uriInfo,
                                     @Context HttpHeaders headers) {
         return response(req -> {
-            DatasetVersion datasetVersion = getDatasetVersionOrDie(req, versionId, findDatasetOrDie(datasetId, false), uriInfo, headers, includeDeaccessioned);
+            DatasetVersion datasetVersion = getDatasetVersionOrDie(req, versionId, findDatasetUserCanSeeOrDie(datasetId, req), uriInfo, headers, includeDeaccessioned);
             DatasetVersionFilesServiceBean.FileOrderCriteria fileOrderCriteria;
             try {
                 fileOrderCriteria = orderCriteria != null ? DatasetVersionFilesServiceBean.FileOrderCriteria.valueOf(orderCriteria) : DatasetVersionFilesServiceBean.FileOrderCriteria.NameAZ;
@@ -561,15 +619,17 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{id}/versions/{versionId}/files/counts")
+    @Operation(summary = "Counts files in a dataset version",
+            description = "Returns total file counts for a dataset version and count breakdowns by content type, category, tabular tag, and access status.")
     public Response getVersionFileCounts(@Context ContainerRequestContext crc,
-                                         @PathParam("id") String datasetId,
-                                         @PathParam("versionId") String versionId,
-                                         @QueryParam("contentType") String contentType,
-                                         @QueryParam("accessStatus") String accessStatus,
-                                         @QueryParam("categoryName") String categoryName,
-                                         @QueryParam("tabularTagName") String tabularTagName,
-                                         @QueryParam("searchText") String searchText,
-                                         @QueryParam("includeDeaccessioned") boolean includeDeaccessioned,
+                                         @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+                                         @Parameter(description = "Dataset version selector.") @PathParam("versionId") String versionId,
+                                         @Parameter(description = "File content type filter.") @QueryParam("contentType") String contentType,
+                                         @Parameter(description = "File access status filter.") @QueryParam("accessStatus") String accessStatus,
+                                         @Parameter(description = "File category name filter.") @QueryParam("categoryName") String categoryName,
+                                         @Parameter(description = "Tabular data tag filter.") @QueryParam("tabularTagName") String tabularTagName,
+                                         @Parameter(description = "File search text filter.") @QueryParam("searchText") String searchText,
+                                         @Parameter(description = "Whether deaccessioned dataset versions are included.") @QueryParam("includeDeaccessioned") boolean includeDeaccessioned,
                                          @Context UriInfo uriInfo,
                                          @Context HttpHeaders headers) {
         return response(req -> {
@@ -585,8 +645,8 @@ public class Datasets extends AbstractApiBean {
             } catch (IllegalArgumentException e) {
                 return badRequest(BundleUtil.getStringFromBundle("datasets.api.version.files.invalid.access.status", List.of(accessStatus)));
             }
-            DatasetVersion datasetVersion = getDatasetVersionOrDie(req, versionId, findDatasetOrDie(datasetId), uriInfo, headers, includeDeaccessioned, false);
-            JsonObjectBuilder jsonObjectBuilder = Json.createObjectBuilder();
+            DatasetVersion datasetVersion = getDatasetVersionOrDie(req, versionId, findDatasetUserCanSeeOrDie(datasetId, req), uriInfo, headers, includeDeaccessioned, false);
+            JsonObjectBuilder jsonObjectBuilder = JsonUtil.createObjectBuilder();
             jsonObjectBuilder.add("total", datasetVersionFilesServiceBean.getFileMetadataCount(datasetVersion, fileSearchCriteria));
             jsonObjectBuilder.add("perContentType", json(datasetVersionFilesServiceBean.getFileMetadataCountPerContentType(datasetVersion, fileSearchCriteria)));
             jsonObjectBuilder.add("perCategoryName", json(datasetVersionFilesServiceBean.getFileMetadataCountPerCategoryName(datasetVersion, fileSearchCriteria)));
@@ -599,20 +659,23 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{id}/download/count")
+    @Operation(summary = "Returns dataset download count",
+            description = "Returns the download count for a dataset, with optional inclusion of Make Data Count values.")
     public Response getDownloadCountByDatasetId(@Context ContainerRequestContext crc,
-                                     @PathParam("id") String datasetId,
-                                     @QueryParam("includeMDC") Boolean includeMDC) {
+                                     @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+                                     @Parameter(description = "Whether Make Data Count values are included.") @QueryParam("includeMDC") Boolean includeMDC) {
         Long id;
         Long count;
         LocalDate date = includeMDC == null || !includeMDC ? getMDCStartDate() : null;
         try {
-            Dataset ds = findDatasetOrDie(datasetId);
+            DataverseRequest req = createDataverseRequest(getRequestUser(crc));
+            Dataset ds = findDatasetUserCanSeeOrDie(datasetId, req);
             id = ds.getId();
             count = guestbookResponseService.getDownloadCountByDatasetId(id, date);
         } catch (WrappedResponse wr) {
             return wr.getResponse();
         }
-        JsonObjectBuilder job = Json.createObjectBuilder()
+        JsonObjectBuilder job = JsonUtil.createObjectBuilder()
                 .add("id", id)
                 .add("downloadCount", count);
         if (date != null) {
@@ -635,7 +698,9 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/dirindex")
     @Produces("text/html")
-    public Response getFileAccessFolderView(@Context ContainerRequestContext crc, @PathParam("id") String datasetId, @QueryParam("version") String versionId, @QueryParam("folder") String folderName, @QueryParam("original") Boolean originals, @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response) {
+    @Operation(summary = "Returns a dataset folder listing",
+            description = "Returns an HTML folder listing for files in a dataset version, optionally scoped to a folder and original filenames.")
+    public Response getFileAccessFolderView(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId, @Parameter(description = "Dataset version selector.") @QueryParam("version") String versionId, @Parameter(description = "Folder path filter.") @QueryParam("folder") String folderName, @Parameter(description = "Whether original file names are returned.") @QueryParam("original") Boolean originals, @Context UriInfo uriInfo, @Context HttpHeaders headers, @Context HttpServletResponse response) {
 
         folderName = folderName == null ? "" : folderName;
         versionId = versionId == null ? DS_VERSION_LATEST_PUBLISHED : versionId;
@@ -643,7 +708,7 @@ public class Datasets extends AbstractApiBean {
         DatasetVersion version;
         try {
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
-            version = getDatasetVersionOrDie(req, versionId, findDatasetOrDie(datasetId), uriInfo, headers);
+            version = getDatasetVersionOrDie(req, versionId, findDatasetUserCanSeeOrDie(datasetId, req), uriInfo, headers);
         } catch (WrappedResponse wr) {
             return wr.getResponse();
         }
@@ -671,25 +736,29 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{id}/versions/{versionId}/metadata")
-    public Response getVersionMetadata(@Context ContainerRequestContext crc, @PathParam("id") String datasetId, @PathParam("versionId") String versionId, @Context UriInfo uriInfo, @Context HttpHeaders headers) {
+    @Operation(summary = "Returns dataset version metadata",
+            description = "Returns metadata fields grouped by metadata block for a selected dataset version.")
+    public Response getVersionMetadata(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId, @Parameter(description = "Dataset version selector.") @PathParam("versionId") String versionId, @Context UriInfo uriInfo, @Context HttpHeaders headers) {
         return response( req -> ok(
                     jsonByBlocks(
-                        getDatasetVersionOrDie(req, versionId, findDatasetOrDie(datasetId), uriInfo, headers )
+                        getDatasetVersionOrDie(req, versionId, findDatasetUserCanSeeOrDie(datasetId, req), uriInfo, headers )
                                 .getDatasetFields())), getRequestUser(crc));
     }
 
     @GET
     @AuthRequired
     @Path("{id}/versions/{versionNumber}/metadata/{block}")
+    @Operation(summary = "Returns a metadata block for a dataset version",
+            description = "Returns metadata fields from one named metadata block in a selected dataset version.")
     public Response getVersionMetadataBlock(@Context ContainerRequestContext crc,
-                                            @PathParam("id") String datasetId,
-                                            @PathParam("versionNumber") String versionNumber,
-                                            @PathParam("block") String blockName,
+                                            @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+                                            @Parameter(description = "Dataset version selector.") @PathParam("versionNumber") String versionNumber,
+                                            @Parameter(description = "Metadata block name.") @PathParam("block") String blockName,
                                             @Context UriInfo uriInfo,
                                             @Context HttpHeaders headers) {
 
         return response( req -> {
-            DatasetVersion dsv = getDatasetVersionOrDie(req, versionNumber, findDatasetOrDie(datasetId), uriInfo, headers );
+            DatasetVersion dsv = getDatasetVersionOrDie(req, versionNumber, findDatasetUserCanSeeOrDie(datasetId, req), uriInfo, headers );
 
             Map<MetadataBlock, List<DatasetField>> fieldsByBlock = DatasetField.groupByBlock(dsv.getDatasetFields());
             for ( Map.Entry<MetadataBlock, List<DatasetField>> p : fieldsByBlock.entrySet() ) {
@@ -712,16 +781,22 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{id}/versions/{versionId}/linkset")
-    public Response getLinkset(@Context ContainerRequestContext crc, @PathParam("id") String datasetId, @PathParam("versionId") String versionId,
+    @Operation(summary = "Build a dataset version linkset",
+            description = "Generates signposting linkset JSON for a released dataset version.")
+    public Response getLinkset(@Context ContainerRequestContext crc,
+           @Parameter(description = "Dataset id or persistent identifier.", required = true)
+           @PathParam("id") String datasetId,
+           @Parameter(description = "Dataset version id or version label.", required = true)
+           @PathParam("versionId") String versionId,
            @Context UriInfo uriInfo, @Context HttpHeaders headers) {
         if (DS_VERSION_DRAFT.equals(versionId)) {
             return badRequest("Signposting is not supported on the " + DS_VERSION_DRAFT + " version");
         }
         DataverseRequest req = createDataverseRequest(getRequestUser(crc));
         try {
-            DatasetVersion dsv = getDatasetVersionOrDie(req, versionId, findDatasetOrDie(datasetId), uriInfo, headers);
+            DatasetVersion dsv = getDatasetVersionOrDie(req, versionId, findDatasetUserCanSeeOrDie(datasetId, req), uriInfo, headers);
             return Response
-                    .ok(Json.createObjectBuilder()
+                    .ok(JsonUtil.createObjectBuilder()
                             .add("linkset",
                                     new SignpostingResources(systemConfig, dsv,
                                             JvmSettings.SIGNPOSTING_LEVEL1_AUTHOR_LIMIT.lookupOptional().orElse(""),
@@ -737,7 +812,11 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("{id}/modifyRegistration")
-    public Response updateDatasetTargetURL(@Context ContainerRequestContext crc, @PathParam("id") String id ) {
+    @Operation(summary = "Refresh a dataset registration target URL",
+            description = "Updates the target URL stored with the persistent identifier provider for one dataset.")
+    public Response updateDatasetTargetURL(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String id ) {
         return response( req -> {
             execCommand(new UpdateDatasetTargetURLCommand(findDatasetOrDie(id), req));
             return ok("Dataset " + id + " target url updated");
@@ -747,6 +826,8 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("/modifyRegistrationAll")
+    @Operation(summary = "Refresh registration target URLs for all datasets",
+            description = "Updates persistent identifier target URLs for every dataset.")
     public Response updateDatasetTargetURLAll(@Context ContainerRequestContext crc) {
         return response( req -> {
             datasetService.findAll().forEach( ds -> {
@@ -763,7 +844,11 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("{id}/modifyRegistrationMetadata")
-    public Response updateDatasetPIDMetadata(@Context ContainerRequestContext crc, @PathParam("id") String id) {
+    @Operation(summary = "Refresh persistent identifier metadata for a dataset",
+            description = "Updates provider metadata for the persistent identifier associated with one released dataset.")
+    public Response updateDatasetPIDMetadata(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String id) {
 
         try {
             Dataset dataset = findDatasetOrDie(id);
@@ -785,6 +870,8 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("/modifyRegistrationPIDMetadataAll")
+    @Operation(summary = "Refresh persistent identifier metadata for all datasets",
+            description = "Updates provider metadata for persistent identifiers associated with all released datasets.")
     public Response updateDatasetPIDMetadataAll(@Context ContainerRequestContext crc) {
         return response( req -> {
             datasetService.findAll().forEach( ds -> {
@@ -809,56 +896,54 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/versions/{versionId}")
     @Consumes(MediaType.APPLICATION_JSON)
-    public Response updateDraftVersion(@Context ContainerRequestContext crc, String jsonBody, @PathParam("id") String id, @PathParam("versionId") String versionId) {
+    @Operation(summary = "Replace draft version metadata",
+            description = "Updates the draft dataset version from the supplied JSON dataset-version payload.")
+    public Response updateDraftVersion(@Context ContainerRequestContext crc,
+            @RequestBody(description = "Dataset version JSON used to replace draft metadata.")
+            String jsonBody,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String id,
+            @Parameter(description = "Dataset version id; only :draft is accepted.", required = true)
+            @PathParam("versionId") String versionId) {
         if (!DS_VERSION_DRAFT.equals(versionId)) {
             return error( Response.Status.BAD_REQUEST, "Only the " + DS_VERSION_DRAFT + " version can be updated");
         }
 
         try {
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
-            Dataset ds = findDatasetOrDie(id);
+            Dataset ds = findDatasetUserCanSeeOrDie(id, req);
+            if (!permissionSvc.requestOn(req, ds).has(Permission.EditDataset)) {
+                return error(Status.FORBIDDEN, "User " + req.getUser().getIdentifier() + " is not permitted to perform requested action.");
+            }
             JsonObject json = JsonUtil.getJsonObject(jsonBody);
-            DatasetVersion incomingVersion = jsonParser().parseDatasetVersion(json);
 
-            // clear possibly stale fields from the incoming dataset version.
-            // creation and modification dates are updated by the commands.
-            incomingVersion.setId(null);
-            incomingVersion.setVersionNumber(null);
-            incomingVersion.setMinorVersionNumber(null);
-            incomingVersion.setVersionState(DatasetVersion.VersionState.DRAFT);
-            incomingVersion.setDataset(ds);
-            incomingVersion.setCreateTime(null);
-            incomingVersion.setLastUpdateTime(null);
+            // Parse EVERYTHING from JSON into a temporary object for validation and field copying.
+            DatasetVersion incomingVersion = jsonParser().parseDatasetVersion(json, null, false);
 
-            if (!incomingVersion.getFileMetadatas().isEmpty()){
-                return error( Response.Status.BAD_REQUEST, "You may not add files via this api.");
+            // To support "GET then PUT" workflows, we compare managed fields against the latest version.
+            ManagedFieldsValidator.validateManagedFields(incomingVersion, ds.getLatestVersion());
+
+            // Get existing draft version or create new one as needed
+            final DatasetVersion editVersion = ds.getOrCreateEditVersion();
+            editVersion.setDatasetFields(incomingVersion.getDatasetFields());
+            editVersion.setTermsOfUseAndAccess(incomingVersion.getTermsOfUseAndAccess());
+            editVersion.getTermsOfUseAndAccess().setDatasetVersion(editVersion);
+            
+            boolean hasValidTerms = TermsOfUseAndAccessValidator.isTOUAValid(editVersion.getTermsOfUseAndAccess(), null);
+            if (!hasValidTerms) {
+                return error(Status.CONFLICT, BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
             }
-
-            boolean updateDraft = ds.getLatestVersion().isDraft();
-
-            DatasetVersion managedVersion;
-            if (updateDraft) {
-                final DatasetVersion editVersion = ds.getOrCreateEditVersion();
-                editVersion.setDatasetFields(incomingVersion.getDatasetFields());
-                editVersion.setTermsOfUseAndAccess(incomingVersion.getTermsOfUseAndAccess());
-                editVersion.getTermsOfUseAndAccess().setDatasetVersion(editVersion);
-                boolean hasValidTerms = TermsOfUseAndAccessValidator.isTOUAValid(editVersion.getTermsOfUseAndAccess(), null);
-                if (!hasValidTerms) {
-                    return error(Status.CONFLICT, BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
-                }
-                Dataset managedDataset = execCommand(new UpdateDatasetVersionCommand(ds, req));
-                managedVersion = managedDataset.getOrCreateEditVersion();
-            } else {
-                boolean hasValidTerms = TermsOfUseAndAccessValidator.isTOUAValid(incomingVersion.getTermsOfUseAndAccess(), null);
-                if (!hasValidTerms) {
-                    return error(Status.CONFLICT, BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
-                }
-                managedVersion = execCommand(new CreateDatasetVersionCommand(req, ds, incomingVersion));
-            }
+            
+            Dataset managedDataset = execCommand(new UpdateDatasetVersionCommand(ds, req));
+            // Latest version is the draft
+            DatasetVersion managedVersion = managedDataset.getLatestVersion();
             return ok( json(managedVersion, true) );
 
         } catch (JsonParseException ex) {
             logger.log(Level.SEVERE, "Semantic error parsing dataset version Json: " + ex.getMessage(), ex);
+            if (BundleUtil.getStringFromBundle("jsonparser.error.parsing.files").equals(ex.getMessage())) {
+                return error(Status.BAD_REQUEST, BundleUtil.getStringFromBundle("datasets.api.updateDraftVersion.error.filesNotAllowed"));
+            }
             return error( Response.Status.BAD_REQUEST, "Error parsing dataset version: " + ex.getMessage() );
 
         } catch (WrappedResponse ex) {
@@ -871,10 +956,17 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/versions/{versionId}/metadata")
     @Produces("application/ld+json, application/json-ld")
-    public Response getVersionJsonLDMetadata(@Context ContainerRequestContext crc, @PathParam("id") String id, @PathParam("versionId") String versionId, @Context UriInfo uriInfo, @Context HttpHeaders headers) {
+    @Operation(summary = "Read JSON-LD metadata for a dataset version",
+            description = "Exports JSON-LD metadata for the requested dataset version.")
+    public Response getVersionJsonLDMetadata(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String id,
+            @Parameter(description = "Dataset version id or version label.", required = true)
+            @PathParam("versionId") String versionId,
+            @Context UriInfo uriInfo, @Context HttpHeaders headers) {
         try {
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
-            DatasetVersion dsv = getDatasetVersionOrDie(req, versionId, findDatasetOrDie(id), uriInfo, headers);
+            DatasetVersion dsv = getDatasetVersionOrDie(req, versionId, findDatasetUserCanSeeOrDie(id, req), uriInfo, headers);
             OREMap ore = new OREMap(dsv,
                     settingsService.isTrueForKey(SettingsServiceBean.Key.ExcludeEmailFromExport, false));
             return ok(ore.getOREMapBuilder(true));
@@ -893,7 +985,12 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/metadata")
     @Produces("application/ld+json, application/json-ld")
-    public Response getJsonLDMetadata(@Context ContainerRequestContext crc, @PathParam("id") String id, @Context UriInfo uriInfo, @Context HttpHeaders headers) {
+    @Operation(summary = "Read latest JSON-LD metadata",
+            description = "Exports JSON-LD metadata for the latest accessible dataset version.")
+    public Response getJsonLDMetadata(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String id,
+            @Context UriInfo uriInfo, @Context HttpHeaders headers) {
         return getVersionJsonLDMetadata(crc, id, DS_VERSION_LATEST, uriInfo, headers);
     }
 
@@ -901,11 +998,25 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/metadata")
     @Consumes("application/ld+json, application/json-ld")
-    public Response updateVersionMetadata(@Context ContainerRequestContext crc, String jsonLDBody, @PathParam("id") String id, @DefaultValue("false") @QueryParam("replace") boolean replaceTerms) {
+    @Operation(summary = "Apply JSON-LD metadata to a dataset",
+            description = "Updates or creates a draft dataset version from JSON-LD metadata.")
+    public Response updateVersionMetadata(@Context ContainerRequestContext crc,
+            @RequestBody(description = "JSON-LD metadata to apply to the dataset draft.")
+            String jsonLDBody,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String id,
+            @Parameter(description = "When true, replace existing terms instead of merging supplied values.")
+            @DefaultValue("false") @QueryParam("replace") boolean replaceTerms) {
 
         try {
-            Dataset ds = findDatasetOrDie(id);
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
+            Dataset ds = findDatasetUserCanSeeOrDie(id, req);
+
+            // Redundant check to avoid parsing jsonld when not allowed (the command also checks permission)
+            if (!permissionSvc.requestOn(req, ds).has(Permission.EditDataset)) {
+                return error(Status.FORBIDDEN, "This API call requires EditDataset permission.");
+            }
+
             //Get draft state as of now
 
             boolean updateDraft = ds.getLatestVersion().isDraft();
@@ -921,7 +1032,7 @@ public class Datasets extends AbstractApiBean {
             Dataset managedDataset = execCommand(new UpdateDatasetVersionCommand(ds, req));
             managedVersion = managedDataset.getLatestVersion();
             String info = updateDraft ? "Version Updated" : "Version Created";
-            return ok(Json.createObjectBuilder().add(info, managedVersion.getVersionDate()));
+            return ok(JsonUtil.createObjectBuilder().add(info, managedVersion.getVersionDate()));
 
         } catch (WrappedResponse ex) {
             return ex.getResponse();
@@ -935,7 +1046,13 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/metadata/delete")
     @Consumes("application/ld+json, application/json-ld")
-    public Response deleteMetadata(@Context ContainerRequestContext crc, String jsonLDBody, @PathParam("id") String id) {
+    @Operation(summary = "Remove JSON-LD metadata from a dataset",
+            description = "Deletes dataset metadata values described by the supplied JSON-LD payload.")
+    public Response deleteMetadata(@Context ContainerRequestContext crc,
+            @RequestBody(description = "JSON-LD metadata values to remove from the dataset draft.")
+            String jsonLDBody,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String id) {
         try {
             Dataset ds = findDatasetOrDie(id);
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
@@ -950,7 +1067,7 @@ public class Datasets extends AbstractApiBean {
             Dataset managedDataset = execCommand(new UpdateDatasetVersionCommand(ds, req));
             managedVersion = managedDataset.getLatestVersion();
             String info = updateDraft ? "Version Updated" : "Version Created";
-            return ok(Json.createObjectBuilder().add(info, managedVersion.getVersionDate()));
+            return ok(JsonUtil.createObjectBuilder().add(info, managedVersion.getVersionDate()));
 
         } catch (WrappedResponse ex) {
             ex.printStackTrace();
@@ -965,7 +1082,13 @@ public class Datasets extends AbstractApiBean {
     @PUT
     @AuthRequired
     @Path("{id}/deleteMetadata")
-    public Response deleteVersionMetadata(@Context ContainerRequestContext crc, String jsonBody, @PathParam("id") String id) throws WrappedResponse {
+    @Operation(summary = "Remove metadata fields from a dataset draft",
+            description = "Deletes metadata fields or field values from the dataset draft using the supplied JSON payload.")
+    public Response deleteVersionMetadata(@Context ContainerRequestContext crc,
+            @RequestBody(description = "JSON metadata fields or values to remove from the dataset draft.")
+            String jsonBody,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String id) throws WrappedResponse {
 
         DataverseRequest req = createDataverseRequest(getRequestUser(crc));
 
@@ -1119,8 +1242,16 @@ public class Datasets extends AbstractApiBean {
     @PUT
     @AuthRequired
     @Path("{id}/editMetadata")
-    public Response editVersionMetadata(@Context ContainerRequestContext crc, String jsonBody, @PathParam("id") String id,
+    @Operation(summary = "Edit dataset draft metadata",
+            description = "Adds, merges, or replaces dataset metadata fields on the draft version.")
+    public Response editVersionMetadata(@Context ContainerRequestContext crc,
+                                        @RequestBody(description = "JSON metadata fields to add, merge, or replace.")
+                                        String jsonBody,
+                                        @Parameter(description = "Dataset id or persistent identifier.", required = true)
+                                        @PathParam("id") String id,
+                                        @Parameter(description = "When true, replace matching field values instead of merging.")
                                         @QueryParam("replace") boolean replaceData,
+                                        @Parameter(description = "Source last-update timestamp used by external integrations.")
                                         @QueryParam("sourceLastUpdateTime") String sourceLastUpdateTime) {
         try {
             Dataset dataset = findDatasetOrDie(id);
@@ -1154,7 +1285,14 @@ public class Datasets extends AbstractApiBean {
     @PUT
     @AuthRequired
     @Path("{id}/access")
-    public Response editVersionTermsOfAccess(@Context ContainerRequestContext crc, String jsonBody, @PathParam("id") String id,
+    @Operation(summary = "Edit dataset terms of access",
+            description = "Updates terms of use and access settings on the dataset draft.")
+    public Response editVersionTermsOfAccess(@Context ContainerRequestContext crc,
+                                        @RequestBody(description = "JSON terms-of-access payload for the dataset draft.")
+                                        String jsonBody,
+                                        @Parameter(description = "Dataset id or persistent identifier.", required = true)
+                                        @PathParam("id") String id,
+                                        @Parameter(description = "Source last-update timestamp used by external integrations.")
                                         @QueryParam("sourceLastUpdateTime") String sourceLastUpdateTime) {
         try {
 
@@ -1194,7 +1332,13 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/actions/:publish")
     @Deprecated
-    public Response publishDataseUsingGetDeprecated(@Context ContainerRequestContext crc, @PathParam("id") String id, @QueryParam("type") String type ) {
+    @Operation(summary = "Publish a dataset through the deprecated GET route",
+            description = "Publishes a dataset version using the legacy GET endpoint retained for compatibility.")
+    public Response publishDataseUsingGetDeprecated(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String id,
+            @Parameter(description = "Publication type: major, minor, or updatecurrent.", required = true)
+            @QueryParam("type") String type ) {
         logger.info("publishDataseUsingGetDeprecated called on id " + id + ". Encourage use of POST rather than GET, which is deprecated.");
         return publishDataset(crc, id, type, false);
     }
@@ -1202,13 +1346,23 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("{id}/actions/:publish")
-    public Response publishDataset(@Context ContainerRequestContext crc, @PathParam("id") String id, @QueryParam("type") String type, @QueryParam("assureIsIndexed") boolean mustBeIndexed) {
+    @Operation(summary = "Publishes a dataset",
+            description = "Publishes a dataset version as a major, minor, or current-version update and optionally waits for indexing.")
+    public Response publishDataset(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String id,
+            @Parameter(description = "Publication type: major, minor, or updatecurrent.", required = true)
+            @QueryParam("type") String type,
+            @Parameter(description = "When true, require the dataset to be indexed before publication completes.")
+            @QueryParam("assureIsIndexed") boolean mustBeIndexed) {
         try {
             if (type == null) {
                 return error(Response.Status.BAD_REQUEST, "Missing 'type' parameter (either 'major','minor', or 'updatecurrent').");
             }
             boolean updateCurrent=false;
             AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
+            Dataset ds = findDatasetOrDie(id);
+
             type = type.toLowerCase();
             boolean isMinor=false;
             switch (type) {
@@ -1219,17 +1373,17 @@ public class Datasets extends AbstractApiBean {
                     isMinor = false;
                     break;
                 case "updatecurrent":
-                    if (user.isSuperuser()) {
+                    if (permissionSvc.isSuperuserOn(user, ds)) {
                         updateCurrent = true;
                     } else {
-                        return error(Response.Status.FORBIDDEN, "Only superusers can update the current version");
+                        return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
                     }
                     break;
                 default:
                     return error(Response.Status.BAD_REQUEST, "Illegal 'type' parameter value '" + type + "'. It needs to be either 'major', 'minor', or 'updatecurrent'.");
             }
 
-            Dataset ds = findDatasetOrDie(id);
+
 
             boolean hasValidTerms = TermsOfUseAndAccessValidator.isTOUAValid(ds.getLatestVersion().getTermsOfUseAndAccess(), null);
             if (!hasValidTerms) {
@@ -1278,27 +1432,35 @@ public class Datasets extends AbstractApiBean {
                     DatasetVersion updateVersion = ds.getLatestVersion();
                     AbstractSubmitToArchiveCommand archiveCommand = ArchiverUtil.createSubmitToArchiveCommand(className, createDataverseRequest(user), updateVersion);
                     if (archiveCommand != null) {
-                        // Delete the record of any existing copy since it is now out of date/incorrect
-                        updateVersion.setArchivalCopyLocation(null);
-                        /*
-                         * Then try to generate and submit an archival copy. Note that running this
-                         * command within the CuratePublishedDatasetVersionCommand was causing an error:
-                         * "The attribute [id] of class
-                         * [edu.harvard.iq.dataverse.DatasetFieldCompoundValue] is mapped to a primary
-                         * key column in the database. Updates are not allowed." To avoid that, and to
-                         * simplify reporting back to the GUI whether this optional step succeeded, I've
-                         * pulled this out as a separate submit().
-                         */
-                        try {
-                            updateVersion = commandEngine.submit(archiveCommand);
-                            if (!updateVersion.getArchivalCopyLocationStatus().equals(DatasetVersion.ARCHIVAL_STATUS_FAILURE)) {
-                                successMsg = BundleUtil.getStringFromBundle("datasetversion.update.archive.success");
-                            } else {
-                                successMsg = BundleUtil.getStringFromBundle("datasetversion.update.archive.failure");
+                        String status = updateVersion.getArchivalCopyLocationStatus();
+                        if ((status == null) || status.equals(DatasetVersion.ARCHIVAL_STATUS_FAILURE)) {
+                            // Delete the record of any existing copy since it is now out of
+                            // date/incorrect
+                            JsonObjectBuilder job = JsonUtil.createObjectBuilder();
+                            job.add(DatasetVersion.ARCHIVAL_STATUS, DatasetVersion.ARCHIVAL_STATUS_PENDING);
+                            updateVersion.setArchivalCopyLocation(JsonUtil.prettyPrint(job.build()));
+                            datasetVersionSvc.persistArchivalCopyLocation(updateVersion);
+                            /*
+                             * Then try to generate and submit an archival copy. Note that running this
+                             * command within the CuratePublishedDatasetVersionCommand was causing an error:
+                             * "The attribute [id] of class
+                             * [edu.harvard.iq.dataverse.DatasetFieldCompoundValue] is mapped to a primary
+                             * key column in the database. Updates are not allowed." To avoid that, and to
+                             * simplify reporting back to the GUI whether this optional step succeeded, I've
+                             * pulled this out as a separate submit().
+                             */
+                            try {
+                                commandEngine.submitAsync(archiveCommand);
+                                successMsg = BundleUtil.getStringFromBundle("datasetversion.archive.inprogress");
+                            } catch (CommandException ex) {
+                                successMsg = BundleUtil.getStringFromBundle("datasetversion.update.archive.failure")
+                                        + " - " + ex.toString();
+                                logger.severe(ex.getMessage());
                             }
-                        } catch (CommandException ex) {
-                            successMsg = BundleUtil.getStringFromBundle("datasetversion.update.archive.failure") + " - " + ex.toString();
-                            logger.severe(ex.getMessage());
+                        } else if (status.equals(DatasetVersion.ARCHIVAL_STATUS_SUCCESS)) {
+                            // Not automatically replacing the old archival copy as creating it is expensive
+                            updateVersion.setArchivalStatusOnly(DatasetVersion.ARCHIVAL_STATUS_OBSOLETE);
+                            datasetVersionSvc.persistArchivalCopyLocation(updateVersion);
                         }
                     }
                 } catch (CommandException ex) {
@@ -1308,7 +1470,7 @@ public class Datasets extends AbstractApiBean {
                 if (errorMsg != null) {
                     return error(Response.Status.INTERNAL_SERVER_ERROR, errorMsg);
                 } else {
-                    return Response.ok(Json.createObjectBuilder()
+                    return Response.ok(JsonUtil.createObjectBuilder()
                             .add("status", ApiConstants.STATUS_OK)
                             .add("status_details", successMsg)
                             .add("data", json(ds)).build())
@@ -1330,14 +1492,18 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/actions/:releasemigrated")
     @Consumes("application/ld+json, application/json-ld")
-    public Response publishMigratedDataset(@Context ContainerRequestContext crc, String jsonldBody, @PathParam("id") String id, @DefaultValue("false") @QueryParam ("updatepidatprovider") boolean contactPIDProvider) {
+    @Operation(summary = "Publishes a migrated dataset",
+            description = "Publishes a migrated dataset using supplied JSON-LD publication metadata when the requester is a scoped superuser.")
+    @RequestBody(description = "JSON-LD metadata containing the migrated dataset publication date.")
+    public Response publishMigratedDataset(@Context ContainerRequestContext crc,
+            @RequestBody(description = "JSON-LD metadata containing the migrated dataset publication date.")
+            String jsonldBody, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id, @DefaultValue("false") @Parameter(description = "Whether PID provider metadata should be updated.") @QueryParam ("updatepidatprovider") boolean contactPIDProvider) {
         try {
             AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
-            if (!user.isSuperuser()) {
-                return error(Response.Status.FORBIDDEN, "Only superusers can release migrated datasets");
-            }
-
             Dataset ds = findDatasetOrDie(id);
+            if (!permissionSvc.isSuperuserOn(user, ds)) {
+                return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
+            }
             try {
                 JsonObject metadata = JSONLDUtil.decontextualizeJsonLD(jsonldBody);
                 String pubDate = metadata.getString(JsonLDTerm.schemaOrg("datePublished").getUrl());
@@ -1388,17 +1554,18 @@ public class Datasets extends AbstractApiBean {
              */
             String errorMsg = null;
             Optional<Workflow> prePubWf = wfService.getDefaultWorkflow(TriggerType.PrePublishDataset);
-
+            DataverseRequest dataverseRequest = createDataverseRequest(user);
             try {
-                // ToDo - should this be in onSuccess()? May relate to todo above
                 if (prePubWf.isPresent()) {
+                    // Build context
+                    WorkflowContext context = new WorkflowContext(dataverseRequest, ds, TriggerType.PrePublishDataset, !contactPIDProvider);
                     // Start the workflow, the workflow will call FinalizeDatasetPublication later
                     wfService.start(prePubWf.get(),
-                            new WorkflowContext(createDataverseRequest(user), ds, TriggerType.PrePublishDataset, !contactPIDProvider),
+                            new WorkflowContext(dataverseRequest, ds, TriggerType.PrePublishDataset, !contactPIDProvider),
                             false);
                 } else {
                     FinalizeDatasetPublicationCommand cmd = new FinalizeDatasetPublicationCommand(ds,
-                            createDataverseRequest(user), !contactPIDProvider);
+                            dataverseRequest, !contactPIDProvider);
                     ds = commandEngine.submit(cmd);
                 }
             } catch (CommandException ex) {
@@ -1420,7 +1587,9 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("{id}/move/{targetDataverseAlias}")
-    public Response moveDataset(@Context ContainerRequestContext crc, @PathParam("id") String id, @PathParam("targetDataverseAlias") String targetDataverseAlias, @QueryParam("forceMove") Boolean force) {
+    @Operation(summary = "Moves a dataset",
+            description = "Moves a dataset to another dataverse and reports warnings unless the move is forced.")
+    public Response moveDataset(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id, @Parameter(description = "Alias of the destination dataverse.") @PathParam("targetDataverseAlias") String targetDataverseAlias, @Parameter(description = "Whether to force moving the dataset when warnings exist.") @QueryParam("forceMove") Boolean force) {
         try {
             User u = getRequestUser(crc);
             Dataset ds = findDatasetOrDie(id);
@@ -1444,7 +1613,14 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("{id}/files/actions/:set-embargo")
-    public Response createFileEmbargo(@Context ContainerRequestContext crc, @PathParam("id") String id, String jsonBody){
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Embargoes dataset files",
+            description = "Applies embargo settings to the specified dataset files after checking dataset edit permissions.")
+    @RequestBody(description = "JSON payload identifying dataset files and embargo settings to apply.")
+    public Response createFileEmbargo(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id,
+            @RequestBody(description = "JSON payload identifying dataset files and embargo settings to apply.")
+            String jsonBody){
 
         // user is authenticated
         AuthenticatedUser authenticatedUser = null;
@@ -1479,14 +1655,14 @@ public class Datasets extends AbstractApiBean {
          * check later.
          */
 
-        if ((!authenticatedUser.isSuperuser() && (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) ) || !permissionService.userOn(authenticatedUser, dataset).has(Permission.EditDataset)) {
-            return error(Status.FORBIDDEN, "Either the files are released and user is not a superuser or user does not have EditDataset permissions");
+        if ((!permissionSvc.isSuperuserOn(authenticatedUser, dataset) && (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) ) || !permissionService.userOn(authenticatedUser, dataset).has(Permission.EditDataset)) {
+            return error(Status.FORBIDDEN, "Either the files are released and user is not a superuser or have ActAsSuperuser permission, or user does not have EditDataset permissions");
         }
 
         // check if embargoes are allowed(:MaxEmbargoDurationInMonths), gets the :MaxEmbargoDurationInMonths setting variable, if 0 or not set(null) return 400
         long maxEmbargoDurationInMonths = 0;
         try {
-            maxEmbargoDurationInMonths  = Long.parseLong(settingsService.get(SettingsServiceBean.Key.MaxEmbargoDurationInMonths.toString()));
+            maxEmbargoDurationInMonths  = Long.parseLong(settingsService.getValueForKey(SettingsServiceBean.Key.MaxEmbargoDurationInMonths));
         } catch (NumberFormatException nfe){
             if (nfe.getMessage().contains("null")) {
                 return error(Status.BAD_REQUEST, "No Embargoes allowed");
@@ -1496,13 +1672,19 @@ public class Datasets extends AbstractApiBean {
             return error(Status.BAD_REQUEST, "No Embargoes allowed");
         }
 
+        //Any parsing error should be handled via the JsonExceptionsHandler
         JsonObject json = JsonUtil.getJsonObject(jsonBody);
 
         Embargo embargo = new Embargo();
 
 
         LocalDate currentDateTime = LocalDate.now();
-        LocalDate dateAvailable = LocalDate.parse(json.getString("dateAvailable"));
+        LocalDate dateAvailable = null;
+        try {
+            dateAvailable = LocalDate.parse(json.getString("dateAvailable"));
+        } catch (DateTimeParseException e) {
+            return error(Status.BAD_REQUEST, "Unable to parse dateAvailable");
+        }
 
         // check :MaxEmbargoDurationInMonths if -1
         LocalDate maxEmbargoDateTime = maxEmbargoDurationInMonths != -1 ? LocalDate.now().plusMonths(maxEmbargoDurationInMonths) : null;
@@ -1519,8 +1701,16 @@ public class Datasets extends AbstractApiBean {
                 return error(Status.BAD_REQUEST, "Date available can not exceed MaxEmbargoDurationInMonths: "+maxEmbargoDurationInMonths);
             }
         }
-
-        embargo.setReason(json.getString("reason"));
+        String reason = null;
+        if(json.containsKey("reason")) {
+            reason = json.getString("reason");
+        }
+        if(reason == null && FeatureFlags.REQUIRE_EMBARGO_REASON.enabled()) {
+            return error(Status.BAD_REQUEST, BundleUtil.getStringFromBundle("embargo.reason.required"));
+        } else if(reason != null && reason.isBlank()) {
+            return error(Status.BAD_REQUEST, BundleUtil.getStringFromBundle("embargo.reason.blank"));
+        }
+        embargo.setReason(reason);
 
         List<DataFile> datasetFiles = dataset.getFiles();
         List<DataFile> filesToEmbargo = new LinkedList<>();
@@ -1541,11 +1731,12 @@ public class Datasets extends AbstractApiBean {
         List<Embargo> orphanedEmbargoes = new ArrayList<Embargo>();
         // check if files belong to dataset
         if (datasetFiles.containsAll(filesToEmbargo)) {
-            JsonArrayBuilder restrictedFiles = Json.createArrayBuilder();
+            JsonArrayBuilder restrictedFiles = JsonUtil.createArrayBuilder();
             boolean badFiles = false;
+            boolean isScopedSuperuser = permissionSvc.isSuperuserOn(authenticatedUser, dataset);
             for (DataFile datafile : filesToEmbargo) {
-                // superuser can overrule an existing embargo, even on released files
-                if (datafile.isReleased() && !authenticatedUser.isSuperuser()) {
+                // scoped superusers can overrule an existing embargo, even on released files
+                if (datafile.isReleased() && !isScopedSuperuser) {
                     restrictedFiles.add(datafile.getId());
                     badFiles = true;
                 }
@@ -1579,8 +1770,8 @@ public class Datasets extends AbstractApiBean {
                     embargoService.deleteById(emb.getId(), authenticatedUser.getIdentifier());
                 }
             }
-            //If superuser, report changes to any released files
-            if (authenticatedUser.isSuperuser()) {
+            //If scoped superuser, report changes to any released files
+            if (permissionSvc.isSuperuserOn(authenticatedUser, dataset)) {
                 String releasedFiles = filesToEmbargo.stream().filter(d -> d.isReleased())
                         .map(d -> d.getId().toString()).collect(Collectors.joining(","));
                 if (!releasedFiles.isBlank()) {
@@ -1591,7 +1782,7 @@ public class Datasets extends AbstractApiBean {
                                     .setUserIdentifier(authenticatedUser.getIdentifier()));
                 }
             }
-            return ok(Json.createObjectBuilder().add("message", "Files were embargoed"));
+            return ok(JsonUtil.createObjectBuilder().add("message", "Files were embargoed"));
         } else {
             return error(BAD_REQUEST, "Not all files belong to dataset");
         }
@@ -1600,7 +1791,14 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("{id}/files/actions/:unset-embargo")
-    public Response removeFileEmbargo(@Context ContainerRequestContext crc, @PathParam("id") String id, String jsonBody){
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Removes file embargoes",
+            description = "Removes embargoes from the specified dataset files after checking dataset edit permissions.")
+    @RequestBody(description = "JSON payload identifying the dataset files whose embargoes should be removed.")
+    public Response removeFileEmbargo(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id,
+            @RequestBody(description = "JSON payload identifying the dataset files whose embargoes should be removed.")
+            String jsonBody){
 
         // user is authenticated
         AuthenticatedUser authenticatedUser = null;
@@ -1617,11 +1815,10 @@ public class Datasets extends AbstractApiBean {
             return ex.getResponse();
         }
 
-        // client is superadmin or (client has EditDataset permission on these files and files are unreleased)
         // check if files are unreleased(DRAFT?)
         //ToDo - here and below - check the release status of files and not the dataset state (draft dataset version still can have released files)
-        if ((!authenticatedUser.isSuperuser() && (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) ) || !permissionService.userOn(authenticatedUser, dataset).has(Permission.EditDataset)) {
-            return error(Status.FORBIDDEN, "Either the files are released and user is not a superuser or user does not have EditDataset permissions");
+        if ((!permissionSvc.isSuperuserOn(authenticatedUser, dataset) && (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) ) || !permissionService.userOn(authenticatedUser, dataset).has(Permission.EditDataset)) {
+            return error(Status.FORBIDDEN, "Either the files are released and user is not a superuser or have ActAsSuperuser permission, or user does not have EditDataset permissions");
         }
 
         // check if embargoes are allowed(:MaxEmbargoDurationInMonths), gets the :MaxEmbargoDurationInMonths setting variable, if 0 or not set(null) return 400
@@ -1660,11 +1857,12 @@ public class Datasets extends AbstractApiBean {
         List<Embargo> orphanedEmbargoes = new ArrayList<Embargo>();
         // check if files belong to dataset
         if (datasetFiles.containsAll(embargoFilesToUnset)) {
-            JsonArrayBuilder restrictedFiles = Json.createArrayBuilder();
+            JsonArrayBuilder restrictedFiles = JsonUtil.createArrayBuilder();
             boolean badFiles = false;
+            boolean isScopedSuperuser = permissionSvc.isSuperuserOn(authenticatedUser, dataset);
             for (DataFile datafile : embargoFilesToUnset) {
-                // superuser can overrule an existing embargo, even on released files
-                if (datafile.getEmbargo()==null || ((datafile.isReleased() && datafile.getEmbargo() != null) && !authenticatedUser.isSuperuser())) {
+                // scoped superusers can overrule an existing embargo, even on released files
+                if (datafile.getEmbargo()==null || ((datafile.isReleased() && datafile.getEmbargo() != null) && !isScopedSuperuser)) {
                     restrictedFiles.add(datafile.getId());
                     badFiles = true;
                 }
@@ -1701,7 +1899,7 @@ public class Datasets extends AbstractApiBean {
                 removeRecord.setUserIdentifier(authenticatedUser.getIdentifier());
                 actionLogSvc.log(removeRecord);
             }
-            return ok(Json.createObjectBuilder().add("message", "Embargo(es) were removed from files"));
+            return ok(JsonUtil.createObjectBuilder().add("message", "Embargo(es) were removed from files"));
         } else {
             return error(BAD_REQUEST, "Not all files belong to dataset");
         }
@@ -1710,7 +1908,12 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("{id}/files/actions/:set-retention")
-    public Response createFileRetention(@Context ContainerRequestContext crc, @PathParam("id") String id, String jsonBody){
+    @Operation(summary = "Sets retention on dataset files",
+            description = "Sets retention information on selected files in a dataset.")
+    @RequestBody(description = "JSON retention payload identifying files and retention settings.")
+    public Response createFileRetention(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id,
+            @RequestBody(description = "JSON retention payload identifying files and retention settings.")
+            String jsonBody){
 
         // user is authenticated
         AuthenticatedUser authenticatedUser = null;
@@ -1735,8 +1938,8 @@ public class Datasets extends AbstractApiBean {
 
         // client is superadmin or (client has EditDataset permission on these files and files are unreleased)
         // check if files are unreleased(DRAFT?)
-        if ((!authenticatedUser.isSuperuser() && (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) ) || !permissionService.userOn(authenticatedUser, dataset).has(Permission.EditDataset)) {
-            return error(Status.FORBIDDEN, "Either the files are released and user is not a superuser or user does not have EditDataset permissions");
+        if ((!permissionSvc.isSuperuserOn(authenticatedUser, dataset) && (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) ) || !permissionService.userOn(authenticatedUser, dataset).has(Permission.EditDataset)) {
+            return error(Status.FORBIDDEN, "Either the files are released and user is not a superuser or have ActAsSuperuser permission, or user does not have EditDataset permissions");
         }
 
         // check if retentions are allowed(:MinRetentionDurationInMonths), gets the :MinRetentionDurationInMonths setting variable, if 0 or not set(null) return 400
@@ -1789,7 +1992,7 @@ public class Datasets extends AbstractApiBean {
 
         // dateAvailable is within limits
         if (minRetentionDateTime != null){
-            if (dateUnavailable.isBefore(minRetentionDateTime)){
+            if (dateUnavailable.isBefore(minRetentionDateTime.minusDays(1))){
                 return error(Status.BAD_REQUEST, "Date unavailable can not be earlier than MinRetentionDurationInMonths: "+minRetentionDurationInMonths + " from now");
             }
         }
@@ -1831,11 +2034,12 @@ public class Datasets extends AbstractApiBean {
         List<Retention> orphanedRetentions = new ArrayList<Retention>();
         // check if files belong to dataset
         if (datasetFiles.containsAll(filesToRetention)) {
-            JsonArrayBuilder restrictedFiles = Json.createArrayBuilder();
+            JsonArrayBuilder restrictedFiles = JsonUtil.createArrayBuilder();
             boolean badFiles = false;
+            boolean isScopedSuperuser = permissionSvc.isSuperuserOn(authenticatedUser, dataset);
             for (DataFile datafile : filesToRetention) {
-                // superuser can overrule an existing retention, even on released files
-                if (datafile.isReleased() && !authenticatedUser.isSuperuser()) {
+                // scoped superusers can overrule an existing retention, even on released files
+                if (datafile.isReleased() && !isScopedSuperuser) {
                     restrictedFiles.add(datafile.getId());
                     badFiles = true;
                 }
@@ -1869,8 +2073,8 @@ public class Datasets extends AbstractApiBean {
                     retentionService.delete(ret, authenticatedUser.getIdentifier());
                 }
             }
-            //If superuser, report changes to any released files
-            if (authenticatedUser.isSuperuser()) {
+            //If scoped superuser, report changes to any released files
+            if (isScopedSuperuser) {
                 String releasedFiles = filesToRetention.stream().filter(d -> d.isReleased())
                         .map(d -> d.getId().toString()).collect(Collectors.joining(","));
                 if (!releasedFiles.isBlank()) {
@@ -1881,7 +2085,7 @@ public class Datasets extends AbstractApiBean {
                                     .setUserIdentifier(authenticatedUser.getIdentifier()));
                 }
             }
-            return ok(Json.createObjectBuilder().add("message", "File(s) retention period has been set or updated"));
+            return ok(JsonUtil.createObjectBuilder().add("message", "File(s) retention period has been set or updated"));
         } else {
             return error(BAD_REQUEST, "Not all files belong to dataset");
         }
@@ -1890,7 +2094,12 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("{id}/files/actions/:unset-retention")
-    public Response removeFileRetention(@Context ContainerRequestContext crc, @PathParam("id") String id, String jsonBody){
+    @Operation(summary = "Removes file retention periods",
+            description = "Removes retention periods from the specified dataset files after checking dataset edit permissions.")
+    @RequestBody(description = "JSON payload identifying the dataset files whose retention periods should be removed.")
+    public Response removeFileRetention(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id,
+            @RequestBody(description = "JSON payload identifying the dataset files whose retention periods should be removed.")
+            String jsonBody){
 
         // user is authenticated
         AuthenticatedUser authenticatedUser = null;
@@ -1910,8 +2119,8 @@ public class Datasets extends AbstractApiBean {
         // client is superadmin or (client has EditDataset permission on these files and files are unreleased)
         // check if files are unreleased(DRAFT?)
         //ToDo - here and below - check the release status of files and not the dataset state (draft dataset version still can have released files)
-        if ((!authenticatedUser.isSuperuser() && (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) ) || !permissionService.userOn(authenticatedUser, dataset).has(Permission.EditDataset)) {
-            return error(Status.FORBIDDEN, "Either the files are released and user is not a superuser or user does not have EditDataset permissions");
+        if ((!permissionSvc.isSuperuserOn(authenticatedUser, dataset) && (dataset.getLatestVersion().getVersionState() != DatasetVersion.VersionState.DRAFT) ) || !permissionService.userOn(authenticatedUser, dataset).has(Permission.EditDataset)) {
+            return error(Status.FORBIDDEN, "Either the files are released and user is not a superuser/scoped superuser or user does not have EditDataset permissions");
         }
 
         // check if retentions are allowed(:MinRetentionDurationInMonths), gets the :MinRetentionDurationInMonths setting variable, if 0 or not set(null) return 400
@@ -1961,11 +2170,12 @@ public class Datasets extends AbstractApiBean {
         List<Retention> orphanedRetentions = new ArrayList<Retention>();
         // check if files belong to dataset
         if (datasetFiles.containsAll(retentionFilesToUnset)) {
-            JsonArrayBuilder restrictedFiles = Json.createArrayBuilder();
+            JsonArrayBuilder restrictedFiles = JsonUtil.createArrayBuilder();
             boolean badFiles = false;
+            boolean isScopedSuperuser = permissionSvc.isSuperuserOn(authenticatedUser, dataset);
             for (DataFile datafile : retentionFilesToUnset) {
-                // superuser can overrule an existing retention, even on released files
-                if (datafile.getRetention()==null || ((datafile.isReleased() && datafile.getRetention() != null) && !authenticatedUser.isSuperuser())) {
+                // superuser/scoped superuser can overrule an existing retention, even on released files
+                if (datafile.getRetention()==null || ((datafile.isReleased() && datafile.getRetention() != null) && !isScopedSuperuser)) {
                     restrictedFiles.add(datafile.getId());
                     badFiles = true;
                 }
@@ -2002,7 +2212,7 @@ public class Datasets extends AbstractApiBean {
                 removeRecord.setUserIdentifier(authenticatedUser.getIdentifier());
                 actionLogSvc.log(removeRecord);
             }
-            return ok(Json.createObjectBuilder().add("message", "Retention periods were removed from file(s)"));
+            return ok(JsonUtil.createObjectBuilder().add("message", "Retention periods were removed from file(s)"));
         } else {
             return error(BAD_REQUEST, "Not all files belong to dataset");
         }
@@ -2011,9 +2221,11 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("{id}/files/uploadlimit/{limit}")
+    @Operation(summary = "Sets dataset file upload limit",
+            description = "Sets the file count upload limit for a dataset when the requester is a scoped superuser.")
     public Response updateDatasetFilesLimits(@Context ContainerRequestContext crc,
-                                                @PathParam("id") String id,
-                                                @PathParam("limit") int datasetFileCountLimit) {
+                                                @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id,
+                                                @Parameter(description = "Maximum number of results or configured limit value.") @PathParam("limit") int datasetFileCountLimit) {
 
         // user is authenticated
         AuthenticatedUser authenticatedUser = null;
@@ -2022,15 +2234,16 @@ public class Datasets extends AbstractApiBean {
         } catch (WrappedResponse ex) {
             return error(Status.UNAUTHORIZED, "Authentication is required.");
         }
-        if (!authenticatedUser.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
         try {
             dataset = findDatasetOrDie(id);
         } catch (WrappedResponse ex) {
             return ex.getResponse();
+        }
+
+        if (!permissionSvc.isSuperuserOn(authenticatedUser, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
 
         dataset.setDatasetFileCountLimit(datasetFileCountLimit);
@@ -2041,8 +2254,10 @@ public class Datasets extends AbstractApiBean {
     @DELETE
     @AuthRequired
     @Path("{id}/files/uploadlimit")
+    @Operation(summary = "Clears dataset file upload limit",
+            description = "Removes the file count upload limit from a dataset when the requester is a scoped superuser.")
     public Response deleteDatasetFilesLimits(@Context ContainerRequestContext crc,
-                                             @PathParam("id") String id) {
+                                             @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id) {
         // user is authenticated
         AuthenticatedUser authenticatedUser = null;
         try {
@@ -2050,15 +2265,16 @@ public class Datasets extends AbstractApiBean {
         } catch (WrappedResponse ex) {
             return error(Status.UNAUTHORIZED, "Authentication is required.");
         }
-        if (!authenticatedUser.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
         try {
             dataset = findDatasetOrDie(id);
         } catch (WrappedResponse ex) {
             return ex.getResponse();
+        }
+
+        if (!permissionSvc.isSuperuserOn(authenticatedUser, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
 
         dataset.setDatasetFileCountLimit(null);
@@ -2069,7 +2285,9 @@ public class Datasets extends AbstractApiBean {
     @PUT
     @AuthRequired
     @Path("{linkedDatasetId}/link/{linkingDataverseAlias}")
-    public Response linkDataset(@Context ContainerRequestContext crc, @PathParam("linkedDatasetId") String linkedDatasetId, @PathParam("linkingDataverseAlias") String linkingDataverseAlias) {
+    @Operation(summary = "Links a dataset to a dataverse",
+            description = "Creates a link from a dataverse to an existing dataset.")
+    public Response linkDataset(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id to link.") @PathParam("linkedDatasetId") String linkedDatasetId, @Parameter(description = "Alias of the dataverse that links to the dataset.") @PathParam("linkingDataverseAlias") String linkingDataverseAlias) {
         try {
             User u = getRequestUser(crc);
             Dataset linked = findDatasetOrDie(linkedDatasetId);
@@ -2091,12 +2309,16 @@ public class Datasets extends AbstractApiBean {
 
     @GET
     @Path("{id}/versions/{versionId}/customlicense")
-    public Response getCustomTermsTab(@PathParam("id") String id, @PathParam("versionId") String versionId,
+    @Operation(summary = "Redirects to custom license terms",
+            description = "Redirects to the dataset page terms tab for a dataset version that uses custom license terms.")
+    public Response getCustomTermsTab(@Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id, @Parameter(description = "Dataset version selector.") @PathParam("versionId") String versionId,
             @Context UriInfo uriInfo, @Context HttpHeaders headers) {
+        //ToDo - should this use @AuthRequired and get the user from the crc?
         User user = session.getUser();
         String persistentId;
         try {
-            if (DatasetUtil.getLicense(getDatasetVersionOrDie(createDataverseRequest(user), versionId, findDatasetOrDie(id), uriInfo, headers)) != null) {
+            DataverseRequest req = createDataverseRequest(user);
+            if (DatasetUtil.getLicense(getDatasetVersionOrDie(createDataverseRequest(user), versionId, findDatasetUserCanSeeOrDie(id, req), uriInfo, headers)) != null) {
                 return error(Status.NOT_FOUND, "This Dataset has no custom license");
             }
             persistentId = getRequestParameter(":persistentId".substring(1));
@@ -2114,10 +2336,13 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{id}/links")
-    public Response getLinks(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied ) {
+    @Operation(summary = "Lists dataset links",
+            description = "Lists dataverses that link to the dataset and are visible to the requester.")
+    public Response getLinks(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied ) {
         try {
             User u = getRequestUser(crc);
-            Dataset dataset = findDatasetOrDie(idSupplied);
+            DataverseRequest req = createDataverseRequest(u);
+            Dataset dataset = findDatasetUserCanSeeOrDie(idSupplied, req);
 
             if (!dataset.isReleased() && !permissionService.hasPermissionsFor(u, dataset, EnumSet.of(Permission.ViewUnpublishedDataset))) {
                 return error(Response.Status.FORBIDDEN, "User is not allowed to list the link(s) of this dataset");
@@ -2125,17 +2350,17 @@ public class Datasets extends AbstractApiBean {
 
             long datasetId = dataset.getId();
             List<Dataverse> dvsThatLinkToThisDatasetId = dataverseSvc.findDataversesThatLinkToThisDatasetId(datasetId);
-            JsonArrayBuilder dataversesThatLinkToThisDatasetIdBuilder = Json.createArrayBuilder();
+            JsonArrayBuilder dataversesThatLinkToThisDatasetIdBuilder = JsonUtil.createArrayBuilder();
             for (Dataverse dataverse : dvsThatLinkToThisDatasetId) {
                 if (dataverse.isReleased() || this.permissionService.hasPermissionsFor(u, dataverse, EnumSet.of(Permission.ViewUnpublishedDataverse))) {
-                    JsonObjectBuilder datasetBuilder = Json.createObjectBuilder();
+                    JsonObjectBuilder datasetBuilder = JsonUtil.createObjectBuilder();
                     datasetBuilder.add("id", dataverse.getId());
                     datasetBuilder.add("alias", dataverse.getAlias());
                     datasetBuilder.add("displayName", dataverse.getDisplayName());
                     dataversesThatLinkToThisDatasetIdBuilder.add(datasetBuilder.build());
                 }
             }
-            JsonObjectBuilder response = Json.createObjectBuilder();
+            JsonObjectBuilder response = JsonUtil.createObjectBuilder();
             response.add("id", datasetId);
             response.add("identifier", dataset.getIdentifier());
             response.add("linked-dataverses", dataversesThatLinkToThisDatasetIdBuilder);
@@ -2154,7 +2379,12 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("{identifier}/assignments")
-    public Response createAssignment(@Context ContainerRequestContext crc, RoleAssignmentDTO ra, @PathParam("identifier") String id, @QueryParam("key") String apiKey) {
+    @Operation(summary = "Creates a dataset role assignment",
+            description = "Assigns a role to a user or group on a dataset.")
+    @RequestBody(description = "Role assignment payload with assignee identifier and role alias.")
+    public Response createAssignment(@Context ContainerRequestContext crc,
+            @RequestBody(description = "Role assignment payload with assignee identifier and role alias.")
+            RoleAssignmentDTO ra, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String id, @Parameter(description = "Legacy API token query value.") @QueryParam("key") String apiKey) {
         try {
             Dataset dataset = findDatasetOrDie(id);
 
@@ -2199,7 +2429,9 @@ public class Datasets extends AbstractApiBean {
     @DELETE
     @AuthRequired
     @Path("{identifier}/assignments/{id}")
-    public Response deleteAssignment(@Context ContainerRequestContext crc, @PathParam("id") long assignmentId, @PathParam("identifier") String dsId) {
+    @Operation(summary = "Deletes a dataset role assignment",
+            description = "Revokes a role assignment from a dataset.")
+    public Response deleteAssignment(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") long assignmentId, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dsId) {
         RoleAssignment ra = em.find(RoleAssignment.class, assignmentId);
         if (ra != null) {
             try {
@@ -2219,10 +2451,12 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{identifier}/assignments")
-    public Response getAssignments(@Context ContainerRequestContext crc, @PathParam("identifier") String id) {
+    @Operation(summary = "Lists dataset role assignments",
+            description = "Lists role assignments directly applied to a dataset.")
+    public Response getAssignments(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String id) {
         return response(req ->
                 ok(execCommand(
-                        new ListRoleAssignments(req, findDatasetOrDie(id)))
+                        new ListRoleAssignments(req, findDatasetUserCanSeeOrDie(id, req)))
                         .stream().map(ra -> json(ra)).collect(toJsonArray())), getRequestUser(crc));
     }
 
@@ -2230,7 +2464,9 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Deprecated(forRemoval = true, since = "2024-10-17")
     @Path("{id}/privateUrl")
-    public Response getPrivateUrlData(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied) {
+    @Operation(summary = "Returns private URL data",
+            description = "Returns private URL data for a dataset through the deprecated private URL route.")
+    public Response getPrivateUrlData(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied) {
         return getPreviewUrlData(crc, idSupplied);
     }
 
@@ -2238,7 +2474,9 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Deprecated(forRemoval = true, since = "2024-10-17")
     @Path("{id}/privateUrl")
-    public Response createPrivateUrl(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied, @DefaultValue("false") @QueryParam("anonymizedAccess") boolean anonymizedAccess) {
+    @Operation(summary = "Creates a private URL",
+            description = "Creates a private URL for a dataset through the deprecated private URL route.")
+    public Response createPrivateUrl(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied, @DefaultValue("false") @Parameter(description = "Whether the generated URL hides requester identity details.") @QueryParam("anonymizedAccess") boolean anonymizedAccess) {
         return createPreviewUrl(crc, idSupplied, anonymizedAccess);
     }
 
@@ -2246,16 +2484,20 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Deprecated(forRemoval = true, since = "2024-10-17")
     @Path("{id}/privateUrl")
-    public Response deletePrivateUrl(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied) {
+    @Operation(summary = "Deletes a private URL",
+            description = "Deletes the private URL for a dataset through the deprecated private URL route.")
+    public Response deletePrivateUrl(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied) {
         return deletePreviewUrl(crc, idSupplied);
     }
 
     @GET
     @AuthRequired
     @Path("{id}/previewUrl")
-    public Response getPreviewUrlData(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied) {
+    @Operation(summary = "Returns preview URL data",
+            description = "Returns preview URL data for a dataset.")
+    public Response getPreviewUrlData(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied) {
         return response( req -> {
-            PrivateUrl privateUrl = execCommand(new GetPrivateUrlCommand(req, findDatasetOrDie(idSupplied)));
+            PrivateUrl privateUrl = execCommand(new GetPrivateUrlCommand(req, findDatasetUserCanSeeOrDie(idSupplied, req)));
             return (privateUrl != null) ? ok(json(privateUrl))
                     : error(Response.Status.NOT_FOUND, "Private URL not found.");
         }, getRequestUser(crc));
@@ -2264,7 +2506,9 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("{id}/previewUrl")
-    public Response createPreviewUrl(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied,@DefaultValue("false") @QueryParam ("anonymizedAccess") boolean anonymizedAccess) {
+    @Operation(summary = "Creates a preview URL",
+            description = "Creates a preview URL for a dataset draft, optionally with anonymized access when configured.")
+    public Response createPreviewUrl(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied,@DefaultValue("false") @Parameter(description = "Whether the generated URL hides requester identity details.") @QueryParam ("anonymizedAccess") boolean anonymizedAccess) {
         if(anonymizedAccess && settingsSvc.getValueForKey(SettingsServiceBean.Key.AnonymizedFieldTypeNames)==null) {
             throw new NotAcceptableException("Anonymized Access not enabled");
         }
@@ -2276,7 +2520,9 @@ public class Datasets extends AbstractApiBean {
     @DELETE
     @AuthRequired
     @Path("{id}/previewUrl")
-    public Response deletePreviewUrl(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied) {
+    @Operation(summary = "Deletes a preview URL",
+            description = "Deletes the preview URL for a dataset when one exists.")
+    public Response deletePreviewUrl(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied) {
         return response( req -> {
             Dataset dataset = findDatasetOrDie(idSupplied);
             PrivateUrl privateUrl = execCommand(new GetPrivateUrlCommand(req, dataset));
@@ -2293,18 +2539,21 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{id}/thumbnail/candidates")
-    public Response getDatasetThumbnailCandidates(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied) {
+    @Operation(summary = "Lists dataset thumbnail candidates",
+            description = "Lists images that can be selected as the dataset thumbnail when the requester may update the thumbnail.")
+    public Response getDatasetThumbnailCandidates(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied) {
         try {
-            Dataset dataset = findDatasetOrDie(idSupplied);
+            DataverseRequest req = createDataverseRequest(getRequestUser(crc));
+            Dataset dataset = findDatasetUserCanSeeOrDie(idSupplied, req);
             boolean canUpdateThumbnail = false;
             canUpdateThumbnail = permissionSvc.requestOn(createDataverseRequest(getRequestUser(crc)), dataset).canIssue(UpdateDatasetThumbnailCommand.class);
             if (!canUpdateThumbnail) {
                 return error(Response.Status.FORBIDDEN, "You are not permitted to list dataset thumbnail candidates.");
             }
-            JsonArrayBuilder data = Json.createArrayBuilder();
+            JsonArrayBuilder data = JsonUtil.createArrayBuilder();
             boolean considerDatasetLogoAsCandidate = true;
             for (DatasetThumbnail datasetThumbnail : DatasetUtil.getThumbnailCandidates(dataset, considerDatasetLogoAsCandidate, ImageThumbConverter.DEFAULT_CARDIMAGE_SIZE)) {
-                JsonObjectBuilder candidate = Json.createObjectBuilder();
+                JsonObjectBuilder candidate = JsonUtil.createObjectBuilder();
                 String base64image = datasetThumbnail.getBase64image();
                 if (base64image != null) {
                     logger.fine("found a candidate!");
@@ -2325,10 +2574,16 @@ public class Datasets extends AbstractApiBean {
     @GET
     @Produces({"image/png"})
     @Path("{id}/thumbnail")
-    public Response getDatasetThumbnail(@PathParam("id") String idSupplied) {
+    @AuthRequired
+    @Operation(summary = "Returns a dataset thumbnail",
+            description = "Returns the dataset thumbnail image when one is available.")
+    public Response getDatasetThumbnail(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied) {
         try {
-            Dataset dataset = findDatasetOrDie(idSupplied);
-            InputStream is = DatasetUtil.getThumbnailAsInputStream(dataset, ImageThumbConverter.DEFAULT_CARDIMAGE_SIZE);
+            DataverseRequest req = createDataverseRequest(getRequestUser(crc));
+            Dataset dataset = findDatasetUserCanSeeOrDie(idSupplied, req);
+            boolean canViewUnpublished = permissionSvc.requestOn(req, dataset).has(Permission.ViewUnpublishedDataset);
+            InputStream is = DatasetUtil.getThumbnailAsInputStream(dataset,
+                    ImageThumbConverter.DEFAULT_CARDIMAGE_SIZE, canViewUnpublished);
             if(is == null) {
                 return notFound("Thumbnail not available");
             }
@@ -2341,10 +2596,15 @@ public class Datasets extends AbstractApiBean {
     @GET
     @Produces({ "image/png" })
     @Path("{id}/logo")
-    public Response getDatasetLogo(@PathParam("id") String idSupplied) {
+    @AuthRequired
+    @Operation(summary = "Returns a dataset logo",
+            description = "Returns the dataset logo image when one is available.")
+    public Response getDatasetLogo(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied) {
         try {
-            Dataset dataset = findDatasetOrDie(idSupplied);
-            InputStream is = DatasetUtil.getLogoAsInputStream(dataset);
+            DataverseRequest req = createDataverseRequest(getRequestUser(crc));
+            Dataset dataset = findDatasetUserCanSeeOrDie(idSupplied, req);
+            boolean canViewUnpublished = permissionSvc.requestOn(req, dataset).has(Permission.ViewUnpublishedDataset);
+            InputStream is = DatasetUtil.getLogoAsInputStream(dataset, canViewUnpublished);
             if (is == null) {
                 return notFound("Logo not available");
             }
@@ -2358,7 +2618,9 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("{id}/thumbnail/{dataFileId}")
-    public Response setDataFileAsThumbnail(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied, @PathParam("dataFileId") long dataFileIdSupplied) {
+    @Operation(summary = "Sets a dataset thumbnail from a file",
+            description = "Uses an existing data file image as the dataset thumbnail.")
+    public Response setDataFileAsThumbnail(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied, @Parameter(description = "Data file id.") @PathParam("dataFileId") long dataFileIdSupplied) {
         try {
             DatasetThumbnail datasetThumbnail = execCommand(new UpdateDatasetThumbnailCommand(createDataverseRequest(getRequestUser(crc)), findDatasetOrDie(idSupplied), UpdateDatasetThumbnailCommand.UserIntent.setDatasetFileAsThumbnail, dataFileIdSupplied, null));
             return ok("Thumbnail set to " + datasetThumbnail.getBase64image());
@@ -2378,8 +2640,9 @@ public class Datasets extends AbstractApiBean {
                description = "Dataset logo uploaded successfully")
     @Tag(name = "uploadDatasetLogo",
          description = "Uploads a logo for a dataset")
-    @RequestBody(content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA))
-    public Response uploadDatasetLogo(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied, @FormDataParam("file") InputStream inputStream) {
+    @RequestBody(description = "Multipart dataset logo upload containing the image file.",
+            content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA))
+    public Response uploadDatasetLogo(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied, @Parameter(description = "Uploaded file content.") @FormDataParam("file") InputStream inputStream) {
         try {
             DatasetThumbnail datasetThumbnail = execCommand(new UpdateDatasetThumbnailCommand(createDataverseRequest(getRequestUser(crc)), findDatasetOrDie(idSupplied), UpdateDatasetThumbnailCommand.UserIntent.setNonDatasetFileAsThumbnail, null, inputStream));
             return ok("Thumbnail is now " + datasetThumbnail.getBase64image());
@@ -2391,7 +2654,9 @@ public class Datasets extends AbstractApiBean {
     @DELETE
     @AuthRequired
     @Path("{id}/thumbnail")
-    public Response removeDatasetLogo(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied) {
+    @Operation(summary = "Removes a dataset thumbnail",
+            description = "Removes the custom thumbnail or logo assigned to a dataset.")
+    public Response removeDatasetLogo(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied) {
         try {
             execCommand(new UpdateDatasetThumbnailCommand(createDataverseRequest(getRequestUser(crc)), findDatasetOrDie(idSupplied), UpdateDatasetThumbnailCommand.UserIntent.removeThumbnail, null, null));
             return ok("Dataset thumbnail removed.");
@@ -2404,15 +2669,19 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{identifier}/dataCaptureModule/rsync")
-    public Response getRsync(@Context ContainerRequestContext crc, @PathParam("identifier") String id) {
+    @Operation(summary = "Returns an rsync upload script",
+            description = "Returns an rsync upload script for a dataset and locks the dataset for Data Capture Module upload.")
+    public Response getRsync(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String id) {
         //TODO - does it make sense to switch this to dataset identifier for consistency with the rest of the DCM APIs?
         if (!DataCaptureModuleUtil.rsyncSupportEnabled(settingsSvc.getValueForKey(SettingsServiceBean.Key.UploadMethods))) {
             return error(Response.Status.METHOD_NOT_ALLOWED, SettingsServiceBean.Key.UploadMethods + " does not contain " + SystemConfig.FileUploadMethods.RSYNC + ".");
         }
         Dataset dataset = null;
         try {
-            dataset = findDatasetOrDie(id);
+
             AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
+            DataverseRequest req = createDataverseRequest(user);
+            dataset = findDatasetUserCanSeeOrDie(id, req);
             ScriptRequestResponse scriptRequestResponse = execCommand(new RequestRsyncScriptCommand(createDataverseRequest(user), dataset));
 
             DatasetLock lock = datasetService.addDatasetLock(dataset.getId(), DatasetLock.Reason.DcmUpload, user.getId(), "script downloaded");
@@ -2442,10 +2711,16 @@ public class Datasets extends AbstractApiBean {
      * The s3 code was written later and is set to only support import as packages. It takes a lot from FileRecordWriter.
      * -MAD 4.9.1
      */
+    @Deprecated(forRemoval = true)
     @POST
     @AuthRequired
     @Path("{identifier}/dataCaptureModule/checksumValidation")
-    public Response receiveChecksumValidationResults(@Context ContainerRequestContext crc, @PathParam("identifier") String id, JsonObject jsonFromDcm) {
+    @Operation(summary = "Receives checksum validation results",
+            description = "Processes Data Capture Module checksum validation results and creates a package file when validation succeeds.")
+    @RequestBody(description = "JSON checksum validation result from the Data Capture Module.")
+    public Response receiveChecksumValidationResults(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String id,
+            @RequestBody(description = "JSON checksum validation result from the Data Capture Module.")
+            JsonObject jsonFromDcm) {
         logger.log(Level.FINE, "jsonFromDcm: {0}", jsonFromDcm);
         AuthenticatedUser authenticatedUser = null;
         try {
@@ -2453,12 +2728,12 @@ public class Datasets extends AbstractApiBean {
         } catch (WrappedResponse ex) {
             return error(Response.Status.BAD_REQUEST, "Authentication is required.");
         }
-        if (!authenticatedUser.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
         String statusMessageFromDcm = jsonFromDcm.getString("status");
         try {
             Dataset dataset = findDatasetOrDie(id);
+            if (!permissionSvc.isSuperuserOn(authenticatedUser, dataset)) {
+                return error(Response.Status.FORBIDDEN, "Superusers or scoped superusers only.");
+            }
             if ("validation passed".equals(statusMessageFromDcm)) {
                 logger.log(Level.INFO, "Checksum Validation passed for DCM.");
 
@@ -2475,7 +2750,7 @@ public class Datasets extends AbstractApiBean {
                         JsonObject jsonFromImportJobKickoff = execCommand(new ImportFromFileSystemCommand(createDataverseRequest(getRequestUser(crc)), dataset, uploadFolder, new Long(totalSize), importMode));
                         long jobId = jsonFromImportJobKickoff.getInt("executionId");
                         String message = jsonFromImportJobKickoff.getString("message");
-                        JsonObjectBuilder job = Json.createObjectBuilder();
+                        JsonObjectBuilder job = JsonUtil.createObjectBuilder();
                         job.add("jobId", jobId);
                         job.add("message", message);
                         return ok(job);
@@ -2519,7 +2794,7 @@ public class Datasets extends AbstractApiBean {
                             logger.log(Level.SEVERE, constraintError);
                         }
 
-                        JsonObjectBuilder job = Json.createObjectBuilder();
+                        JsonObjectBuilder job = JsonUtil.createObjectBuilder();
                         return ok(job);
 
                     } catch (IOException e) {
@@ -2553,10 +2828,12 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("{id}/submitForReview")
-    public Response submitForReview(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied) {
+    @Operation(summary = "Submits a dataset for review",
+            description = "Submits a dataset for review and returns the resulting review state.")
+    public Response submitForReview(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied) {
         try {
             Dataset updatedDataset = execCommand(new SubmitDatasetForReviewCommand(createDataverseRequest(getRequestUser(crc)), findDatasetOrDie(idSupplied)));
-            JsonObjectBuilder result = Json.createObjectBuilder();
+            JsonObjectBuilder result = JsonUtil.createObjectBuilder();
 
             boolean inReview = updatedDataset.isLockedFor(DatasetLock.Reason.InReview);
 
@@ -2571,7 +2848,12 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("{id}/returnToAuthor")
-    public Response returnToAuthor(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied, String jsonBody) {
+    @Operation(summary = "Returns a dataset to authors",
+            description = "Returns a dataset under review to its authors with a supplied reason.")
+    @RequestBody(description = "JSON payload containing the reason for returning the dataset to authors.")
+    public Response returnToAuthor(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied,
+            @RequestBody(description = "JSON payload containing the reason for returning the dataset to authors.")
+            String jsonBody) {
 
         if (jsonBody == null || jsonBody.isEmpty()) {
             return error(Response.Status.BAD_REQUEST, "You must supply JSON to this API endpoint and it must contain a reason for returning the dataset (field: reasonForReturn).");
@@ -2588,7 +2870,7 @@ public class Datasets extends AbstractApiBean {
             AuthenticatedUser authenticatedUser = getRequestAuthenticatedUserOrDie(crc);
             Dataset updatedDataset = execCommand(new ReturnDatasetToAuthorCommand(createDataverseRequest(authenticatedUser), dataset, reasonForReturn ));
 
-            JsonObjectBuilder result = Json.createObjectBuilder();
+            JsonObjectBuilder result = JsonUtil.createObjectBuilder();
             result.add("inReview", false);
             result.add("message", "Dataset id " + updatedDataset.getId() + " has been sent back to the author(s).");
             return ok(result);
@@ -2600,13 +2882,16 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{id}/availableFileCategories")
+    @Operation(summary = "Lists available file categories",
+            description = "Lists file category names already used by files in a dataset.")
     public Response getAvailableFileCategories(@Context ContainerRequestContext crc,
-            @PathParam("id") String idSupplied) {
+            @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied) {
 
         try {
-            Dataset ds = findDatasetOrDie(idSupplied);
+            DataverseRequest req = createDataverseRequest(getRequestUser(crc));
+            Dataset ds = findDatasetUserCanSeeOrDie(idSupplied, req);
             List<String> datasetFileCategories = dataFileCategoryService.mergeDatasetFileCategories(ds.getCategories());
-            JsonArrayBuilder fileCategoriesArrayBuilder = Json.createArrayBuilder();
+            JsonArrayBuilder fileCategoriesArrayBuilder = JsonUtil.createArrayBuilder();
             for (String fieldName : datasetFileCategories) {
                 fileCategoriesArrayBuilder.add(fieldName);
             }
@@ -2622,13 +2907,17 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/curationStatus")
     @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Returns dataset curation status",
+            description = "Returns the current or historical curation status for a dataset when the requester may view it.")
     public Response getCurationStatus(@Context ContainerRequestContext crc,
-            @PathParam("id") String idSupplied,
-            @QueryParam("includeHistory") boolean includeHistory) {
+            @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied,
+            @Parameter(description = "Whether historical records are included.") @QueryParam("includeHistory") boolean includeHistory) {
         try {
-            Dataset ds = findDatasetOrDie(idSupplied);
-            DatasetVersion dsv = ds.getLatestVersion();
             User user = getRequestUser(crc);
+            DataverseRequest req = createDataverseRequest(user);
+            Dataset ds = findDatasetUserCanSeeOrDie(idSupplied, req);
+            DatasetVersion dsv = ds.getLatestVersion();
+
 
             boolean canSeeStatus = false;
             // Check if curation labels should be shown to all users
@@ -2645,7 +2934,7 @@ public class Datasets extends AbstractApiBean {
             if (canSeeStatus) {
                 List<CurationStatus> statuses = includeHistory ? dsv.getCurationStatuses() : Collections.singletonList(dsv.getCurrentCurationStatus());
                 if (includeHistory) {
-                    JsonArrayBuilder arrayBuilder = Json.createArrayBuilder();
+                    JsonArrayBuilder arrayBuilder = JsonUtil.createArrayBuilder();
                     for (CurationStatus status : statuses) {
                         arrayBuilder.add(curationStatusToJson(status));
                     }
@@ -2663,7 +2952,7 @@ public class Datasets extends AbstractApiBean {
 
     private JsonObject curationStatusToJson(CurationStatus status) {
         if (status == null) {
-            return Json.createObjectBuilder().build();
+            return JsonUtil.createObjectBuilder().build();
         }
         return NullSafeJsonBuilder.jsonObjectBuilder()
                 .add("label", status.getLabel())
@@ -2675,7 +2964,9 @@ public class Datasets extends AbstractApiBean {
     @PUT
     @AuthRequired
     @Path("{id}/curationStatus")
-    public Response setCurationStatus(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied, @QueryParam("label") String label) {
+    @Operation(summary = "Sets dataset curation status",
+            description = "Sets the curation status label for a dataset when the requester may publish the dataset.")
+    public Response setCurationStatus(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied, @Parameter(description = "Curation status label.") @QueryParam("label") String label) {
         Dataset ds = null;
         User u = null;
         try {
@@ -2696,7 +2987,9 @@ public class Datasets extends AbstractApiBean {
     @DELETE
     @AuthRequired
     @Path("{id}/curationStatus")
-    public Response deleteCurationStatus(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied) {
+    @Operation(summary = "Deletes dataset curation status",
+            description = "Deletes the current curation status from a dataset when the requester may publish the dataset.")
+    public Response deleteCurationStatus(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied) {
         Dataset ds = null;
         User u = null;
         try {
@@ -2716,13 +3009,16 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{id}/uploadurls")
-    public Response getMPUploadUrls(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied, @QueryParam("size") long fileSize) {
+    @Operation(summary = "Returns multipart upload URLs",
+            description = "Returns temporary direct-upload URLs for adding a file to a dataset after checking upload permissions, limits, and quotas.")
+    public Response getMPUploadUrls(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied, @Parameter(description = "Requested file size in bytes.") @QueryParam("size") long fileSize) {
         try {
-            Dataset dataset = findDatasetOrDie(idSupplied);
+            User user = getRequestUser(crc);
+            DataverseRequest req = createDataverseRequest(user);
+            Dataset dataset = findDatasetUserCanSeeOrDie(idSupplied, req);
 
             boolean canUpdateDataset = false;
-            User user = getRequestUser(crc);
-            canUpdateDataset = permissionSvc.requestOn(createDataverseRequest(user), dataset)
+            canUpdateDataset = permissionSvc.requestOn(req, dataset)
                     .canIssue(UpdateDatasetVersionCommand.class);
             if (!canUpdateDataset) {
                 return error(Response.Status.FORBIDDEN, "You are not permitted to upload files to this dataset.");
@@ -2732,7 +3028,7 @@ public class Datasets extends AbstractApiBean {
                 return error(Response.Status.NOT_FOUND,
                         "Direct upload not supported for files in this dataset: " + dataset.getId());
             }
-            if (!user.isSuperuser()) {
+            if (!permissionSvc.isSuperuserOn(user, dataset)) {
                 Integer effectiveDatasetFileCountLimit = dataset.getEffectiveDatasetFileCountLimit();
                 boolean hasFileCountLimit = dataset.isDatasetFileCountLimitSet(effectiveDatasetFileCountLimit);
                 if (hasFileCountLimit) {
@@ -2763,7 +3059,7 @@ public class Datasets extends AbstractApiBean {
             String storageIdentifier = null;
             try {
                 storageIdentifier = FileUtil.getStorageIdentifierFromLocation(s3io.getStorageLocation());
-                response = s3io.generateTemporaryS3UploadUrls(dataset.getGlobalId().asString(), storageIdentifier, fileSize);
+                response = s3io.generateTemporaryS3UploadUrls(dataset.getGlobalIdForFileStorageAsString(), storageIdentifier, fileSize);
 
             } catch (IOException io) {
                 logger.warning(io.getMessage());
@@ -2781,7 +3077,9 @@ public class Datasets extends AbstractApiBean {
     @DELETE
     @AuthRequired
     @Path("mpupload")
-    public Response abortMPUpload(@Context ContainerRequestContext crc, @QueryParam("globalid") String idSupplied, @QueryParam("storageidentifier") String storageidentifier, @QueryParam("uploadid") String uploadId) {
+    @Operation(summary = "Aborts a multipart upload",
+            description = "Cancels an active multipart upload after checking that the requester may update the dataset.")
+    public Response abortMPUpload(@Context ContainerRequestContext crc, @Parameter(description = "Dataset persistent identifier.") @QueryParam("globalid") String idSupplied, @Parameter(description = "Storage identifier.") @QueryParam("storageidentifier") String storageidentifier, @Parameter(description = "Multipart upload id.") @QueryParam("uploadid") String uploadId) {
         try {
             Dataset dataset = datasetSvc.findByGlobalId(idSupplied);
             //Allow the API to be used within a session (e.g. for direct upload in the UI)
@@ -2836,7 +3134,15 @@ public class Datasets extends AbstractApiBean {
     @PUT
     @AuthRequired
     @Path("mpupload")
-    public Response completeMPUpload(@Context ContainerRequestContext crc, String partETagBody, @QueryParam("globalid") String idSupplied, @QueryParam("storageidentifier") String storageidentifier, @QueryParam("uploadid") String uploadId) {
+    @Operation(summary = "Completes a multipart upload",
+            description = "Finalizes an active multipart upload from the supplied part ETags after checking that the requester may update the dataset.")
+    @RequestBody(description = "JSON object mapping uploaded part numbers to ETag values.")
+    public Response completeMPUpload(@Context ContainerRequestContext crc,
+                                     @RequestBody(description = "JSON object mapping uploaded part numbers to ETag values.")
+                                     String partETagBody,
+                                     @Parameter(description = "Dataset persistent identifier.") @QueryParam("globalid") String idSupplied,
+                                     @Parameter(description = "Storage identifier.") @QueryParam("storageidentifier") String storageidentifier,
+                                     @Parameter(description = "Multipart upload id.") @QueryParam("uploadid") String uploadId) {
         try {
             Dataset dataset = datasetSvc.findByGlobalId(idSupplied);
             //Allow the API to be used within a session (e.g. for direct upload in the UI)
@@ -2933,13 +3239,14 @@ public class Datasets extends AbstractApiBean {
                description = "File uploaded successfully to dataset")
     @Tag(name = "addFileToDataset",
          description = "Uploads a file for a dataset")
-    @RequestBody(content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA))
+    @RequestBody(description = "Multipart request containing one uploaded file and JSON metadata for the dataset.",
+            content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA))
     public Response addFileToDataset(@Context ContainerRequestContext crc,
-                    @PathParam("id") String idSupplied,
-                    @FormDataParam("jsonData") String jsonData,
-                    @FormDataParam("file") InputStream fileInputStream,
-                    @FormDataParam("file") FormDataContentDisposition contentDispositionHeader,
-                    @FormDataParam("file") final FormDataBodyPart formDataBodyPart
+                    @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied,
+                    @Parameter(description = "JSON metadata payload.") @FormDataParam("jsonData") String jsonData,
+                    @Parameter(description = "Uploaded file content.") @FormDataParam("file") InputStream fileInputStream,
+                    @Parameter(description = "Featured item image file.") @FormDataParam("file") FormDataContentDisposition contentDispositionHeader,
+                    @Parameter(description = "Uploaded file content.") @FormDataParam("file") final FormDataBodyPart formDataBodyPart
                     ){
 
         if (!systemConfig.isHTTPUpload()) {
@@ -3109,19 +3416,21 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{id}/cleanStorage")
-    public Response cleanStorage(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied, @QueryParam("dryrun") Boolean dryrun) {
+    @Operation(summary = "Cleans dataset storage",
+            description = "Finds and optionally deletes storage objects that are no longer referenced by files in a dataset.")
+    public Response cleanStorage(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied, @Parameter(description = "Whether to validate the request without applying changes.") @QueryParam("dryrun") Boolean dryrun) {
         // get user and dataset
         User authUser = getRequestUser(crc);
-
+    DataverseRequest req = createDataverseRequest(authUser);
         Dataset dataset;
         try {
-            dataset = findDatasetOrDie(idSupplied);
+            dataset = findDatasetUserCanSeeOrDie(idSupplied, req);
         } catch (WrappedResponse wr) {
             return wr.getResponse();
         }
 
         // check permissions
-        if (!permissionSvc.permissionsFor(createDataverseRequest(authUser), dataset).contains(Permission.EditDataset)) {
+        if (!permissionSvc.permissionsFor(req, dataset).contains(Permission.EditDataset)) {
             return error(Response.Status.INTERNAL_SERVER_ERROR, "Access denied!");
         }
 
@@ -3150,15 +3459,18 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{id}/versions/{versionId1}/compare/{versionId2}")
-    public Response getCompareVersions(@Context ContainerRequestContext crc, @PathParam("id") String id,
-                                      @PathParam("versionId1") String versionId1,
-                                      @PathParam("versionId2") String versionId2,
-                                      @QueryParam("includeDeaccessioned") boolean includeDeaccessioned,
+    @Operation(summary = "Compares dataset versions",
+            description = "Compares two dataset versions and returns the metadata and file differences between them.")
+    public Response getCompareVersions(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id,
+                                      @Parameter(description = "First dataset version selector to compare.") @PathParam("versionId1") String versionId1,
+                                      @Parameter(description = "Second dataset version selector to compare.") @PathParam("versionId2") String versionId2,
+                                      @Parameter(description = "Whether deaccessioned dataset versions are included.") @QueryParam("includeDeaccessioned") boolean includeDeaccessioned,
                                       @Context UriInfo uriInfo, @Context HttpHeaders headers) {
         try {
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
-            DatasetVersion dsv1 = getDatasetVersionOrDie(req, versionId1, findDatasetOrDie(id), uriInfo, headers, includeDeaccessioned);
-            DatasetVersion dsv2 = getDatasetVersionOrDie(req, versionId2, findDatasetOrDie(id), uriInfo, headers, includeDeaccessioned);
+            Dataset ds = findDatasetUserCanSeeOrDie(id, req);
+            DatasetVersion dsv1 = getDatasetVersionOrDie(req, versionId1, ds, uriInfo, headers, includeDeaccessioned);
+            DatasetVersion dsv2 = getDatasetVersionOrDie(req, versionId2, ds, uriInfo, headers, includeDeaccessioned);
             if (dsv1.getCreateTime().getTime() > dsv2.getCreateTime().getTime()) {
                 return error(BAD_REQUEST, BundleUtil.getStringFromBundle("dataset.version.compare.incorrect.order"));
             }
@@ -3171,13 +3483,15 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{id}/versions/compareSummary")
+    @Operation(summary = "Lists dataset version comparison summaries",
+            description = "Lists comparison summaries for dataset versions with optional limit and offset controls.")
     public Response getCompareVersionsSummary(@Context ContainerRequestContext crc,
-                                              @PathParam("id") String id,
-                                              @QueryParam("limit") Integer limit,
-                                              @QueryParam("offset") Integer offset) {
+                                              @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String id,
+                                              @Parameter(description = "Maximum number of results or configured limit value.") @QueryParam("limit") Integer limit,
+                                              @Parameter(description = "Result offset.") @QueryParam("offset") Integer offset) {
         return response(req -> {
             try {
-                Dataset dataset = findDatasetOrDie(id);
+                Dataset dataset = findDatasetUserCanSeeOrDie(id, req);
                 List<DatasetVersionSummary> versionSummaries = execCommand(new GetDatasetVersionSummariesCommand(req, dataset, limit, offset));
                 JsonArrayBuilder versionSummariesArrayBuilder = jsonDatasetVersionSummaries(versionSummaries);
                 long datasetVersionTotalCount = execCommand(new GetDatasetVersionCountCommand(req, dataset));
@@ -3293,11 +3607,15 @@ public class Datasets extends AbstractApiBean {
 
     @GET
     @Path("{identifier}/locks")
-    public Response getLocksForDataset(@PathParam("identifier") String id, @QueryParam("type") DatasetLock.Reason lockType) {
+    @AuthRequired
+    @Operation(summary = "Lists locks for a dataset",
+            description = "Lists current locks on a dataset, optionally filtered by lock type.")
+    public Response getLocksForDataset(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String id, @Parameter(description = "Resource type filter.") @QueryParam("type") DatasetLock.Reason lockType) {
 
         Dataset dataset = null;
         try {
-            dataset = findDatasetOrDie(id);
+            DataverseRequest req = createDataverseRequest(getRequestUser(crc));
+            dataset = findDatasetUserCanSeeOrDie(id, req);
             Set<DatasetLock> locks;
             if (lockType == null) {
                 locks = dataset.getLocks();
@@ -3321,15 +3639,17 @@ public class Datasets extends AbstractApiBean {
     @DELETE
     @AuthRequired
     @Path("{identifier}/locks")
-    public Response deleteLocks(@Context ContainerRequestContext crc, @PathParam("identifier") String id, @QueryParam("type") DatasetLock.Reason lockType) {
+    @Operation(summary = "Deletes dataset locks",
+            description = "Removes all locks or a selected lock type from a dataset and reindexes the dataset when locks change.")
+    public Response deleteLocks(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String id, @Parameter(description = "Resource type filter.") @QueryParam("type") DatasetLock.Reason lockType) {
 
         return response(req -> {
             try {
                 AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
-                if (!user.isSuperuser()) {
-                    return error(Response.Status.FORBIDDEN, "This API end point can be used by superusers only.");
-                }
                 Dataset dataset = findDatasetOrDie(id);
+                if (!permissionSvc.isSuperuserOn(user, dataset)) {
+                    return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
+                }
 
                 if (lockType == null) {
                     Set<DatasetLock.Reason> locks = new HashSet<>();
@@ -3372,14 +3692,16 @@ public class Datasets extends AbstractApiBean {
     @POST
     @AuthRequired
     @Path("{identifier}/lock/{type}")
-    public Response lockDataset(@Context ContainerRequestContext crc, @PathParam("identifier") String id, @PathParam("type") DatasetLock.Reason lockType) {
+    @Operation(summary = "Locks a dataset",
+            description = "Adds a lock of the selected type to a dataset and reindexes the dataset.")
+    public Response lockDataset(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String id, @Parameter(description = "Resource type filter.") @PathParam("type") DatasetLock.Reason lockType) {
         return response(req -> {
             try {
                 AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
-                if (!user.isSuperuser()) {
-                    return error(Response.Status.FORBIDDEN, "This API end point can be used by superusers only.");
-                }
                 Dataset dataset = findDatasetOrDie(id);
+                if (!permissionSvc.isSuperuserOn(user, dataset)) {
+                    return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
+                }
                 DatasetLock lock = dataset.getLockFor(lockType);
                 if (lock != null) {
                     return error(Response.Status.FORBIDDEN, "dataset already locked with lock type " + lockType);
@@ -3402,7 +3724,9 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("locks")
-    public Response listLocks(@Context ContainerRequestContext crc, @QueryParam("type") String lockType, @QueryParam("userIdentifier") String userIdentifier) { //DatasetLock.Reason lockType) {
+    @Operation(summary = "Lists dataset locks",
+            description = "Lists dataset locks visible to a superuser, optionally filtered by lock type and user identifier.")
+    public Response listLocks(@Context ContainerRequestContext crc, @Parameter(description = "Resource type filter.") @QueryParam("type") String lockType, @Parameter(description = "User identifier filter.") @QueryParam("userIdentifier") String userIdentifier) { //DatasetLock.Reason lockType) {
         // This API is here, under /datasets, and not under /admin, because we
         // likely want it to be accessible to admin users who may not necessarily
         // have localhost access, that would be required to get to /api/admin in
@@ -3459,14 +3783,18 @@ public class Datasets extends AbstractApiBean {
 
     @GET
     @Path("{id}/makeDataCount/citations")
-    public Response getMakeDataCountCitations(@PathParam("id") String idSupplied) {
+    @AuthRequired
+    @Operation(summary = "Lists dataset external citations",
+            description = "Lists external citation URLs recorded for a dataset.")
+    public Response getMakeDataCountCitations(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied) {
 
         try {
-            Dataset dataset = findDatasetOrDie(idSupplied);
-            JsonArrayBuilder datasetsCitations = Json.createArrayBuilder();
+            DataverseRequest req = createDataverseRequest(getRequestUser(crc));
+            Dataset dataset = findDatasetUserCanSeeOrDie(idSupplied, req);
+            JsonArrayBuilder datasetsCitations = JsonUtil.createArrayBuilder();
             List<DatasetExternalCitations> externalCitations = datasetExternalCitationsService.getDatasetExternalCitationsByDataset(dataset);
             for (DatasetExternalCitations citation : externalCitations) {
-                JsonObjectBuilder candidateObj = Json.createObjectBuilder();
+                JsonObjectBuilder candidateObj = JsonUtil.createObjectBuilder();
                 /**
                  * In the future we can imagine storing and presenting more
                  * information about the citation such as the title of the paper
@@ -3487,32 +3815,39 @@ public class Datasets extends AbstractApiBean {
 
     @GET
     @Path("{id}/makeDataCount/{metric}")
-    public Response getMakeDataCountMetricCurrentMonth(@PathParam("id") String idSupplied, @PathParam("metric") String metricSupplied, @QueryParam("country") String country) {
+    @AuthRequired
+    @Operation(summary = "Returns a current Make Data Count metric",
+            description = "Returns one Make Data Count metric for a dataset for the current reporting period, optionally filtered by country.")
+    public Response getMakeDataCountMetricCurrentMonth(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied, @Parameter(description = "Make Data Count metric name.") @PathParam("metric") String metricSupplied, @Parameter(description = "Country filter for metric results.") @QueryParam("country") String country) {
         String nullCurrentMonth = null;
-        return getMakeDataCountMetric(idSupplied, metricSupplied, nullCurrentMonth, country);
+        return getMakeDataCountMetric(crc, idSupplied, metricSupplied, nullCurrentMonth, country);
     }
 
     @GET
     @AuthRequired
     @Path("{identifier}/storagesize")
-    public Response getStorageSize(@Context ContainerRequestContext crc, @PathParam("identifier") String dvIdtf, @QueryParam("includeCached") boolean includeCached) {
+    @Operation(summary = "Returns dataset storage size",
+            description = "Returns the storage size for files in a dataset, optionally including cached values.")
+    public Response getStorageSize(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf, @Parameter(description = "Whether cached values may be included.") @QueryParam("includeCached") boolean includeCached) {
         return response(req -> ok(MessageFormat.format(BundleUtil.getStringFromBundle("datasets.api.datasize.storage"),
-                execCommand(new GetDatasetStorageSizeCommand(req, findDatasetOrDie(dvIdtf), includeCached, GetDatasetStorageSizeCommand.Mode.STORAGE, null)))), getRequestUser(crc));
+                execCommand(new GetDatasetStorageSizeCommand(req, findDatasetUserCanSeeOrDie(dvIdtf, req), includeCached, GetDatasetStorageSizeCommand.Mode.STORAGE, null)))), getRequestUser(crc));
     }
 
     @GET
     @AuthRequired
     @Path("{identifier}/versions/{versionId}/downloadsize")
+    @Operation(summary = "Returns dataset version download size",
+            description = "Returns the calculated download size for files in a dataset version with optional file filters and calculation mode.")
     public Response getDownloadSize(@Context ContainerRequestContext crc,
-                                    @PathParam("identifier") String dvIdtf,
-                                    @PathParam("versionId") String version,
-                                    @QueryParam("contentType") String contentType,
-                                    @QueryParam("accessStatus") String accessStatus,
-                                    @QueryParam("categoryName") String categoryName,
-                                    @QueryParam("tabularTagName") String tabularTagName,
-                                    @QueryParam("searchText") String searchText,
-                                    @QueryParam("mode") String mode,
-                                    @QueryParam("includeDeaccessioned") boolean includeDeaccessioned,
+                                    @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
+                                    @Parameter(description = "Dataset version selector.") @PathParam("versionId") String version,
+                                    @Parameter(description = "File content type filter.") @QueryParam("contentType") String contentType,
+                                    @Parameter(description = "File access status filter.") @QueryParam("accessStatus") String accessStatus,
+                                    @Parameter(description = "File category name filter.") @QueryParam("categoryName") String categoryName,
+                                    @Parameter(description = "Tabular data tag filter.") @QueryParam("tabularTagName") String tabularTagName,
+                                    @Parameter(description = "File search text filter.") @QueryParam("searchText") String searchText,
+                                    @Parameter(description = "Download size calculation mode.") @QueryParam("mode") String mode,
+                                    @Parameter(description = "Whether deaccessioned dataset versions are included.") @QueryParam("includeDeaccessioned") boolean includeDeaccessioned,
                                     @Context UriInfo uriInfo,
                                     @Context HttpHeaders headers) {
 
@@ -3535,10 +3870,10 @@ public class Datasets extends AbstractApiBean {
             } catch (IllegalArgumentException e) {
                 return error(Response.Status.BAD_REQUEST, "Invalid mode: " + mode);
             }
-            DatasetVersion datasetVersion = getDatasetVersionOrDie(req, version, findDatasetOrDie(dvIdtf), uriInfo, headers, includeDeaccessioned, false);
+            DatasetVersion datasetVersion = getDatasetVersionOrDie(req, version, findDatasetUserCanSeeOrDie(dvIdtf, req), uriInfo, headers, includeDeaccessioned, false);
             long datasetStorageSize = datasetVersionFilesServiceBean.getFilesDownloadSize(datasetVersion, fileSearchCriteria, fileDownloadSizeMode);
             String message = MessageFormat.format(BundleUtil.getStringFromBundle("datasets.api.datasize.download"), datasetStorageSize);
-            JsonObjectBuilder jsonObjectBuilder = Json.createObjectBuilder();
+            JsonObjectBuilder jsonObjectBuilder = JsonUtil.createObjectBuilder();
             jsonObjectBuilder.add("message", message);
             jsonObjectBuilder.add("storageSize", datasetStorageSize);
             return ok(jsonObjectBuilder);
@@ -3547,9 +3882,13 @@ public class Datasets extends AbstractApiBean {
 
     @GET
     @Path("{id}/makeDataCount/{metric}/{yyyymm}")
-    public Response getMakeDataCountMetric(@PathParam("id") String idSupplied, @PathParam("metric") String metricSupplied, @PathParam("yyyymm") String yyyymm, @QueryParam("country") String country) {
+    @AuthRequired
+    @Operation(summary = "Returns a monthly Make Data Count metric",
+            description = "Returns one Make Data Count metric for a dataset in a selected month, optionally filtered by country.")
+    public Response getMakeDataCountMetric(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied, @Parameter(description = "Make Data Count metric name.") @PathParam("metric") String metricSupplied, @Parameter(description = "Metric month in YYYYMM format.") @PathParam("yyyymm") String yyyymm, @Parameter(description = "Country filter for metric results.") @QueryParam("country") String country) {
         try {
-            Dataset dataset = findDatasetOrDie(idSupplied);
+            DataverseRequest req = createDataverseRequest(getRequestUser(crc));
+            Dataset dataset = findDatasetUserCanSeeOrDie(idSupplied, req);
             NullSafeJsonBuilder jsonObjectBuilder = jsonObjectBuilder();
             MakeDataCountUtil.MetricType metricType = null;
             try {
@@ -3657,13 +3996,16 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{identifier}/storageDriver")
-    public Response getFileStore(@Context ContainerRequestContext crc, @PathParam("identifier") String dvIdtf,
+    @Operation(summary = "Returns the dataset storage driver",
+            description = "Returns the effective storage driver configured for a dataset.")
+    public Response getFileStore(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
             @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
 
         Dataset dataset;
 
         try {
-            dataset = findDatasetOrDie(dvIdtf);
+            DataverseRequest req = createDataverseRequest(getRequestUser(crc));
+            dataset = findDatasetUserCanSeeOrDie(dvIdtf, req);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
         }
@@ -3674,27 +4016,30 @@ public class Datasets extends AbstractApiBean {
     @PUT
     @AuthRequired
     @Path("{identifier}/storageDriver")
-    public Response setFileStore(@Context ContainerRequestContext crc, @PathParam("identifier") String dvIdtf,
+    @Operation(summary = "Sets the dataset storage driver",
+            description = "Sets a dataset-specific storage driver by label when the requester is a scoped superuser.")
+    @RequestBody(description = "Storage driver label to assign to the dataset.")
+    public Response setFileStore(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
+            @RequestBody(description = "Storage driver label to assign to the dataset.")
             String storageDriverLabel,
             @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
 
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.BAD_REQUEST, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
-
         try {
             dataset = findDatasetOrDie(dvIdtf);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
+        }
+
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
 
         // We don't want to allow setting this to a store id that does not exist:
@@ -3712,26 +4057,27 @@ public class Datasets extends AbstractApiBean {
     @DELETE
     @AuthRequired
     @Path("{identifier}/storageDriver")
-    public Response resetFileStore(@Context ContainerRequestContext crc, @PathParam("identifier") String dvIdtf,
+    @Operation(summary = "Resets the dataset storage driver",
+            description = "Removes a dataset-specific storage driver so the dataset uses the default storage configuration.")
+    public Response resetFileStore(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
             @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
 
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.BAD_REQUEST, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
-
         try {
             dataset = findDatasetOrDie(dvIdtf);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
+        }
+
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
 
         dataset.setStorageDriverId(null);
@@ -3742,55 +4088,52 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{identifier}/curationLabelSet")
-    public Response getCurationLabelSet(@Context ContainerRequestContext crc, @PathParam("identifier") String dvIdtf,
+    @Operation(summary = "Returns the dataset curation label set",
+            description = "Returns the effective curation label set name for a dataset when the requester is a scoped superuser.")
+    public Response getCurationLabelSet(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
             @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
 
+        Dataset dataset;
         try {
             AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
-            if (!user.isSuperuser()) {
-                return error(Response.Status.FORBIDDEN, "Superusers only.");
+            DataverseRequest req = createDataverseRequest(user);
+            dataset = findDatasetUserCanSeeOrDie(dvIdtf, req);
+            if (!permissionSvc.isSuperuserOn(user, dataset)) {
+                return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
             }
-        } catch (WrappedResponse wr) {
-            return wr.getResponse();
-        }
-
-        Dataset dataset;
-
-        try {
-            dataset = findDatasetOrDie(dvIdtf);
         } catch (WrappedResponse ex) {
             return ex.getResponse();
         }
-
         return response(req -> ok(dataset.getEffectiveCurationLabelSetName()), getRequestUser(crc));
     }
 
     @PUT
     @AuthRequired
     @Path("{identifier}/curationLabelSet")
+    @Operation(summary = "Sets the dataset curation label set",
+            description = "Sets the curation label set for a dataset when the requester is a scoped superuser.")
     public Response setCurationLabelSet(@Context ContainerRequestContext crc,
-                                        @PathParam("identifier") String dvIdtf,
-                                        @QueryParam("name") String curationLabelSet,
+                                        @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
+                                        @Parameter(description = "Curation label set name.") @QueryParam("name") String curationLabelSet,
                                         @Context UriInfo uriInfo,
                                         @Context HttpHeaders headers) throws WrappedResponse {
 
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.UNAUTHORIZED, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
-
         try {
             dataset = findDatasetOrDie(dvIdtf);
         } catch (WrappedResponse ex) {
             return ex.getResponse();
+        }
+
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
         if (SystemConfig.CURATIONLABELSDISABLED.equals(curationLabelSet) || SystemConfig.DEFAULTCURATIONLABELSET.equals(curationLabelSet)) {
             dataset.setCurationLabelSetName(curationLabelSet);
@@ -3812,26 +4155,27 @@ public class Datasets extends AbstractApiBean {
     @DELETE
     @AuthRequired
     @Path("{identifier}/curationLabelSet")
-    public Response resetCurationLabelSet(@Context ContainerRequestContext crc, @PathParam("identifier") String dvIdtf,
+    @Operation(summary = "Resets the dataset curation label set",
+            description = "Clears the dataset-specific curation label set so the dataset uses the effective default.")
+    public Response resetCurationLabelSet(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
             @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
 
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.BAD_REQUEST, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
-
         try {
             dataset = findDatasetOrDie(dvIdtf);
         } catch (WrappedResponse ex) {
             return ex.getResponse();
+        }
+
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
 
         dataset.setCurationLabelSetName(SystemConfig.DEFAULTCURATIONLABELSET);
@@ -3842,8 +4186,10 @@ public class Datasets extends AbstractApiBean {
     @GET
     @AuthRequired
     @Path("{identifier}/allowedCurationLabels")
+    @Operation(summary = "Lists allowed curation labels",
+            description = "Lists the curation labels allowed for a dataset when the requester may publish the dataset.")
     public Response getAllowedCurationLabels(@Context ContainerRequestContext crc,
-                                             @PathParam("identifier") String dvIdtf,
+                                             @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
                                              @Context UriInfo uriInfo,
                                              @Context HttpHeaders headers) throws WrappedResponse {
         AuthenticatedUser user = null;
@@ -3856,7 +4202,8 @@ public class Datasets extends AbstractApiBean {
         Dataset dataset;
 
         try {
-            dataset = findDatasetOrDie(dvIdtf);
+            DataverseRequest req = createDataverseRequest(user);
+            dataset = findDatasetUserCanSeeOrDie(dvIdtf, req);
         } catch (WrappedResponse ex) {
             return ex.getResponse();
         }
@@ -3872,17 +4219,21 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{identifier}/timestamps")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response getTimestamps(@Context ContainerRequestContext crc, @PathParam("identifier") String id) {
+    @Operation(summary = "Returns dataset timestamps",
+            description = "Returns creation, publication, export, index, and update timestamps visible to the requester for a dataset.")
+    public Response getTimestamps(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String id) {
 
         Dataset dataset = null;
         DateTimeFormatter formatter = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
         try {
-            dataset = findDatasetOrDie(id);
             User u = getRequestUser(crc);
+            DataverseRequest req = createDataverseRequest(u);
+            dataset = findDatasetUserCanSeeOrDie(id, req);
+
             Set<Permission> perms = new HashSet<Permission>();
             perms.add(Permission.ViewUnpublishedDataset);
             boolean canSeeDraft = permissionSvc.hasPermissionsFor(u, dataset, perms);
-            JsonObjectBuilder timestamps = Json.createObjectBuilder();
+            JsonObjectBuilder timestamps = JsonUtil.createObjectBuilder();
             logger.fine("CSD: " + canSeeDraft);
             logger.fine("IT: " + dataset.getIndexTime());
             logger.fine("MT: " + dataset.getModificationTime());
@@ -3985,8 +4336,10 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/globusUploadParameters")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response getGlobusUploadParams(@Context ContainerRequestContext crc, @PathParam("id") String datasetId,
-            @QueryParam(value = "locale") String locale) {
+    @Operation(summary = "Returns Globus upload parameters",
+            description = "Returns signed parameters and allowed callback URLs for a Globus upload or reference workflow for a dataset.")
+    public Response getGlobusUploadParams(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+            @Parameter(description = "Locale for localized Globus metadata.") @QueryParam(value = "locale") String locale) {
         // -------------------------------------
         // (1) Get the user from the ContainerRequestContext
         // -------------------------------------
@@ -4002,7 +4355,8 @@ public class Datasets extends AbstractApiBean {
         Dataset dataset;
 
         try {
-            dataset = findDatasetOrDie(datasetId);
+            DataverseRequest req = createDataverseRequest(authUser);
+            dataset = findDatasetUserCanSeeOrDie(datasetId, req);
         } catch (WrappedResponse wr) {
             return wr.getResponse();
         }
@@ -4024,15 +4378,15 @@ public class Datasets extends AbstractApiBean {
             referenceEndpointsWithPaths = GlobusAccessibleStore.getReferenceEndpointsWithPaths(storeId);
         }
 
-        JsonObjectBuilder queryParams = Json.createObjectBuilder();
+        JsonObjectBuilder queryParams = JsonUtil.createObjectBuilder();
         queryParams.add("queryParameters",
-                Json.createArrayBuilder().add(Json.createObjectBuilder().add("datasetId", "{datasetId}"))
-                        .add(Json.createObjectBuilder().add("siteUrl", "{siteUrl}"))
-                        .add(Json.createObjectBuilder().add("datasetVersion", "{datasetVersion}"))
-                        .add(Json.createObjectBuilder().add("dvLocale", "{localeCode}"))
-                        .add(Json.createObjectBuilder().add("datasetPid", "{datasetPid}")));
+                JsonUtil.createArrayBuilder().add(JsonUtil.createObjectBuilder().add("datasetId", "{datasetId}"))
+                        .add(JsonUtil.createObjectBuilder().add("siteUrl", "{siteUrl}"))
+                        .add(JsonUtil.createObjectBuilder().add("datasetVersion", "{datasetVersion}"))
+                        .add(JsonUtil.createObjectBuilder().add("dvLocale", "{localeCode}"))
+                        .add(JsonUtil.createObjectBuilder().add("datasetPid", "{datasetPid}")));
         JsonObject substitutedParams = tokenUtil.getParams(queryParams.build());
-        JsonObjectBuilder params = Json.createObjectBuilder();
+        JsonObjectBuilder params = JsonUtil.createObjectBuilder();
         substitutedParams.keySet().forEach((key) -> {
             params.add(key, substitutedParams.get(key));
         });
@@ -4053,29 +4407,29 @@ public class Datasets extends AbstractApiBean {
             params.add("referenceEndpointsWithPaths", referenceEndpointsWithPaths);
         }
         int timeoutSeconds = JvmSettings.GLOBUS_CACHE_MAXAGE.lookup(Integer.class);
-        JsonArrayBuilder allowedApiCalls = Json.createArrayBuilder();
+        JsonArrayBuilder allowedApiCalls = JsonUtil.createArrayBuilder();
         String requestCallName = managed ? "requestGlobusTransferPaths" : "requestGlobusReferencePaths";
         allowedApiCalls.add(
-                Json.createObjectBuilder().add(URLTokenUtil.NAME, requestCallName).add(URLTokenUtil.HTTP_METHOD, "POST")
+                JsonUtil.createObjectBuilder().add(URLTokenUtil.NAME, requestCallName).add(URLTokenUtil.HTTP_METHOD, "POST")
                         .add(URLTokenUtil.URL_TEMPLATE, "/api/v1/datasets/{datasetId}/requestGlobusUploadPaths")
                         .add(URLTokenUtil.TIMEOUT, timeoutSeconds));
         if(managed) {
-        allowedApiCalls.add(Json.createObjectBuilder().add(URLTokenUtil.NAME, "addGlobusFiles")
+        allowedApiCalls.add(JsonUtil.createObjectBuilder().add(URLTokenUtil.NAME, "addGlobusFiles")
                 .add(URLTokenUtil.HTTP_METHOD, "POST")
                 .add(URLTokenUtil.URL_TEMPLATE, "/api/v1/datasets/{datasetId}/addGlobusFiles")
                 .add(URLTokenUtil.TIMEOUT, timeoutSeconds));
         } else {
-            allowedApiCalls.add(Json.createObjectBuilder().add(URLTokenUtil.NAME, "addFiles")
+            allowedApiCalls.add(JsonUtil.createObjectBuilder().add(URLTokenUtil.NAME, "addFiles")
                     .add(URLTokenUtil.HTTP_METHOD, "POST")
                     .add(URLTokenUtil.URL_TEMPLATE, "/api/v1/datasets/{datasetId}/addFiles")
                     .add(URLTokenUtil.TIMEOUT, timeoutSeconds));
         }
-        allowedApiCalls.add(Json.createObjectBuilder().add(URLTokenUtil.NAME, "getDatasetMetadata")
+        allowedApiCalls.add(JsonUtil.createObjectBuilder().add(URLTokenUtil.NAME, "getDatasetMetadata")
                 .add(URLTokenUtil.HTTP_METHOD, "GET")
                 .add(URLTokenUtil.URL_TEMPLATE, "/api/v1/datasets/{datasetId}/versions/{datasetVersion}")
                 .add(URLTokenUtil.TIMEOUT, 5));
         allowedApiCalls.add(
-                Json.createObjectBuilder().add(URLTokenUtil.NAME, "getFileListing").add(URLTokenUtil.HTTP_METHOD, "GET")
+                JsonUtil.createObjectBuilder().add(URLTokenUtil.NAME, "getFileListing").add(URLTokenUtil.HTTP_METHOD, "GET")
                         .add(URLTokenUtil.URL_TEMPLATE, "/api/v1/datasets/{datasetId}/versions/{datasetVersion}/files")
                         .add(URLTokenUtil.TIMEOUT, 5));
 
@@ -4098,7 +4452,11 @@ public class Datasets extends AbstractApiBean {
     @Path("{id}/requestGlobusUploadPaths")
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
-    public Response requestGlobusUpload(@Context ContainerRequestContext crc, @PathParam("id") String datasetId,
+    @Operation(summary = "Requests Globus upload paths",
+            description = "Creates upload path assignments and permissions for a Globus user to upload files to a dataset.")
+    @RequestBody(description = "Globus upload request with the transfer principal and number of files.")
+    public Response requestGlobusUpload(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+            @RequestBody(description = "Globus upload request with the transfer principal and number of files.")
             String jsonBody) throws IOException, ExecutionException, InterruptedException {
 
         logger.info(" ====  (api allowGlobusUpload) jsonBody   ====== " + jsonBody);
@@ -4196,10 +4554,11 @@ public class Datasets extends AbstractApiBean {
                description = "Globus file uploaded successfully to dataset")
     @Tag(name = "addGlobusFilesToDataset",
          description = "Uploads a Globus file for a dataset")
-    @RequestBody(content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA))
+    @RequestBody(description = "Multipart request containing Globus file metadata and transfer task information.",
+            content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA))
     public Response addGlobusFilesToDataset(@Context ContainerRequestContext crc,
-                                            @PathParam("id") String datasetId,
-                                            @FormDataParam("jsonData") String jsonData,
+                                            @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+                                            @Parameter(description = "JSON metadata payload.") @FormDataParam("jsonData") String jsonData,
                                             @Context UriInfo uriInfo
     ) throws IOException, ExecutionException, InterruptedException {
 
@@ -4316,8 +4675,10 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/globusDownloadParameters")
     @Produces(MediaType.APPLICATION_JSON)
-    public Response getGlobusDownloadParams(@Context ContainerRequestContext crc, @PathParam("id") String datasetId,
-            @QueryParam(value = "locale") String locale, @QueryParam(value = "downloadId") String downloadId) {
+    @Operation(summary = "Returns Globus download parameters",
+            description = "Returns signed parameters and allowed callback URLs for a Globus download workflow for a dataset.")
+    public Response getGlobusDownloadParams(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+            @Parameter(description = "Locale for localized Globus metadata.") @QueryParam(value = "locale") String locale, @Parameter(description = "Globus download request id.") @QueryParam(value = "downloadId") String downloadId) {
         // -------------------------------------
         // (1) Get the user from the ContainerRequestContext
         // -------------------------------------
@@ -4333,7 +4694,8 @@ public class Datasets extends AbstractApiBean {
         Dataset dataset;
 
         try {
-            dataset = findDatasetOrDie(datasetId);
+            DataverseRequest req = createDataverseRequest(authUser);
+            dataset = findDatasetUserCanSeeOrDie(datasetId, req);
         } catch (WrappedResponse wr) {
             return wr.getResponse();
         }
@@ -4354,15 +4716,15 @@ public class Datasets extends AbstractApiBean {
         boolean managed = GlobusAccessibleStore.isDataverseManaged(storeId);
         String transferEndpoint = null;
 
-        JsonObjectBuilder queryParams = Json.createObjectBuilder();
+        JsonObjectBuilder queryParams = JsonUtil.createObjectBuilder();
         queryParams.add("queryParameters",
-                Json.createArrayBuilder().add(Json.createObjectBuilder().add("datasetId", "{datasetId}"))
-                        .add(Json.createObjectBuilder().add("siteUrl", "{siteUrl}"))
-                        .add(Json.createObjectBuilder().add("datasetVersion", "{datasetVersion}"))
-                        .add(Json.createObjectBuilder().add("dvLocale", "{localeCode}"))
-                        .add(Json.createObjectBuilder().add("datasetPid", "{datasetPid}")));
+                JsonUtil.createArrayBuilder().add(JsonUtil.createObjectBuilder().add("datasetId", "{datasetId}"))
+                        .add(JsonUtil.createObjectBuilder().add("siteUrl", "{siteUrl}"))
+                        .add(JsonUtil.createObjectBuilder().add("datasetVersion", "{datasetVersion}"))
+                        .add(JsonUtil.createObjectBuilder().add("dvLocale", "{localeCode}"))
+                        .add(JsonUtil.createObjectBuilder().add("datasetPid", "{datasetPid}")));
         JsonObject substitutedParams = tokenUtil.getParams(queryParams.build());
-        JsonObjectBuilder params = Json.createObjectBuilder();
+        JsonObjectBuilder params = JsonUtil.createObjectBuilder();
         substitutedParams.keySet().forEach((key) -> {
             params.add(key, substitutedParams.get(key));
         });
@@ -4373,22 +4735,22 @@ public class Datasets extends AbstractApiBean {
         }
         params.add("files", files);
         int timeoutSeconds = JvmSettings.GLOBUS_CACHE_MAXAGE.lookup(Integer.class);
-        JsonArrayBuilder allowedApiCalls = Json.createArrayBuilder();
-        allowedApiCalls.add(Json.createObjectBuilder().add(URLTokenUtil.NAME, "monitorGlobusDownload")
+        JsonArrayBuilder allowedApiCalls = JsonUtil.createArrayBuilder();
+        allowedApiCalls.add(JsonUtil.createObjectBuilder().add(URLTokenUtil.NAME, "monitorGlobusDownload")
                 .add(URLTokenUtil.HTTP_METHOD, "POST")
                 .add(URLTokenUtil.URL_TEMPLATE, "/api/v1/datasets/{datasetId}/monitorGlobusDownload")
                 .add(URLTokenUtil.TIMEOUT, timeoutSeconds));
-        allowedApiCalls.add(Json.createObjectBuilder().add(URLTokenUtil.NAME, "requestGlobusDownload")
+        allowedApiCalls.add(JsonUtil.createObjectBuilder().add(URLTokenUtil.NAME, "requestGlobusDownload")
                 .add(URLTokenUtil.HTTP_METHOD, "POST")
                 .add(URLTokenUtil.URL_TEMPLATE,
                         "/api/v1/datasets/{datasetId}/requestGlobusDownload?downloadId=" + downloadId)
                 .add(URLTokenUtil.TIMEOUT, timeoutSeconds));
-        allowedApiCalls.add(Json.createObjectBuilder().add(URLTokenUtil.NAME, "getDatasetMetadata")
+        allowedApiCalls.add(JsonUtil.createObjectBuilder().add(URLTokenUtil.NAME, "getDatasetMetadata")
                 .add(URLTokenUtil.HTTP_METHOD, "GET")
                 .add(URLTokenUtil.URL_TEMPLATE, "/api/v1/datasets/{datasetId}/versions/{datasetVersion}")
                 .add(URLTokenUtil.TIMEOUT, 5));
         allowedApiCalls.add(
-                Json.createObjectBuilder().add(URLTokenUtil.NAME, "getFileListing").add(URLTokenUtil.HTTP_METHOD, "GET")
+                JsonUtil.createObjectBuilder().add(URLTokenUtil.NAME, "getFileListing").add(URLTokenUtil.HTTP_METHOD, "GET")
                         .add(URLTokenUtil.URL_TEMPLATE, "/api/v1/datasets/{datasetId}/versions/{datasetVersion}/files")
                         .add(URLTokenUtil.TIMEOUT, 5));
 
@@ -4414,8 +4776,13 @@ public class Datasets extends AbstractApiBean {
     @Path("{id}/requestGlobusDownload")
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
-    public Response requestGlobusDownload(@Context ContainerRequestContext crc, @PathParam("id") String datasetId,
-            @QueryParam(value = "downloadId") String downloadId, String jsonBody)
+    @Operation(summary = "Requests a Globus download",
+            description = "Creates temporary Globus download permissions and returns endpoint path information for dataset files.")
+    @RequestBody(description = "Globus download request with transfer principal and optional file id list.")
+    public Response requestGlobusDownload(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+            @Parameter(description = "Globus download request id.") @QueryParam(value = "downloadId") String downloadId,
+            @RequestBody(description = "Globus download request with transfer principal and optional file id list.")
+            String jsonBody)
             throws IOException, ExecutionException, InterruptedException {
 
         logger.info(" ====  (api allowGlobusDownload) jsonBody   ====== " + jsonBody);
@@ -4556,7 +4923,11 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/monitorGlobusDownload")
     @Consumes(MediaType.APPLICATION_JSON)
-    public Response monitorGlobusDownload(@Context ContainerRequestContext crc, @PathParam("id") String datasetId,
+    @Operation(summary = "Monitors a Globus download",
+            description = "Starts monitoring a Globus transfer task and removes temporary permissions when the transfer completes.")
+    @RequestBody(description = "Globus transfer monitor request containing the task identifier.")
+    public Response monitorGlobusDownload(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+            @RequestBody(description = "Globus transfer monitor request containing the task identifier.")
             String jsonData) throws IOException, ExecutionException, InterruptedException {
 
         logger.info(" ====  (api deleteglobusRule) jsonData   ====== " + jsonData);
@@ -4617,9 +4988,10 @@ public class Datasets extends AbstractApiBean {
                description = "Files uploaded successfully to dataset")
     @Tag(name = "addFilesToDataset",
          description = "Uploads a set of files to a dataset")
-    @RequestBody(content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA))
-    public Response addFilesToDataset(@Context ContainerRequestContext crc, @PathParam("id") String idSupplied,
-            @FormDataParam("jsonData") String jsonData) {
+    @RequestBody(description = "Multipart request containing file content and JSON metadata for files to add.",
+            content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA))
+    public Response addFilesToDataset(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied,
+            @Parameter(description = "JSON metadata payload.") @FormDataParam("jsonData") String jsonData) {
 
         if (!systemConfig.isHTTPUpload()) {
             return error(Response.Status.SERVICE_UNAVAILABLE, BundleUtil.getStringFromBundle("file.api.httpDisabled"));
@@ -4692,10 +5064,11 @@ public class Datasets extends AbstractApiBean {
                description = "Files replaced successfully to dataset")
     @Tag(name = "replaceFilesInDataset",
          description = "Replace a set of files to a dataset")
-    @RequestBody(content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA))
+    @RequestBody(description = "Multipart request containing replacement file content and JSON metadata.",
+            content = @Content(mediaType = MediaType.MULTIPART_FORM_DATA))
     public Response replaceFilesInDataset(@Context ContainerRequestContext crc,
-                                          @PathParam("id") String idSupplied,
-                                          @FormDataParam("jsonData") String jsonData) {
+                                          @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String idSupplied,
+                                          @Parameter(description = "JSON metadata payload.") @FormDataParam("jsonData") String jsonData) {
 
         if (!systemConfig.isHTTPUpload()) {
             return error(Response.Status.SERVICE_UNAVAILABLE, BundleUtil.getStringFromBundle("file.api.httpDisabled"));
@@ -4754,8 +5127,13 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("{id}/files/metadata")
     @Consumes(MediaType.APPLICATION_JSON)
-    public Response updateMultipleFileMetadata(@Context ContainerRequestContext crc, String jsonData,
-            @PathParam("id") String datasetId) {
+    @Operation(summary = "Updates metadata for multiple files",
+            description = "Updates file metadata entries in a dataset after checking dataset edit permissions.")
+    @RequestBody(description = "JSON metadata updates for one or more files in the dataset.")
+    public Response updateMultipleFileMetadata(@Context ContainerRequestContext crc,
+            @RequestBody(description = "JSON metadata updates for one or more files in the dataset.")
+            String jsonData,
+            @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId) {
         try {
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
             Dataset dataset = findDatasetOrDie(datasetId);
@@ -4918,8 +5296,10 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Path("/listCurationStates")
     @Produces("text/csv")
+    @Operation(summary = "Lists dataset curation states",
+            description = "Returns a CSV report of draft dataset curation statuses and users who can publish datasets.")
     public Response getCurationStates(@Context ContainerRequestContext crc,
-                                      @QueryParam("includeHistory") @DefaultValue("false") boolean includeHistory) throws WrappedResponse {
+                                      @Parameter(description = "Whether historical records are included.") @QueryParam("includeHistory") @DefaultValue("false") boolean includeHistory) throws WrappedResponse {
 
         try {
             AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
@@ -4999,21 +5379,23 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Produces(MediaType.APPLICATION_JSON)
     @Path("/{id}/{version}/archivalStatus")
+    @Operation(summary = "Returns archival status for a dataset version",
+            description = "Returns stored archival status information for a dataset version when the requester is a scoped superuser.")
     public Response getDatasetVersionArchivalStatus(@Context ContainerRequestContext crc,
-                                                    @PathParam("id") String datasetId,
-                                                    @PathParam("version") String versionNumber,
+                                                    @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+                                                    @Parameter(description = "Dataset version selector.") @PathParam("version") String versionNumber,
                                                     @Context UriInfo uriInfo,
                                                     @Context HttpHeaders headers) {
 
         try {
             AuthenticatedUser au = getRequestAuthenticatedUserOrDie(crc);
-            if (!au.isSuperuser()) {
-                return error(Response.Status.FORBIDDEN, "Superusers only.");
-            }
             DataverseRequest req = createDataverseRequest(au);
-            DatasetVersion dsv = getDatasetVersionOrDie(req, versionNumber, findDatasetOrDie(datasetId), uriInfo,
+            Dataset ds = findDatasetUserCanSeeOrDie(datasetId, req);
+            if (!permissionSvc.isSuperuserOn(au, ds)) {
+                return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
+            }
+            DatasetVersion dsv = getDatasetVersionOrDie(req, versionNumber, ds, uriInfo,
                     headers, true);
-
             if (dsv.getArchivalCopyLocation() == null) {
                 return error(Status.NOT_FOUND, "This dataset version has not been archived");
             } else {
@@ -5029,9 +5411,13 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Consumes(MediaType.APPLICATION_JSON)
     @Path("/{id}/{version}/archivalStatus")
+    @Operation(summary = "Sets dataset version archival status",
+            description = "Sets the archival status payload for a dataset version when the requester is a scoped superuser.")
+    @RequestBody(description = "JSON archival status payload to store for the dataset version.")
     public Response setDatasetVersionArchivalStatus(@Context ContainerRequestContext crc,
-                                                    @PathParam("id") String datasetId,
-                                                    @PathParam("version") String versionNumber,
+                                                    @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+                                                    @Parameter(description = "Dataset version selector.") @PathParam("version") String versionNumber,
+                                                    @RequestBody(description = "JSON archival status payload to store for the dataset version.")
                                                     String newStatus,
                                                     @Context UriInfo uriInfo,
                                                     @Context HttpHeaders headers) {
@@ -5039,13 +5425,13 @@ public class Datasets extends AbstractApiBean {
         logger.fine(newStatus);
         try {
             AuthenticatedUser au = getRequestAuthenticatedUserOrDie(crc);
-
-            if (!au.isSuperuser()) {
-                return error(Response.Status.FORBIDDEN, "Superusers only.");
+            Dataset dataset = findDatasetOrDie(datasetId);
+            if (!permissionSvc.isSuperuserOn(au, dataset)) {
+                return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
             }
 
             //Verify we have valid json after removing any HTML tags (the status gets displayed in the UI, so we want plain text).
-            JsonObject update= JsonUtil.getJsonObject(MarkupChecker.stripAllTags(newStatus));
+            JsonObject update= JsonUtil.getJsonObject(MarkupChecker.plainTextWithAllTagsStripped(newStatus));
 
             if (update.containsKey(DatasetVersion.ARCHIVAL_STATUS) && update.containsKey(DatasetVersion.ARCHIVAL_STATUS_MESSAGE)) {
                 String status = update.getString(DatasetVersion.ARCHIVAL_STATUS);
@@ -5053,7 +5439,7 @@ public class Datasets extends AbstractApiBean {
                         || status.equals(DatasetVersion.ARCHIVAL_STATUS_SUCCESS)) {
 
                     DataverseRequest req = createDataverseRequest(au);
-                    DatasetVersion dsv = getDatasetVersionOrDie(req, versionNumber, findDatasetOrDie(datasetId),
+                    DatasetVersion dsv = getDatasetVersionOrDie(req, versionNumber, dataset,
                             uriInfo, headers, true);
 
                     if (dsv == null) {
@@ -5087,20 +5473,22 @@ public class Datasets extends AbstractApiBean {
     @AuthRequired
     @Produces(MediaType.APPLICATION_JSON)
     @Path("/{id}/{version}/archivalStatus")
+    @Operation(summary = "Deletes archival status for a dataset version",
+            description = "Removes stored archival status information from a dataset version when the requester is a scoped superuser.")
     public Response deleteDatasetVersionArchivalStatus(@Context ContainerRequestContext crc,
-                                                       @PathParam("id") String datasetId,
-                                                       @PathParam("version") String versionNumber,
+                                                       @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+                                                       @Parameter(description = "Dataset version selector.") @PathParam("version") String versionNumber,
                                                        @Context UriInfo uriInfo,
                                                        @Context HttpHeaders headers) {
 
         try {
             AuthenticatedUser au = getRequestAuthenticatedUserOrDie(crc);
-            if (!au.isSuperuser()) {
-                return error(Response.Status.FORBIDDEN, "Superusers only.");
+            Dataset ds = findDatasetOrDie(datasetId);
+            if (!permissionSvc.isSuperuserOn(au, ds)) {
+                return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
             }
-
             DataverseRequest req = createDataverseRequest(au);
-            DatasetVersion dsv = getDatasetVersionOrDie(req, versionNumber, findDatasetOrDie(datasetId), uriInfo,
+            DatasetVersion dsv = getDatasetVersionOrDie(req, versionNumber, ds, uriInfo,
                     headers, true);
             if (dsv == null) {
                 return error(Status.NOT_FOUND, "Dataset version not found");
@@ -5161,8 +5549,13 @@ public class Datasets extends AbstractApiBean {
 @AuthRequired
 @Path("{id}/externalTool/{tid}/toolUrl")
 @Consumes(MediaType.APPLICATION_JSON)
-public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, @PathParam("id") String datasetId,
-        @PathParam("tid") long externalToolId, String jsonBody) {
+@Operation(summary = "Creates a dataset external tool URL",
+        description = "Returns launch URL details for a dataset-scoped external tool after checking tool configuration and dataset permissions.")
+@RequestBody(description = "External tool launch options such as preview mode and locale.")
+public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+        @Parameter(description = "External tool id.") @PathParam("tid") long externalToolId,
+        @RequestBody(description = "External tool launch options such as preview mode and locale.")
+        String jsonBody) {
 
     boolean preview = false;
     String locale = null;
@@ -5244,7 +5637,7 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
         }
 
         // Return the URL in a JSON response
-        return ok(Json.createObjectBuilder().add("toolUrl", toolUrl).add("displayName", externalTool.getDisplayName())
+        return ok(JsonUtil.createObjectBuilder().add("toolUrl", toolUrl).add("displayName", externalTool.getDisplayName())
                 .add("datasetId", dataset.getId()).add("preview", preview));
 
     } catch (Exception ex) {
@@ -5263,14 +5656,16 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @GET
     @AuthRequired
     @Path("{id}/versions/{version}/toolparams/{tid}")
+    @Operation(summary = "Returns dataset external tool parameters",
+            description = "Returns dataset-version parameters and allowed API calls for a dataset-scoped external tool.")
     public Response getExternalToolDVParams(@Context ContainerRequestContext crc,
-                                            @PathParam("tid") long externalToolId,
-                                            @PathParam("id") String datasetId,
-                                            @PathParam("version") String version,
-                                            @QueryParam(value = "locale") String locale) {
+                                            @Parameter(description = "External tool id.") @PathParam("tid") long externalToolId,
+                                            @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+                                            @Parameter(description = "Dataset version selector.") @PathParam("version") String version,
+                                            @Parameter(description = "Locale for localized Globus metadata.") @QueryParam(value = "locale") String locale) {
         try {
             DataverseRequest req = createDataverseRequest(getRequestUser(crc));
-            DatasetVersion target = getDatasetVersionOrDie(req, version, findDatasetOrDie(datasetId), null, null);
+            DatasetVersion target = getDatasetVersionOrDie(req, version, findDatasetUserCanSeeOrDie(datasetId, req), null, null);
             if (target == null) {
                 return error(BAD_REQUEST, "DatasetVersion not found.");
             }
@@ -5295,10 +5690,12 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
 
     @GET
     @Path("summaryFieldNames")
+    @Operation(summary = "Lists dataset summary fields",
+            description = "Returns the dataset field names configured for dataset summary display.")
     public Response getDatasetSummaryFieldNames() {
         String customFieldNames = settingsService.getValueForKey(SettingsServiceBean.Key.CustomDatasetSummaryFields);
         String[] fieldNames = DatasetUtil.getDatasetSummaryFieldNames(customFieldNames);
-        JsonArrayBuilder fieldNamesArrayBuilder = Json.createArrayBuilder();
+        JsonArrayBuilder fieldNamesArrayBuilder = JsonUtil.createArrayBuilder();
         for (String fieldName : fieldNames) {
             fieldNamesArrayBuilder.add(fieldName);
         }
@@ -5307,7 +5704,9 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
 
     @GET
     @Path("privateUrlDatasetVersion/{privateUrlToken}")
-    public Response getPrivateUrlDatasetVersion(@PathParam("privateUrlToken") String privateUrlToken, @QueryParam("returnOwners") boolean returnOwners) {
+    @Operation(summary = "Returns a private URL dataset version",
+            description = "Returns draft dataset version metadata for a private URL token, applying anonymized access rules when configured.")
+    public Response getPrivateUrlDatasetVersion(@Parameter(description = "Private URL token.") @PathParam("privateUrlToken") String privateUrlToken, @Parameter(description = "Whether owner information is included in the response.") @QueryParam("returnOwners") boolean returnOwners) {
         PrivateUrlUser privateUrlUser = privateUrlService.getPrivateUrlUserFromToken(privateUrlToken);
         if (privateUrlUser == null) {
             return notFound("Private URL user not found");
@@ -5334,7 +5733,9 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
 
     @GET
     @Path("previewUrlDatasetVersion/{previewUrlToken}")
-    public Response getPreviewUrlDatasetVersion(@PathParam("previewUrlToken") String previewUrlToken, @QueryParam("returnOwners") boolean returnOwners) {
+    @Operation(summary = "Returns a preview URL dataset version",
+            description = "Returns draft dataset version metadata for a preview URL token, applying anonymized access rules when configured.")
+    public Response getPreviewUrlDatasetVersion(@Parameter(description = "Preview URL token.") @PathParam("previewUrlToken") String previewUrlToken, @Parameter(description = "Whether owner information is included in the response.") @QueryParam("returnOwners") boolean returnOwners) {
         PrivateUrlUser privateUrlUser = privateUrlService.getPrivateUrlUserFromToken(previewUrlToken);
         if (privateUrlUser == null) {
             return notFound("Private URL user not found");
@@ -5362,7 +5763,9 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
 
     @GET
     @Path("privateUrlDatasetVersion/{privateUrlToken}/citation")
-    public Response getPrivateUrlDatasetVersionCitation(@PathParam("privateUrlToken") String privateUrlToken) {
+    @Operation(summary = "Returns a private URL citation",
+            description = "Returns the draft dataset citation available through a private URL token.")
+    public Response getPrivateUrlDatasetVersionCitation(@Parameter(description = "Private URL token.") @PathParam("privateUrlToken") String privateUrlToken) {
         PrivateUrlUser privateUrlUser = privateUrlService.getPrivateUrlUserFromToken(privateUrlToken);
         if (privateUrlUser == null) {
             return notFound("Private URL user not found");
@@ -5374,7 +5777,9 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
 
     @GET
     @Path("previewUrlDatasetVersion/{previewUrlToken}/citation")
-    public Response getPreviewUrlDatasetVersionCitation(@PathParam("previewUrlToken") String previewUrlToken) {
+    @Operation(summary = "Returns a preview URL citation",
+            description = "Returns the internal draft dataset citation available through a preview URL token.")
+    public Response getPreviewUrlDatasetVersionCitation(@Parameter(description = "Preview URL token.") @PathParam("previewUrlToken") String previewUrlToken) {
         PrivateUrlUser privateUrlUser = privateUrlService.getPrivateUrlUserFromToken(previewUrlToken);
         if (privateUrlUser == null) {
             return notFound("Private URL user not found");
@@ -5387,9 +5792,11 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @GET
     @AuthRequired
     @Path("{id}/versions/{versionId}/citation")
+    @Operation(summary = "Returns an internal dataset version citation",
+            description = "Returns the internal citation text for a selected dataset version.")
     public Response getDatasetVersionInternalCitation(@Context ContainerRequestContext crc,
-            @PathParam("id") String datasetId, @PathParam("versionId") String versionId,
-            @QueryParam("includeDeaccessioned") boolean includeDeaccessioned, @Context UriInfo uriInfo,
+            @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId, @Parameter(description = "Dataset version selector.") @PathParam("versionId") String versionId,
+            @Parameter(description = "Whether deaccessioned dataset versions are included.") @QueryParam("includeDeaccessioned") boolean includeDeaccessioned, @Context UriInfo uriInfo,
             @Context HttpHeaders headers) {
         try {
             return ok(getDatasetVersionCitationAsString(crc, datasetId, versionId, DataCitation.Format.Internal, includeDeaccessioned,
@@ -5413,9 +5820,11 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @GET
     @AuthRequired
     @Path("{id}/versions/{versionId}/citation/{format}")
-    public Response getDatasetVersionCitation(@Context ContainerRequestContext crc, @PathParam("id") String datasetId,
-            @PathParam("versionId") String versionId, @PathParam("format") String formatString,
-            @QueryParam("includeDeaccessioned") boolean includeDeaccessioned, @Context UriInfo uriInfo,
+    @Operation(summary = "Returns a formatted dataset version citation",
+            description = "Returns citation text for a selected dataset version in the requested citation format.")
+    public Response getDatasetVersionCitation(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+            @Parameter(description = "Dataset version selector.") @PathParam("versionId") String versionId, @Parameter(description = "Citation format to return.") @PathParam("format") String formatString,
+            @Parameter(description = "Whether deaccessioned dataset versions are included.") @QueryParam("includeDeaccessioned") boolean includeDeaccessioned, @Context UriInfo uriInfo,
             @Context HttpHeaders headers) {
 
         DataCitation.Format format;
@@ -5440,7 +5849,7 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
         boolean checkFilePerms = false;
 
         DataverseRequest req = createDataverseRequest(getRequestUser(crc));
-        DatasetVersion dsv = getDatasetVersionOrDie(req, versionId, findDatasetOrDie(datasetId), uriInfo, headers,
+        DatasetVersion dsv = getDatasetVersionOrDie(req, versionId, findDatasetUserCanSeeOrDie(datasetId, req), uriInfo, headers,
                 includeDeaccessioned, checkFilePerms);
         return dsv.getCitation(format, true, false);
     }
@@ -5448,7 +5857,12 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @POST
     @AuthRequired
     @Path("{id}/versions/{versionId}/deaccession")
-    public Response deaccessionDataset(@Context ContainerRequestContext crc, @PathParam("id") String datasetId, @PathParam("versionId") String versionId, String jsonBody, @Context UriInfo uriInfo, @Context HttpHeaders headers) {
+    @Operation(summary = "Deaccessions a dataset version",
+            description = "Deaccessions a published dataset version using the supplied reason and optional forwarding URL.")
+    @RequestBody(description = "JSON deaccession payload containing deaccessionReason and optional deaccessionForwardURL.")
+    public Response deaccessionDataset(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId, @Parameter(description = "Dataset version selector.") @PathParam("versionId") String versionId,
+            @RequestBody(description = "JSON deaccession payload containing deaccessionReason and optional deaccessionForwardURL.")
+            String jsonBody, @Context UriInfo uriInfo, @Context HttpHeaders headers) {
         if (DS_VERSION_DRAFT.equals(versionId) || DS_VERSION_LATEST.equals(versionId)) {
             return badRequest(BundleUtil.getStringFromBundle("datasets.api.deaccessionDataset.invalid.version.identifier.error", List.of(DS_VERSION_LATEST_PUBLISHED)));
         }
@@ -5479,13 +5893,16 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @GET
     @AuthRequired
     @Path("{identifier}/guestbookEntryAtRequest")
-    public Response getGuestbookEntryOption(@Context ContainerRequestContext crc, @PathParam("identifier") String dvIdtf,
+    @Operation(summary = "Returns the dataset guestbook-entry policy",
+            description = "Returns whether a dataset requires guestbook entry at request time or falls back to the effective default.")
+    public Response getGuestbookEntryOption(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
                                             @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
 
         Dataset dataset;
 
         try {
-            dataset = findDatasetOrDie(dvIdtf);
+            DataverseRequest req = createDataverseRequest(getRequestUser(crc));
+            dataset = findDatasetUserCanSeeOrDie(dvIdtf, req);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
         }
@@ -5499,27 +5916,30 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @PUT
     @AuthRequired
     @Path("{identifier}/guestbookEntryAtRequest")
-    public Response setguestbookEntryAtRequest(@Context ContainerRequestContext crc, @PathParam("identifier") String dvIdtf,
+    @Operation(summary = "Sets the dataset guestbook-entry policy",
+            description = "Sets whether a dataset requires guestbook entry at request time when the requester is a scoped superuser.")
+    @RequestBody(description = "Boolean guestbook-entry-at-request value to store for the dataset.")
+    public Response setguestbookEntryAtRequest(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
+                                               @RequestBody(description = "Boolean guestbook-entry-at-request value to store for the dataset.")
                                                boolean gbAtRequest,
                                                @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
 
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.BAD_REQUEST, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
-
         try {
             dataset = findDatasetOrDie(dvIdtf);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
+        }
+
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
         Optional<Boolean> gbAtRequestOpt = JvmSettings.GUESTBOOK_AT_REQUEST.lookupOptional(Boolean.class);
         if (!gbAtRequestOpt.isPresent()) {
@@ -5534,26 +5954,27 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @DELETE
     @AuthRequired
     @Path("{identifier}/guestbookEntryAtRequest")
-    public Response resetGuestbookEntryAtRequest(@Context ContainerRequestContext crc, @PathParam("identifier") String dvIdtf,
+    @Operation(summary = "Resets the dataset guestbook-entry policy",
+            description = "Clears the dataset-specific guestbook-entry-at-request value so the dataset uses the effective default.")
+    public Response resetGuestbookEntryAtRequest(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
                                                  @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
 
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.BAD_REQUEST, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
-
         try {
             dataset = findDatasetOrDie(dvIdtf);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
+        }
+
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
 
         dataset.setGuestbookEntryAtRequest(DvObjectContainer.UNDEFINED_CODE);
@@ -5564,34 +5985,41 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @GET
     @AuthRequired
     @Path("{id}/userPermissions")
-    public Response getUserPermissionsOnDataset(@Context ContainerRequestContext crc, @PathParam("id") String datasetId) {
+    @Operation(summary = "Returns user permissions on a dataset",
+            description = "Returns selected dataset permissions for the requesting user.")
+    public Response getUserPermissionsOnDataset(@Context ContainerRequestContext crc, @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId) {
         Dataset dataset;
+        User requestUser = getRequestUser(crc);
         try {
-            dataset = findDatasetOrDie(datasetId);
+            DataverseRequest req = createDataverseRequest(requestUser);
+            dataset = findDatasetUserCanSeeOrDie(datasetId, req);
         } catch (WrappedResponse wr) {
             return wr.getResponse();
         }
-        User requestUser = getRequestUser(crc);
-        JsonObjectBuilder jsonObjectBuilder = Json.createObjectBuilder();
+
+        JsonObjectBuilder jsonObjectBuilder = JsonUtil.createObjectBuilder();
         jsonObjectBuilder.add("canViewUnpublishedDataset", permissionService.userOn(requestUser, dataset).has(Permission.ViewUnpublishedDataset));
         jsonObjectBuilder.add("canEditDataset", permissionService.userOn(requestUser, dataset).has(Permission.EditDataset));
         jsonObjectBuilder.add("canPublishDataset", permissionService.userOn(requestUser, dataset).has(Permission.PublishDataset));
         jsonObjectBuilder.add("canManageDatasetPermissions", permissionService.userOn(requestUser, dataset).has(Permission.ManageDatasetPermissions));
         jsonObjectBuilder.add("canDeleteDatasetDraft", permissionService.userOn(requestUser, dataset).has(Permission.DeleteDatasetDraft));
+        jsonObjectBuilder.add("canActAsSuperuser", permissionService.userOn(requestUser, dataset).has(Permission.ActAsSuperuser));
         return ok(jsonObjectBuilder);
     }
 
     @GET
     @AuthRequired
     @Path("{id}/versions/{versionId}/canDownloadAtLeastOneFile")
+    @Operation(summary = "Checks whether any file can be downloaded",
+            description = "Returns whether the requester can download at least one file from a selected dataset version.")
     public Response getCanDownloadAtLeastOneFile(@Context ContainerRequestContext crc,
-                                                 @PathParam("id") String datasetId,
-                                                 @PathParam("versionId") String versionId,
-                                                 @QueryParam("includeDeaccessioned") boolean includeDeaccessioned,
+                                                 @Parameter(description = "Resource id or persistent identifier.") @PathParam("id") String datasetId,
+                                                 @Parameter(description = "Dataset version selector.") @PathParam("versionId") String versionId,
+                                                 @Parameter(description = "Whether deaccessioned dataset versions are included.") @QueryParam("includeDeaccessioned") boolean includeDeaccessioned,
                                                  @Context UriInfo uriInfo,
                                                  @Context HttpHeaders headers) {
         return response(req -> {
-            DatasetVersion datasetVersion = getDatasetVersionOrDie(req, versionId, findDatasetOrDie(datasetId), uriInfo, headers, includeDeaccessioned);
+            DatasetVersion datasetVersion = getDatasetVersionOrDie(req, versionId, findDatasetUserCanSeeOrDie(datasetId, req), uriInfo, headers, includeDeaccessioned);
             return ok(permissionService.canDownloadAtLeastOneFile(req, datasetVersion));
         }, getRequestUser(crc));
     }
@@ -5599,25 +6027,23 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @PUT
     @AuthRequired
     @Path("{identifier}/pidReconcile")
-    public Response reconcilePid(@Context ContainerRequestContext crc, @PathParam("identifier") String datasetId) throws WrappedResponse {
-
-        // Superuser-only:
+    @Operation(summary = "Reconciles a dataset persistent identifier",
+            description = "Reconciles a dataset persistent identifier with its effective PID provider when the requester is a scoped superuser.")
+    public Response reconcilePid(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String datasetId) throws WrappedResponse {
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.UNAUTHORIZED, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
-
         Dataset dataset;
-        PidProvider pidProvider;
         try {
             dataset = findDatasetOrDie(datasetId);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
+        }
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
         return response(req -> {
             execCommand(new ReconcileDatasetPidCommand(req, dataset, dataset.getEffectivePidGenerator()));
@@ -5634,13 +6060,16 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @GET
     @AuthRequired
     @Path("{identifier}/pidGenerator")
-    public Response getPidGenerator(@Context ContainerRequestContext crc, @PathParam("identifier") String dvIdtf,
+    @Operation(summary = "Returns the dataset PID generator",
+            description = "Returns the effective PID generator id for a dataset.")
+    public Response getPidGenerator(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
             @Context HttpHeaders headers) throws WrappedResponse {
 
         Dataset dataset;
 
         try {
-            dataset = findDatasetOrDie(dvIdtf);
+            DataverseRequest req = createDataverseRequest(getRequestUser(crc));
+            dataset = findDatasetUserCanSeeOrDie(dvIdtf, req);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
         }
@@ -5656,26 +6085,29 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @PUT
     @AuthRequired
     @Path("{identifier}/pidGenerator")
-    public Response setPidGenerator(@Context ContainerRequestContext crc, @PathParam("identifier") String datasetId,
+    @Operation(summary = "Sets the dataset PID generator",
+            description = "Sets a managed PID generator for a dataset when the requester is a scoped superuser.")
+    @RequestBody(description = "Managed PID generator id to assign to the dataset.")
+    public Response setPidGenerator(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String datasetId,
+            @RequestBody(description = "Managed PID generator id to assign to the dataset.")
             String generatorId, @Context HttpHeaders headers) throws WrappedResponse {
 
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.UNAUTHORIZED, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
-
         try {
             dataset = findDatasetOrDie(datasetId);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
+        }
+
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
         if (PidUtil.getManagedProviderIds().contains(generatorId)) {
             dataset.setPidGeneratorId(generatorId);
@@ -5690,26 +6122,27 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @DELETE
     @AuthRequired
     @Path("{identifier}/pidGenerator")
-    public Response resetPidGenerator(@Context ContainerRequestContext crc, @PathParam("identifier") String dvIdtf,
+    @Operation(summary = "Resets the dataset PID generator",
+            description = "Clears the dataset-specific PID generator so the dataset uses the effective default.")
+    public Response resetPidGenerator(@Context ContainerRequestContext crc, @Parameter(description = "Dataset id or persistent identifier.") @PathParam("identifier") String dvIdtf,
             @Context HttpHeaders headers) throws WrappedResponse {
 
-        // Superuser-only:
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.BAD_REQUEST, "Authentication is required.");
         }
-        if (!user.isSuperuser()) {
-            return error(Response.Status.FORBIDDEN, "Superusers only.");
-        }
 
         Dataset dataset;
-
         try {
             dataset = findDatasetOrDie(dvIdtf);
         } catch (WrappedResponse ex) {
             return error(Response.Status.NOT_FOUND, "No such dataset");
+        }
+
+        if (!permissionSvc.isSuperuserOn(user, dataset)) {
+            return error(Response.Status.FORBIDDEN, BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
         }
 
         dataset.setPidGenerator(null);
@@ -5719,17 +6152,30 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
 
     @GET
     @Path("datasetTypes")
-    public Response getDatasetTypes() {
-        JsonArrayBuilder jab = Json.createArrayBuilder();
+    @Operation(summary = "Present configured dataset types",
+            description = "Provides all dataset types configured for datasets.",
+            operationId = "Datasets_listDatasetTypes")
+    public Response getDatasetTypes(@Parameter(description = "Language preference for localized dataset type labels.")
+            @HeaderParam(ACCEPT_LANGUAGE) String acceptLanguage) {
+        Locale locale = I18nUtil.parseAcceptLanguageHeader(acceptLanguage);
+        JsonArrayBuilder jab = JsonUtil.createArrayBuilder();
         for (DatasetType datasetType : datasetTypeSvc.listAll()) {
-            jab.add(datasetType.toJson());
+            jab.add(datasetType.toJson(locale));
         }
         return ok(jab);
     }
 
     @GET
     @Path("datasetTypes/{idOrName}")
-    public Response getDatasetTypes(@PathParam("idOrName") String idOrName) {
+    @Operation(summary = "Present a dataset type",
+            description = "Provides one dataset type by numeric id or name.",
+            operationId = "Datasets_getDatasetType")
+    public Response getDatasetTypes(
+            @Parameter(description = "Dataset type numeric id or name.", required = true)
+            @PathParam("idOrName") String idOrName,
+            @Parameter(description = "Language preference for localized dataset type labels.")
+            @HeaderParam(ACCEPT_LANGUAGE) String acceptLanguage) {
+        Locale locale = I18nUtil.parseAcceptLanguageHeader(acceptLanguage);
         DatasetType datasetType = null;
         if (StringUtils.isNumeric(idOrName)) {
             try {
@@ -5742,7 +6188,7 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
             datasetType = datasetTypeSvc.getByName(idOrName);
         }
         if (datasetType != null) {
-            return ok(datasetType.toJson());
+            return ok(datasetType.toJson(locale));
         } else {
             return error(NOT_FOUND, "Could not find a dataset type with name " + idOrName);
         }
@@ -5751,7 +6197,11 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @POST
     @AuthRequired
     @Path("datasetTypes")
-    public Response addDatasetType(@Context ContainerRequestContext crc, String jsonIn) {
+    @Operation(summary = "Creates a dataset type",
+            description = "Creates a dataset type from its name, display name, description, linked metadata blocks, and available licenses.")
+    public Response addDatasetType(@Context ContainerRequestContext crc,
+                                   @RequestBody(description = "Dataset type definition with name, displayName, optional description, linkedMetadataBlocks, and availableLicenses.")
+                                   String jsonIn) {
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
@@ -5767,14 +6217,18 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
         }
 
         String nameIn = null;
+        String displayNameIn = null;
+        String descriptionIn = null;
 
-        JsonArrayBuilder datasetTypesAfter = Json.createArrayBuilder();
+        JsonArrayBuilder datasetTypesAfter = JsonUtil.createArrayBuilder();
         List<MetadataBlock> metadataBlocksToSave = new ArrayList<>();
         List<License> licensesToSave = new ArrayList<>();
 
         try {
             JsonObject datasetTypeObj =  JsonUtil.getJsonObject(jsonIn);
             nameIn = datasetTypeObj.getString("name");
+            displayNameIn = datasetTypeObj.getString("displayName", null);
+            descriptionIn = datasetTypeObj.getString("description", null);
 
             JsonArray arr = datasetTypeObj.getJsonArray("linkedMetadataBlocks");
             if (arr != null && !arr.isEmpty()) {
@@ -5812,6 +6266,9 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
         if (nameIn == null) {
             return error(BAD_REQUEST, "A name for the dataset type is required");
         }
+        if (displayNameIn == null) {
+            return error(BAD_REQUEST, "A displayName for the dataset type is required");
+        }
         if (StringUtils.isNumeric(nameIn)) {
             // getDatasetTypes supports id or name so we don't want a names that looks like an id
             return error(BAD_REQUEST, "The name of the type cannot be only digits.");
@@ -5820,12 +6277,17 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
         try {
             DatasetType datasetType = new DatasetType();
             datasetType.setName(nameIn);
+            datasetType.setDisplayName(displayNameIn);
+            datasetType.setDescription(descriptionIn);
             datasetType.setMetadataBlocks(metadataBlocksToSave);
             datasetType.setLicenses(licensesToSave);
             DatasetType saved = datasetTypeSvc.save(datasetType);
             Long typeId = saved.getId();
             String name = saved.getName();
-            return ok(saved.toJson());
+            // Locale is null because when creating the dataset type we are relying entirely
+            // on the database. The new dataset type has not yet been localized in a
+            // properties file.
+            return ok(saved.toJson(null));
         } catch (WrappedResponse ex) {
             return error(BAD_REQUEST, ex.getMessage());
         }
@@ -5834,7 +6296,11 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @DELETE
     @AuthRequired
     @Path("datasetTypes/{id}")
-    public Response deleteDatasetType(@Context ContainerRequestContext crc, @PathParam("id") String doomed) {
+    @Operation(summary = "Remove a dataset type",
+            description = "Deletes a non-default dataset type by database id.")
+    public Response deleteDatasetType(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset type database id.", required = true)
+            @PathParam("id") String doomed) {
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
@@ -5853,7 +6319,7 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
         try {
             idToDelete = Long.parseLong(doomed);
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("ID must be a number");
+            return error(BAD_REQUEST,"ID must be a number");
         }
 
         DatasetType datasetTypeToDelete = datasetTypeSvc.getById(idToDelete);
@@ -5880,7 +6346,13 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @AuthRequired
     @PUT
     @Path("datasetTypes/{idOrName}")
-    public Response updateDatasetTypeLinksWithMetadataBlocks(@Context ContainerRequestContext crc, @PathParam("idOrName") String idOrName, String jsonBody) {
+    @Operation(summary = "Link metadata blocks to a dataset type",
+            description = "Replaces the metadata blocks linked to a dataset type.")
+    public Response updateDatasetTypeLinksWithMetadataBlocks(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset type id or name.", required = true)
+            @PathParam("idOrName") String idOrName,
+            @RequestBody(description = "JSON array of metadata block names to link to the dataset type.")
+            String jsonBody) {
         DatasetType datasetType = null;
         if (StringUtils.isNumeric(idOrName)) {
             try {
@@ -5892,11 +6364,11 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
         } else {
             datasetType = datasetTypeSvc.getByName(idOrName);
         }
-        JsonArrayBuilder datasetTypesBefore = Json.createArrayBuilder();
+        JsonArrayBuilder datasetTypesBefore = JsonUtil.createArrayBuilder();
         for (MetadataBlock metadataBlock : datasetType.getMetadataBlocks()) {
             datasetTypesBefore.add(metadataBlock.getName());
         }
-        JsonArrayBuilder datasetTypesAfter = Json.createArrayBuilder();
+        JsonArrayBuilder datasetTypesAfter = JsonUtil.createArrayBuilder();
         List<MetadataBlock> metadataBlocksToSave = new ArrayList<>();
         if (jsonBody != null && !jsonBody.isEmpty()) {
             JsonArray json = JsonUtil.getJsonArray(jsonBody);
@@ -5914,8 +6386,8 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
         }
         try {
             execCommand(new UpdateDatasetTypeLinksToMetadataBlocksCommand(createDataverseRequest(getRequestUser(crc)), datasetType, metadataBlocksToSave));
-            return ok(Json.createObjectBuilder()
-                    .add("linkedMetadataBlocks", Json.createObjectBuilder()
+            return ok(JsonUtil.createObjectBuilder()
+                    .add("linkedMetadataBlocks", JsonUtil.createObjectBuilder()
                             .add("before", datasetTypesBefore)
                             .add("after", datasetTypesAfter))
             );
@@ -5928,7 +6400,13 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @AuthRequired
     @PUT
     @Path("datasetTypes/{idOrName}/licenses")
-    public Response updateDatasetTypeWithLicenses(@Context ContainerRequestContext crc, @PathParam("idOrName") String idOrName, String jsonBody) {
+    @Operation(summary = "Configure licenses for a dataset type",
+            description = "Replaces the licenses available for a dataset type.")
+    public Response updateDatasetTypeWithLicenses(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset type id or name.", required = true)
+            @PathParam("idOrName") String idOrName,
+            @RequestBody(description = "JSON array of license names or URIs available for the dataset type.")
+            String jsonBody) {
         DatasetType datasetType = null;
         if (StringUtils.isNumeric(idOrName)) {
             try {
@@ -5940,11 +6418,11 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
         } else {
             datasetType = datasetTypeSvc.getByName(idOrName);
         }
-        JsonArrayBuilder licensesBefore = Json.createArrayBuilder();
+        JsonArrayBuilder licensesBefore = JsonUtil.createArrayBuilder();
         for (License license : datasetType.getLicenses()) {
             licensesBefore.add(license.getName());
         }
-        JsonArrayBuilder licensesAfter = Json.createArrayBuilder();
+        JsonArrayBuilder licensesAfter = JsonUtil.createArrayBuilder();
         List<License> licensesToSave = new ArrayList<>();
         if (jsonBody != null && !jsonBody.isEmpty()) {
             JsonArray json = JsonUtil.getJsonArray(jsonBody);
@@ -5962,8 +6440,8 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
         }
         try {
             execCommand(new UpdateDatasetTypeAvailableLicensesCommand(createDataverseRequest(getRequestUser(crc)), datasetType, licensesToSave));
-            return ok(Json.createObjectBuilder()
-                    .add("availableLicenses", Json.createObjectBuilder()
+            return ok(JsonUtil.createObjectBuilder()
+                    .add("availableLicenses", JsonUtil.createObjectBuilder()
                             .add("before", licensesBefore)
                             .add("after", licensesAfter))
             );
@@ -5973,11 +6451,74 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
         }
     }
 
+    @AuthRequired
+    @PUT
+    @Path("{identifier}/guestbook")
+    @Operation(summary = "Assign a guestbook to a dataset",
+            description = "Sets the guestbook used by the selected dataset.")
+    public Response updateDatasetGuestbook(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("identifier") String identifier,
+            @RequestBody(description = "Guestbook database id to assign to the dataset.")
+            String body) {
+        return response(req -> {
+            Dataset dataset = findDatasetOrDie(identifier);
+            Long guestbookId = null;
+            try {
+                guestbookId = Long.parseLong(body);
+                final Guestbook guestbook = guestbookService.find(guestbookId);
+                if (guestbook == null) {
+                    return error(NOT_FOUND, "Could not find a guestbook with id " + guestbookId);
+                }
+                UpdateDatasetGuestbookCommand update_cmd = new UpdateDatasetGuestbookCommand(dataset, guestbook, req);
+                commandEngine.submit(update_cmd);
+            } catch (NumberFormatException nfe) {
+                return error(NOT_FOUND, "Could not find a guestbook with id " + guestbookId);
+            } catch (CommandException ex) {
+                logger.log(Level.WARNING, "Failed to update dataset guestbook for dataset " + dataset.getId(), ex);
+                return error(BAD_REQUEST, "Failed to update dataset guestbook.");
+            }
+            return ok("Guestbook " + guestbookId + " set");
+
+        }, getRequestUser(crc));
+    }
+
+    @AuthRequired
+    @DELETE
+    @Path("{identifier}/guestbook")
+    @Operation(summary = "Clear a dataset guestbook",
+            description = "Removes the guestbook assignment from the selected dataset.")
+    public Response deleteDatasetGuestbook(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("identifier") String identifier) {
+        return response(req -> {
+            Dataset dataset = findDatasetOrDie(identifier);
+            if (dataset.getGuestbook() != null) {
+                Long guestbookId = dataset.getGuestbook().getId();
+                try {
+                    UpdateDatasetGuestbookCommand update_cmd = new UpdateDatasetGuestbookCommand(dataset, null, req);
+                    commandEngine.submit(update_cmd);
+                } catch (CommandException ex) {
+                    logger.log(Level.WARNING, "Failed to remove dataset guestbook from dataset " + dataset.getId(), ex);
+                    return error(BAD_REQUEST, "Failed to remove dataset guestbook.");
+                }
+                return ok("Guestbook removed " + guestbookId);
+            } else {
+                return ok("No Guestbook to remove.");
+            }
+        }, getRequestUser(crc));
+    }
+
     @PUT
     @AuthRequired
     @Path("{id}/deleteFiles")
     @Consumes(MediaType.APPLICATION_JSON)
-    public Response deleteDatasetFiles(@Context ContainerRequestContext crc, @PathParam("id") String id,
+    @Operation(summary = "Remove files from a dataset draft",
+            description = "Deletes selected files from the dataset draft and removes physical files that have never been released.")
+    public Response deleteDatasetFiles(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String id,
+            @RequestBody(description = "JSON array of data file ids to delete from the dataset draft.")
             JsonArray fileIds) {
         try {
             getRequestAuthenticatedUserOrDie(crc);
@@ -6040,13 +6581,20 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @GET
     @AuthRequired
     @Path("{id}/versions/{versionId}/versionNote")
-    public Response getVersionCreationNote(@Context ContainerRequestContext crc, @PathParam("id") String datasetId, @PathParam("versionId") String versionId, @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
+    @Operation(summary = "Read a dataset version note",
+            description = "Returns the note stored on the requested dataset version.")
+    public Response getVersionCreationNote(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String datasetId,
+            @Parameter(description = "Dataset version id or version label.", required = true)
+            @PathParam("versionId") String versionId,
+            @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
 
         return response(req -> {
-            DatasetVersion datasetVersion = getDatasetVersionOrDie(req, versionId, findDatasetOrDie(datasetId), uriInfo, headers);
+            DatasetVersion datasetVersion = getDatasetVersionOrDie(req, versionId, findDatasetUserCanSeeOrDie(datasetId, req), uriInfo, headers);
             String note = datasetVersion.getVersionNote();
             if(note == null) {
-                return ok(Json.createObjectBuilder());
+                return ok(JsonUtil.createObjectBuilder());
             }
             return ok(note);
         }, getRequestUser(crc));
@@ -6055,19 +6603,28 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @PUT
     @AuthRequired
     @Path("{id}/versions/{versionId}/versionNote")
-    public Response addVersionNote(@Context ContainerRequestContext crc, @PathParam("id") String datasetId, @PathParam("versionId") String versionId, String note, @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
+    @Operation(summary = "Store a dataset version note",
+            description = "Adds or replaces the note on a draft or scoped-superuser-selected published dataset version.")
+    public Response addVersionNote(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String datasetId,
+            @Parameter(description = "Dataset version id or version label.", required = true)
+            @PathParam("versionId") String versionId,
+            @RequestBody(description = "Plain text note to store on the dataset version.")
+            String note,
+            @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
         if (!FeatureFlags.VERSION_NOTE.enabled()) {
             return notFound(BundleUtil.getStringFromBundle("datasets.api.addVersionNote.notEnabled"));
         }
         if (!DS_VERSION_DRAFT.equals(versionId)) {
             try {
                 AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
-
-                if (!user.isSuperuser()) {
-                    return forbidden(BundleUtil.getStringFromBundle("datasets.api.addVersionNote.forbidden"));
+                Dataset ds = findDatasetOrDie(datasetId);
+                if (!permissionSvc.isSuperuserOn(user, ds)) {
+                    return forbidden(BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
                 }
                 return response(req -> {
-                    DatasetVersion datasetVersion = getDatasetVersionOrDie(req, versionId, findDatasetOrDie(datasetId), uriInfo, headers);
+                    DatasetVersion datasetVersion = getDatasetVersionOrDie(req, versionId, ds, uriInfo, headers);
                     datasetVersion.setVersionNote(note);
                     execCommand(new UpdatePublishedDatasetVersionCommand(req, datasetVersion));
                     return ok("Note added to version " + datasetVersion.getFriendlyVersionNumber());
@@ -6088,14 +6645,22 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @DELETE
     @AuthRequired
     @Path("{id}/versions/{versionId}/versionNote")
-    public Response deleteVersionNote(@Context ContainerRequestContext crc, @PathParam("id") String datasetId, @PathParam("versionId") String versionId, @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
+    @Operation(summary = "Clear a dataset version note",
+            description = "Deletes the note from a draft or scoped-superuser-selected published dataset version.")
+    public Response deleteVersionNote(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("id") String datasetId,
+            @Parameter(description = "Dataset version id or version label.", required = true)
+            @PathParam("versionId") String versionId,
+            @Context UriInfo uriInfo, @Context HttpHeaders headers) throws WrappedResponse {
         if(!FeatureFlags.VERSION_NOTE.enabled()) {
             return notFound(BundleUtil.getStringFromBundle("datasets.api.addVersionNote.notEnabled"));
         }
         if (!DS_VERSION_DRAFT.equals(versionId)) {
             AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
-            if (!user.isSuperuser()) {
-                return forbidden(BundleUtil.getStringFromBundle("datasets.api.addVersionNote.forbidden"));
+            Dataset ds = findDatasetOrDie(datasetId);
+            if (!permissionSvc.isSuperuserOn(user, ds)) {
+                return forbidden(BundleUtil.getStringFromBundle("api.auth.mustBeScopedSuperuser"));
             }
         }
         return response(req -> {
@@ -6111,9 +6676,14 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @AuthRequired
     @Path("{identifier}/assignments/history")
     @Produces({ MediaType.APPLICATION_JSON, "text/csv" })
-    public Response getRoleAssignmentHistory(@Context ContainerRequestContext crc, @PathParam("identifier") String id, @Context HttpHeaders headers) {
+    @Operation(summary = "Read dataset role assignment history",
+            description = "Returns dataset role assignment history as JSON or CSV.")
+    public Response getRoleAssignmentHistory(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("identifier") String id,
+            @Context HttpHeaders headers) {
         return response(req -> {
-            Dataset dataset = findDatasetOrDie(id);
+            Dataset dataset = findDatasetUserCanSeeOrDie(id, req);
 
             // user is authenticated
             AuthenticatedUser authenticatedUser = getRequestAuthenticatedUserOrDie(crc);
@@ -6126,11 +6696,14 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @AuthRequired
     @Path("{identifier}/files/assignments/history")
     @Produces({ MediaType.APPLICATION_JSON, "text/csv" })
+    @Operation(summary = "Read file role assignment history",
+            description = "Returns file-level role assignment history for a dataset as JSON or CSV.")
     public Response getFilesRoleAssignmentHistory(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
             @PathParam("identifier") String id,
             @Context HttpHeaders headers) {
         return response(req -> {
-            Dataset dataset = findDatasetOrDie(id);
+            Dataset dataset = findDatasetUserCanSeeOrDie(id, req);
 
             // user is authenticated
             AuthenticatedUser authenticatedUser = getRequestAuthenticatedUserOrDie(crc);
@@ -6142,8 +6715,12 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @PUT
     @AuthRequired
     @Path("{id}/license")
+    @Operation(summary = "Change a dataset license",
+            description = "Updates the dataset license by name or URI, or applies custom terms.")
     public Response updateLicense(@Context ContainerRequestContext crc,
+                                  @Parameter(description = "Dataset id or persistent identifier.", required = true)
                                   @PathParam("id") String datasetId,
+                                  @RequestBody(description = "License update request containing a license name, URI, or custom terms.")
                                   LicenseUpdateRequest requestBody) {
         return response(req -> {
             Dataset dataset = findDatasetOrDie(datasetId);
@@ -6164,7 +6741,27 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
             }
         }, getRequestUser(crc));
     }
-    
+
+    @GET
+    @AuthRequired
+    @Path("{identifier}/reviews")
+    @Produces(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Returns dataset reviews",
+            description = "Returns review metadata stored for a dataset.")
+    public Response getReviews(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("identifier") String id) {
+        return response(req -> {
+            Dataset dataset = findDatasetOrDie(id);
+            try {
+                JsonObjectBuilder job = execCommand(new GetDatasetReviewsCommand(req, dataset));
+                return ok(job);
+            } catch (Exception ex) {
+                return error(BAD_REQUEST, ex.getMessage());
+            }
+        }, getRequestUser(crc));
+    }
+
     /**
      * Storage quotas and use. Note that these methods replicate the
      * collection-level equivalents 1:1. Both the quotas and the system for
@@ -6176,9 +6773,16 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @GET
     @AuthRequired
     @Path("{identifier}/storage/quota")
-    public Response getDatasetQuota(@Context ContainerRequestContext crc, @PathParam("identifier") String dvIdtf, @QueryParam("showInherited") boolean showInherited) throws WrappedResponse {
+    @Operation(summary = "Read dataset storage quota",
+            description = "Returns the storage quota for a dataset, optionally including inherited quota values.")
+    public Response getDatasetQuota(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("identifier") String dvIdtf,
+            @Parameter(description = "Whether to include inherited quota settings in the response.")
+            @QueryParam("showInherited") boolean showInherited) throws WrappedResponse {
         try {
-            Long bytesAllocated = execCommand(new GetDatasetQuotaCommand(createDataverseRequest(getRequestUser(crc)), findDatasetOrDie(dvIdtf), showInherited));
+            DataverseRequest req = createDataverseRequest(getRequestUser(crc));
+            Long bytesAllocated = execCommand(new GetDatasetQuotaCommand(req, findDatasetUserCanSeeOrDie(dvIdtf, req), showInherited));
             if (bytesAllocated != null) {
                 return ok(MessageFormat.format(BundleUtil.getStringFromBundle("dataset.storage.quota.allocation"),bytesAllocated));
             }
@@ -6191,7 +6795,13 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @PUT
     @AuthRequired
     @Path("{identifier}/storage/quota")
-    public Response setDatasetQuota(@Context ContainerRequestContext crc, @PathParam("identifier") String dvIdtf, String value) throws WrappedResponse {
+    @Operation(summary = "Assign dataset storage quota",
+            description = "Sets the dataset storage quota in bytes.")
+    public Response setDatasetQuota(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("identifier") String dvIdtf,
+            @RequestBody(description = "Quota value in bytes.")
+            String value) throws WrappedResponse {
         try {
             Long bytesAllocated; 
             try {
@@ -6209,7 +6819,11 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @DELETE
     @AuthRequired
     @Path("{identifier}/storage/quota")
-    public Response deleteDatasetQuota(@Context ContainerRequestContext crc, @PathParam("identifier") String dvIdtf) throws WrappedResponse {
+    @Operation(summary = "Clear dataset storage quota",
+            description = "Deletes the explicit storage quota for a dataset.")
+    public Response deleteDatasetQuota(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("identifier") String dvIdtf) throws WrappedResponse {
         try {
             execCommand(new DeleteDatasetQuotaCommand(createDataverseRequest(getRequestUser(crc)), findDatasetOrDie(dvIdtf)));
             return ok(BundleUtil.getStringFromBundle("dataset.storage.quota.deleted"));
@@ -6230,33 +6844,42 @@ public Response getDatasetExternalToolUrl(@Context ContainerRequestContext crc, 
     @GET
     @AuthRequired
     @Path("{identifier}/storage/use")
-    public Response getDatasetStorageUse(@Context ContainerRequestContext crc, @PathParam("identifier") String identifier) throws WrappedResponse {
+    @Operation(summary = "Read dataset storage use",
+            description = "Returns the recorded storage use for a dataset.")
+    public Response getDatasetStorageUse(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("identifier") String identifier) throws WrappedResponse {
         return response(req -> ok(MessageFormat.format(BundleUtil.getStringFromBundle("dataset.storage.use"),
-                execCommand(new GetDatasetStorageUseCommand(req, findDatasetOrDie(identifier))))), getRequestUser(crc));
+                execCommand(new GetDatasetStorageUseCommand(req, findDatasetUserCanSeeOrDie(identifier, req))))), getRequestUser(crc));
     }
     
     @GET
     @AuthRequired
     @Path("{identifier}/uploadlimits")
-    public Response getUploadLimits(@Context ContainerRequestContext crc, @PathParam("identifier") String dvIdtf,
+    @Operation(summary = "Read dataset upload limits",
+            description = "Returns upload size limits that apply to the selected dataset.")
+    public Response getUploadLimits(@Context ContainerRequestContext crc,
+            @Parameter(description = "Dataset id or persistent identifier.", required = true)
+            @PathParam("identifier") String dvIdtf,
             @Context UriInfo uriInfo,
             @Context HttpHeaders headers) throws WrappedResponse {
 
         Dataset dataset;
-
-        try {
-            dataset = findDatasetOrDie(dvIdtf);
-        } catch (WrappedResponse ex) {
-            return error(Response.Status.NOT_FOUND, "No such dataset");
-        }
-
         AuthenticatedUser user;
         try {
             user = getRequestAuthenticatedUserOrDie(crc);
         } catch (WrappedResponse ex) {
             return error(Response.Status.BAD_REQUEST, "This API call requires authentication.");
         }
-        if (!permissionSvc.requestOn(createDataverseRequest(user), dataset).has(Permission.EditDataset)) {
+        DataverseRequest req = createDataverseRequest(user);
+        try {
+            dataset = findDatasetUserCanSeeOrDie(dvIdtf, req);
+        } catch (WrappedResponse ex) {
+            return error(Response.Status.NOT_FOUND, "No such dataset");
+        }
+
+
+        if (!permissionSvc.requestOn(req, dataset).has(Permission.EditDataset)) {
             return error(Response.Status.FORBIDDEN, "This API call requires EditDataset permission.");
         }
 

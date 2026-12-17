@@ -10,7 +10,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import java.io.IOException;
 import java.util.concurrent.Future;
 import org.apache.solr.client.solrj.SolrServerException;
@@ -37,7 +37,7 @@ public class SetDatasetCitationDateCommand extends AbstractCommand<Dataset>{
             if ( dsfType == null || dsfType.getFieldType().equals(FieldType.DATE) ) {
                 dataset.setCitationDateDatasetFieldType(dsfType);           
             } else {
-                throw new IllegalCommandException("Provided DatasetFieldtype is not a Date", this);
+                throw new UserFacingIllegalCommandException("Provided DatasetFieldtype is not a Date", this);
             }
             
             Dataset savedDataset = ctxt.datasets().merge(dataset);

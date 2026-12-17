@@ -1,6 +1,7 @@
 #!/usr/bin/python
 
 import os.path
+import glob
 from os import fdopen
 from os import environ
 from os import getuid
@@ -223,9 +224,17 @@ if gfDir != "":
 if not pgOnly:
    print("Checking for required components...")
    # 1a. check to see if warfile is available
-   warfile = "dataverse.war"
+   # the installer bundle contains a versioned war file, e.g. dataverse-6.12.1.war
    warfileVersion = ""
-   if not os.path.isfile(warfile):
+   localWarfiles = glob.glob("dataverse*.war")
+   if len(localWarfiles) > 1:
+      sys.exit("Found more than one war file in the current directory (" + ", ".join(localWarfiles) + ").\nPlease leave only the one you want to deploy.")
+   if len(localWarfiles) == 1:
+      warfile = localWarfiles[0]
+      versionMatch = re.match(r'dataverse-(.+)\.war$', warfile)
+      if versionMatch:
+         warfileVersion = versionMatch.group(1)
+   else:
       # get dataverse version from pom.xml
       tree = ET.ElementTree(file='../../modules/dataverse-parent/pom.xml')
       for elem in tree.iter("*"):
@@ -252,8 +261,8 @@ if not pgOnly:
    # 1d. check java version
    java_version = subprocess.check_output(["java", "-version"], stderr=subprocess.STDOUT).decode()
    print("Found java version "+java_version)
-   if not re.search('(17)', java_version):
-      sys.exit("Dataverse requires OpenJDK 17. Please make sure it's in your PATH, and try again.")
+   if not re.search('(21)', java_version):
+      sys.exit("Dataverse requires OpenJDK 21. Please make sure it's in your PATH, and try again.")
 
    # 1e. check if the setup scripts - setup-all.sh, are available as well, maybe?
    # @todo (?)
@@ -531,12 +540,12 @@ print("\nInstalling additional configuration files (Jhove)... ")
 try: 
    copy2(jhoveConfigSchemaDist, gfConfigDir)
    # The JHOVE conf file has an absolute PATH of the JHOVE config schema file (uh, yeah...)
-   # and may need to be adjusted, if Payara is installed anywhere other than /usr/local/payara6:
-   if gfDir == "/usr/local/payara6":
+   # and may need to be adjusted, if Payara is installed anywhere other than /usr/local/payara7:
+   if gfDir == "/usr/local/payara7":
       copy2(jhoveConfigDist, gfConfigDir)
    else:
-      # use sed to replace /usr/local/payara6 in the distribution copy with the real gfDir:
-      sedCommand = "sed 's:/usr/local/payara6:"+gfDir+":g' < " + jhoveConfigDist + " > " + gfConfigDir + "/" + jhoveConfig
+      # use sed to replace /usr/local/payara7 in the distribution copy with the real gfDir:
+      sedCommand = "sed 's:/usr/local/payara7:"+gfDir+":g' < " + jhoveConfigDist + " > " + gfConfigDir + "/" + jhoveConfig
       subprocess.call(sedCommand, shell=True)
 
    print("done.")

@@ -2,6 +2,7 @@ package edu.harvard.iq.dataverse.util.json;
 
 import edu.harvard.iq.dataverse.*;
 import edu.harvard.iq.dataverse.DatasetFieldType.FieldType;
+import edu.harvard.iq.dataverse.UserNotification.Type;
 import edu.harvard.iq.dataverse.authorization.DataverseRole;
 import edu.harvard.iq.dataverse.authorization.RoleAssignee;
 import edu.harvard.iq.dataverse.authorization.users.PrivateUrlUser;
@@ -12,7 +13,13 @@ import edu.harvard.iq.dataverse.mocks.MockDatasetFieldSvc;
 import edu.harvard.iq.dataverse.pidproviders.doi.AbstractDOIProvider;
 import edu.harvard.iq.dataverse.privateurl.PrivateUrl;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
-import edu.harvard.iq.dataverse.UserNotification.Type;
+import edu.harvard.iq.dataverse.util.BundleUtil;
+import edu.harvard.iq.dataverse.branding.BrandingUtil;
+import edu.harvard.iq.dataverse.util.template.TemplateBuilder;
+import jakarta.json.*;
+import org.assertj.core.util.Lists;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -20,23 +27,26 @@ import java.time.LocalDate;
 import java.util.*;
 import java.util.stream.Collectors;
 
-import edu.harvard.iq.dataverse.util.template.TemplateBuilder;
-
-import jakarta.json.*;
-
-import edu.harvard.iq.dataverse.util.BundleUtil;
-import org.assertj.core.util.Lists;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.BeforeEach;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import org.mockito.MockedStatic;
+import org.mockito.Mockito;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public class JsonPrinterTest {
 
     MockDatasetFieldSvc datasetFieldTypeSvc = null;
+    
+    /*
+    try (MockedStatic<BrandingUtil> mockedBranding = Mockito.mockStatic(BrandingUtil.class)) {
+        mockedBranding.when(BrandingUtil::getInstallationBrandName).thenReturn("Root");
+
+        // Your existing test execution:
+        JsonObject result = JsonPrinter.json(dataset);
+        // assert statements...
+    }
+}
+    */
 
     @BeforeEach
     public void setUp() {
@@ -105,6 +115,7 @@ public class JsonPrinterTest {
 
     @Test
     public void testJson_RoleAssignment() {
+        JsonPrinter.injectSettingsService(null, null, null, null, null, null, new MockRoleAssigneeService());
         DataverseRole aRole = new DataverseRole();
         PrivateUrlUser privateUrlUserIn = new PrivateUrlUser(42);
         RoleAssignee anAssignee = privateUrlUserIn;
@@ -122,6 +133,7 @@ public class JsonPrinterTest {
 
     @Test
     public void testJson_PrivateUrl() {
+        JsonPrinter.injectSettingsService(null, null, null, null, null, null, new MockRoleAssigneeService());
         DataverseRole aRole = new DataverseRole();
         PrivateUrlUser privateUrlUserIn = new PrivateUrlUser(42);
         RoleAssignee anAssignee = privateUrlUserIn;
@@ -205,7 +217,7 @@ public class JsonPrinterTest {
         datasetContactField.setDatasetFieldCompoundValues(vals);
         fields.add(datasetContactField);
 
-        JsonPrinter.injectSettingsService(null, null, null, null, null, null);
+        JsonPrinter.injectSettingsService(null, null, null, null, null, null, null);
 
         JsonObject jsonObject = JsonPrinter.json(block, fields).build();
         assertNotNull(jsonObject);
@@ -246,7 +258,7 @@ public class JsonPrinterTest {
         datasetContactField.setDatasetFieldCompoundValues(vals);
         fields.add(datasetContactField);
 
-        JsonPrinter.injectSettingsService(new MockSettingsSvc(), null, null, null, null, null);
+        JsonPrinter.injectSettingsService(new MockSettingsSvc(), null, null, null, null, null, null);
 
         JsonObject jsonObject = JsonPrinter.json(block, fields).build();
         assertNotNull(jsonObject);
@@ -296,7 +308,7 @@ public class JsonPrinterTest {
 
         block.setDatasetFieldTypes(datasetFieldTypes);
 
-        JsonPrinter.injectSettingsService(new MockSettingsSvc(), null, null ,null, null, null);
+        JsonPrinter.injectSettingsService(new MockSettingsSvc(), null, null ,null, null, null, null);
 
         JsonObject jsonObject = JsonPrinter.json(block).build();
         assertNotNull(jsonObject);
@@ -322,6 +334,7 @@ public class JsonPrinterTest {
         dataverse.setAffiliation("42 Inc.");
         dataverse.setDescription("Description for Dataverse 42.");
         dataverse.setDataverseType(Dataverse.DataverseType.UNCATEGORIZED);
+        dataverse.setGuestbookRoot(true);
         List<DataverseContact> dataverseContacts = new ArrayList<>();
         dataverseContacts.add(new DataverseContact(dataverse, "dv42@mailinator.com"));
         dataverse.setDataverseContacts(dataverseContacts);
@@ -338,6 +351,7 @@ public class JsonPrinterTest {
         assertFalse(jsonObject.getBoolean("permissionRoot"));
         assertEquals("Description for Dataverse 42.", jsonObject.getString("description"));
         assertEquals("UNCATEGORIZED", jsonObject.getString("dataverseType"));
+        assertTrue(jsonObject.getBoolean("guestbookRoot"));
     }
 
     DatasetField constructPrimitive(String datasetFieldTypeName, String value) {
@@ -357,6 +371,15 @@ public class JsonPrinterTest {
                 default:
                     return false;
             }
+        }
+
+    }
+
+    private static class MockRoleAssigneeService extends RoleAssigneeServiceBean {
+
+        @Override
+        public RoleAssignee getRoleAssignee(String identifier) {
+            return new PrivateUrlUser(42);
         }
 
     }
@@ -472,13 +495,244 @@ public class JsonPrinterTest {
         
         Dataset dataset = createDataset(42);
         dataset.setDatasetType(foobar);
-        
-        var jsob = JsonPrinter.json(dataset.getLatestVersion(), false, false).build();
-        String result = jsob.getString("datasetType");
-        
-        assertNotNull(result);
-        assertEquals(sut, result);
+        Dataverse dv = new Dataverse();
+        dv.setId(41L);
+        dataset.setOwner(dv);
+        try (MockedStatic<BrandingUtil> mockedBranding = Mockito.mockStatic(BrandingUtil.class)) {
+            mockedBranding.when(BrandingUtil::getInstallationBrandName).thenReturn("Root");
+            var jsob = JsonPrinter.json(dataset.getLatestVersion(), false, false).build();
+            String result = jsob.getString("datasetType");
+
+            assertNotNull(result);
+            assertEquals(sut, result);
+        }
     }
+
+    @Test
+    public void testDatasetVersionPublicationDateOmittedForNeverPublishedDraft() {
+        Dataset dataset = createDataset(42);
+        DatasetType datasetType = new DatasetType();
+        datasetType.setName("dataset");
+        dataset.setDatasetType(datasetType);
+        dataset.setPublicationDate(null);
+        dataset.getLatestVersion().setVersionState(DatasetVersion.VersionState.DRAFT);
+        Dataverse dv = new Dataverse();
+        dv.setId(41L);
+        dataset.setOwner(dv);
+        try (MockedStatic<BrandingUtil> mockedBranding = Mockito.mockStatic(BrandingUtil.class)) {
+            mockedBranding.when(BrandingUtil::getInstallationBrandName).thenReturn("Root");
+            var jsob = JsonPrinter.json(dataset.getLatestVersion(), false, false).build();
+
+            assertFalse(jsob.containsKey("publicationDate"));
+            assertTrue(jsob.containsKey("citationYear"));
+        }
+    }
+
+    @Test
+    public void testDatasetVersionPublicationDateIsFullDateWhenPublished() {
+        Dataset dataset = createDataset(42);
+        DatasetType datasetType = new DatasetType();
+        datasetType.setName("dataset");
+        dataset.setDatasetType(datasetType);
+        Dataverse dv = new Dataverse();
+        dv.setId(41L);
+        dataset.setOwner(dv);
+        try (MockedStatic<BrandingUtil> mockedBranding = Mockito.mockStatic(BrandingUtil.class)) {
+            mockedBranding.when(BrandingUtil::getInstallationBrandName).thenReturn("Root");
+            var jsob = JsonPrinter.json(dataset.getLatestVersion(), false, false).build();
+
+            assertEquals(dataset.getPublicationDateFormattedYYYYMMDD(), jsob.getString("publicationDate"));
+        }
+    }
+
+    @Test
+    public void testDatasetWithGuestbook() {
+        
+        /*
+        try (MockedStatic<BrandingUtil> mockedBranding = Mockito.mockStatic(BrandingUtil.class)) {
+        mockedBranding.when(BrandingUtil::getInstallationBrandName).thenReturn("Root");
+
+        // Your existing test execution:
+        JsonObject result = JsonPrinter.json(dataset);
+        // assert statements...
+    }
+}
+        */
+        String sut = "foobar";
+        DatasetType foobar = new DatasetType();
+        foobar.setName(sut);
+
+        Guestbook guestbook = new Guestbook();
+        guestbook.setId(1L);
+        guestbook.setEnabled(true);
+        guestbook.setName("Test Guestbook");
+        guestbook.setEmailRequired(true);
+        guestbook.setCreateTime(Timestamp.from(Instant.now()));
+
+        int cqOrder = 0;
+        CustomQuestion cq1 = new CustomQuestion();
+        cq1.setDisplayOrder(cqOrder);
+        cq1.setId(Long.valueOf(++cqOrder));
+        cq1.setGuestbook(guestbook);
+        cq1.setRequired(true);
+        cq1.setQuestionString("My first question");
+        cq1.setQuestionType("text"); // options, textarea, text
+
+        CustomQuestion cq2 = new CustomQuestion();
+        cq2.setDisplayOrder(cqOrder);
+        cq2.setId(Long.valueOf(++cqOrder));
+        cq2.setGuestbook(guestbook);
+        cq2.setRequired(false);
+        cq2.setQuestionString("My second question");
+        cq2.setQuestionType("textarea");
+
+        CustomQuestion cq3 = new CustomQuestion();
+        cq3.setDisplayOrder(cqOrder);
+        cq3.setId(Long.valueOf(++cqOrder));
+        cq3.setGuestbook(guestbook);
+        cq3.setRequired(false);
+        cq3.setQuestionString("My third question");
+        cq3.setQuestionType("options");
+        List<CustomQuestionValue> values = new ArrayList<>();
+        int cqvOrder = 0;
+        CustomQuestionValue cqv1 = new CustomQuestionValue();
+        cqv1.setValueString("Red");
+        cqv1.setDisplayOrder(cqvOrder);
+        cqv1.setId(Long.valueOf(++cqvOrder));
+        values.add(cqv1);
+        CustomQuestionValue cqv2 = new CustomQuestionValue();
+        cqv2.setValueString("White");
+        cqv2.setDisplayOrder(cqvOrder);
+        cqv2.setId(Long.valueOf(++cqvOrder));
+        values.add(cqv2);
+        CustomQuestionValue cqv3 = new CustomQuestionValue();
+        cqv3.setValueString("Blue");
+        cqv3.setDisplayOrder(cqvOrder);
+        cqv3.setId(Long.valueOf(++cqvOrder));
+        values.add(cqv3);
+        cq3.setCustomQuestionValues(values);
+        List<CustomQuestion> customQuestions = new ArrayList<>();
+        customQuestions.add(cq1);
+        customQuestions.add(cq2);
+        customQuestions.add(cq3);
+        guestbook.setCustomQuestions(customQuestions);
+
+        Dataverse dv = new Dataverse();
+        dv.setId(41L);
+        Dataset dataset = createDataset(42);
+        dataset.setDatasetType(foobar);
+        dataset.setOwner(dv);
+        guestbook.setDataverse(dataset.getOwner());
+        dataset.setGuestbook(guestbook);
+        
+        try (MockedStatic<BrandingUtil> mockedBranding = Mockito.mockStatic(BrandingUtil.class)) {
+        mockedBranding.when(BrandingUtil::getInstallationBrandName).thenReturn("Root");
+
+        // verify that the guestbook id is in the dataset response
+        var jsob = JsonPrinter.json(dataset.getLatestVersion(), null, false, false, false, false, false).build();
+        System.out.println(jsob);
+        var gbID = jsob.getInt("guestbookId");
+        assertEquals(1, gbID);
+
+        var gb = JsonPrinter.json(guestbook).build();
+        System.out.println(gb);
+
+        // verify guestbook values
+        assertEquals("Test Guestbook", gb.getString("name"));
+        assertEquals(true, gb.getBoolean("emailRequired"));
+        assertEquals(false, gb.getBoolean("nameRequired"));
+        assertEquals(3, gb.getJsonArray("customQuestions").size());
+        // verify multiple choice question
+        var result_cq3 = gb.getJsonArray("customQuestions");
+        System.out.println(result_cq3);
+        var result_cq3_options = result_cq3.getJsonObject(2).getJsonArray("optionValues"); // question 3 is index 2
+        System.out.println(result_cq3_options);
+        assertEquals(3, result_cq3_options.size());
+        var result_cq3_options2 = result_cq3_options.getJsonObject(1); // option 2 is index 1
+        assertEquals("White", result_cq3_options2.getString("value"));
+        }
+    }
+    
+    @Test
+    public void testDataset_withAlternativePersistentIdentifiers() {
+        String sut = "foobar";
+        DatasetType foobar = new DatasetType();
+        foobar.setName(sut);
+        Dataverse dv = new Dataverse();
+        dv.setId(41L);
+        Dataset dataset = createDataset(42);
+        dataset.setDatasetType(foobar);
+        dataset.setOwner(dv);
+        try (MockedStatic<BrandingUtil> mockedBranding = Mockito.mockStatic(BrandingUtil.class)) {
+            mockedBranding.when(BrandingUtil::getInstallationBrandName).thenReturn("Root");
+
+            // 1. Arrange: Create mock or instance of AlternativePersistentIdentifier
+            AlternativePersistentIdentifier altPid1 = mock(AlternativePersistentIdentifier.class);
+            when(altPid1.getProtocol()).thenReturn("doi");
+            when(altPid1.getAuthority()).thenReturn("10.5072");
+            when(altPid1.getIdentifier()).thenReturn("FK2/ABC123");
+
+            AlternativePersistentIdentifier altPid2 = mock(AlternativePersistentIdentifier.class);
+            when(altPid2.getProtocol()).thenReturn("hdl");
+            when(altPid2.getAuthority()).thenReturn("1902.1");
+            when(altPid2.getIdentifier()).thenReturn("12345");
+
+            Set<AlternativePersistentIdentifier> altPids = Set.of(altPid1, altPid2);
+
+            dataset.setAlternativePersistentIndentifiers(altPids);
+
+            // 2. Act: Call  jsonPrinter method (pass dataset and object builder)
+            JsonObjectBuilder job = JsonPrinter.json(dataset, false);
+            JsonPrinter.addAlternativePersistentIdentifiers(dataset, job);
+
+            // 3. Assert: Verify the key exists and matches expected array structure       
+            JsonObject jsonResult = job.build();
+            assertTrue(jsonResult.containsKey("alternativePersistentIdentifiers"));
+
+            JsonArray altPidsArray = jsonResult.getJsonArray("alternativePersistentIdentifiers");
+            assertEquals(2, altPidsArray.size());
+            
+            boolean hasDoi = altPidsArray.stream()
+                    .map(JsonValue::asJsonObject)
+                    .anyMatch(obj -> "doi".equals(obj.getString("protocol"))
+                    && "10.5072".equals(obj.getString("authority"))
+                    && "FK2/ABC123".equals(obj.getString("identifier")));
+
+            boolean hasHdl = altPidsArray.stream()
+                    .map(JsonValue::asJsonObject)
+                    .anyMatch(obj -> "hdl".equals(obj.getString("protocol"))
+                    && "1902.1".equals(obj.getString("authority"))
+                    && "12345".equals(obj.getString("identifier")));
+
+            assertTrue(hasDoi, "Expected DOI entry in alternativePersistentIdentifiers array");
+            assertTrue(hasHdl, "Expected HDL entry in alternativePersistentIdentifiers array");
+
+        }
+    }
+
+    @Test
+    void testDataset_withNullFieldsInAltPid() {
+        String sut = "foobar";
+        DatasetType foobar = new DatasetType();
+        foobar.setName(sut);
+        Dataverse dv = new Dataverse();
+        dv.setId(41L);
+        Dataset dataset = createDataset(42);
+        dataset.setDatasetType(foobar);
+        dataset.setOwner(dv);
+        
+        try (MockedStatic<BrandingUtil> mockedBranding = Mockito.mockStatic(BrandingUtil.class)) {
+            mockedBranding.when(BrandingUtil::getInstallationBrandName).thenReturn("Root");
+
+            // Test dataset has no (null) altPids)
+            dataset.setAlternativePersistentIndentifiers(null);
+
+            JsonObjectBuilder job = JsonPrinter.json(dataset, false);
+            JsonObject jsonResult = job.build();
+            assertFalse(jsonResult.containsKey("alternativePersistentIdentifiers"));
+        }
+    }
+
 
     @Test
     public void testJsonArrayDataverseCollections() {

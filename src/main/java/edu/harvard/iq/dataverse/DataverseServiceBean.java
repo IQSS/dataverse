@@ -20,7 +20,6 @@ import edu.harvard.iq.dataverse.search.IndexServiceBean;
 import edu.harvard.iq.dataverse.search.SolrIndexServiceBean;
 import edu.harvard.iq.dataverse.search.SolrSearchResult;
 import edu.harvard.iq.dataverse.util.BundleUtil;
-import edu.harvard.iq.dataverse.storageuse.StorageQuota;
 import edu.harvard.iq.dataverse.util.StringUtil;
 import edu.harvard.iq.dataverse.util.SystemConfig;
 
@@ -30,6 +29,7 @@ import java.sql.Timestamp;
 import java.util.*;
 import java.util.logging.Logger;
 
+import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import edu.harvard.iq.dataverse.validation.JSONDataValidation;
 import jakarta.ejb.EJB;
 import jakarta.ejb.Stateless;
@@ -874,11 +874,11 @@ public class DataverseServiceBean implements java.io.Serializable {
 
         // Set up to track the set of users/groups that get assigned a role and those
         // that don't
-        JsonArrayBuilder usedNames = Json.createArrayBuilder();
-        JsonArrayBuilder unusedNames = Json.createArrayBuilder();
+        JsonArrayBuilder usedNames = JsonUtil.createArrayBuilder();
+        JsonArrayBuilder unusedNames = JsonUtil.createArrayBuilder();
         // Set up to track the list of dataverses, by id and alias, that are traversed.
-        JsonArrayBuilder dataverseIds = Json.createArrayBuilder();
-        JsonArrayBuilder dataverseAliases = Json.createArrayBuilder();
+        JsonArrayBuilder dataverseIds = JsonUtil.createArrayBuilder();
+        JsonArrayBuilder dataverseAliases = JsonUtil.createArrayBuilder();
         // Get the Dataverses for the returned ids
 
         List<Dataverse> children = new ArrayList<Dataverse>();
@@ -983,7 +983,7 @@ public class DataverseServiceBean implements java.io.Serializable {
          * entities that had an admin role on the specified dataverse which were not
          * handled. Add this to the log and the API return message.
          */
-        String result = Json.createObjectBuilder().add("Dataverses Updated", dataverseIds)
+        String result = JsonUtil.createObjectBuilder().add("Dataverses Updated", dataverseIds)
                 .add("Updated Dataverse Aliases", dataverseAliases).add("Assignments added for", usedNames)
                 .add("Assignments not added for", unusedNames).build().toString();
         logger.info(result);
@@ -1314,25 +1314,24 @@ public class DataverseServiceBean implements java.io.Serializable {
      * equivalent to DvObjectServiceBean. 
      */    
     public void saveStorageQuota(Dataverse target, Long allocation) {
-        StorageQuota storageQuota = target.getStorageQuota();
-        
-        if (storageQuota != null) {
-            storageQuota.setAllocation(allocation);
-            em.merge(storageQuota);
-        } else {
-            storageQuota = new StorageQuota(); 
-            storageQuota.setDefinitionPoint(target);
-            storageQuota.setAllocation(allocation);
-            target.setStorageQuota(storageQuota);
-            em.persist(storageQuota);
-        }
+        // Update the managed instance (the same object, if target is already
+        // managed) so that only the changed column is written; and keep the
+        // caller's copy in sync.
+        Dataverse managed = em.find(Dataverse.class, target.getId());
+        managed.setStorageQuota(allocation);
+        target.setStorageQuota(allocation);
         em.flush();
     }
     
-    public void disableStorageQuota(StorageQuota storageQuota) {
-        if (storageQuota != null && storageQuota.getAllocation() != null) {
-            storageQuota.setAllocation(null);
-            em.merge(storageQuota);
+    /**
+     * Removes the storage quota defined directly on a collection or a dataset
+     * (a quota defined on an ancestor collection will apply from then on, if present).
+     */
+    public void disableStorageQuota(DvObjectContainer target) {
+        if (target != null && target.getStorageQuota() != null) {
+            DvObjectContainer managed = em.find(target.getClass(), target.getId());
+            managed.setStorageQuota(null);
+            target.setStorageQuota(null);
             em.flush();
         }
     }

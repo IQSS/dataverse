@@ -30,6 +30,37 @@ public class SearchUtilTest {
         assertEquals("doi\\:4QEJQV", SearchUtil.sanitizeQuery("doi:4QEJQV"));
         assertEquals("hdl\\:1902.1/21919", SearchUtil.sanitizeQuery("hdl:1902.1/21919"));
         assertEquals("datasetPersistentIdentifier:hdl\\:1902.1/21919", SearchUtil.sanitizeQuery("datasetPersistentIdentifier:hdl:1902.1/21919"));
+        assertEquals("title:foo", SearchUtil.sanitizeQuery("title:foo"));
+        assertEquals("price:{10 TO 50}", SearchUtil.sanitizeQuery("price:{10 TO 50}"));
+        assertThrows(IllegalArgumentException.class,
+                () -> SearchUtil.sanitizeQuery("{!join from=id to=id v=*:*}"));
+        assertThrows(IllegalArgumentException.class,
+                () -> SearchUtil.sanitizeQuery("title:foo AND {!func}sum(1,2)"));
+        String escapedBrace = "\\" + "u007B";
+        assertThrows(IllegalArgumentException.class,
+                () -> SearchUtil.sanitizeQuery("_query_:\"" + escapedBrace + "!join from=id to=id v=*:*\""));
+        assertThrows(IllegalArgumentException.class,
+                () -> SearchUtil.sanitizeQuery("title:foo AND {\\!func}sum(1,2)"));
+        String nestedEscapedLocalParameter = "_query_:\"_query_:\\\"\\\\u007B!func}sum(1,2)\\\"\"";
+        assertThrows(IllegalArgumentException.class,
+                () -> SearchUtil.sanitizeQuery(nestedEscapedLocalParameter));
+        assertEquals("title:foo AND \\!bar", SearchUtil.sanitizeQuery("title:foo AND \\!bar"));
+    }
+
+    @Test
+    public void testSanitizeFilterQuery() {
+        assertNull(SearchUtil.sanitizeFilterQuery(null));
+        assertEquals("publicationStatus:Published", SearchUtil.sanitizeFilterQuery("publicationStatus:Published"));
+        assertThrows(IllegalArgumentException.class,
+                () -> SearchUtil.sanitizeFilterQuery("{!join from=id to=id v=*:*}"));
+        String escapedBrace = "\\" + "u007B";
+        assertThrows(IllegalArgumentException.class,
+                () -> SearchUtil.sanitizeFilterQuery("_query_:\"" + escapedBrace + "!join from=id to=id v=*:*\""));
+        assertThrows(IllegalArgumentException.class,
+                () -> SearchUtil.sanitizeFilterQuery("_query_:\"{\\!join from=id to=id v=*:*}\""));
+        String nestedEscapedLocalParameter = "_query_:\"_query_:\\\"\\\\u007B!func}sum(1,2)\\\"\"";
+        assertThrows(IllegalArgumentException.class,
+                () -> SearchUtil.sanitizeFilterQuery(nestedEscapedLocalParameter));
     }
 
     @Test

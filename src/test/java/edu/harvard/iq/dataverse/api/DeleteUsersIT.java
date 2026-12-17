@@ -1,9 +1,11 @@
 package edu.harvard.iq.dataverse.api;
 
+import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import io.restassured.RestAssured;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import edu.harvard.iq.dataverse.authorization.DataverseRole;
+import edu.harvard.iq.dataverse.util.BundleUtil;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -640,7 +642,7 @@ public class DeleteUsersIT {
 
         // curator2 returns dataset to author. This makes curator2 a contributor.
         String comments = "You forgot to upload any files.";
-        JsonObjectBuilder jsonObjectBuilder = Json.createObjectBuilder();
+        JsonObjectBuilder jsonObjectBuilder = JsonUtil.createObjectBuilder();
         jsonObjectBuilder.add("reasonForReturn", comments);
         Response returnToAuthor = UtilIT.returnDatasetToAuthor(datasetPersistentId, jsonObjectBuilder.build(), curator2ApiToken);
         returnToAuthor.prettyPrint();
@@ -679,7 +681,7 @@ public class DeleteUsersIT {
         failToRemoveRole.prettyPrint();
         failToRemoveRole.then().assertThat()
                 .statusCode(UNAUTHORIZED.getStatusCode())
-                .body("message", equalTo("User @" + curator2Username + " is not permitted to perform requested action."));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")));
 
         Response removeRolesFromAuthor2 = UtilIT.deleteUserRoles(author2Username, superuserApiToken);
         removeRolesFromAuthor2.prettyPrint();

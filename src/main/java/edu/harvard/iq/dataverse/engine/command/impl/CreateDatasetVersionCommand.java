@@ -9,7 +9,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.util.DatasetFieldUtil;
 
 import java.util.ArrayList;
@@ -52,7 +52,7 @@ public class CreateDatasetVersionCommand extends AbstractDatasetCommand<DatasetV
             // A dataset can only have a single draft, which has to be the latest.
             // This is imposed here.
             if (newVersion.getVersionState().equals(VersionState.DRAFT)){
-                throw new IllegalCommandException("Latest version is already a draft. Cannot add another draft", this);
+                throw new UserFacingIllegalCommandException("Latest version is already a draft. Cannot add another draft", this);
             }
         }
         
@@ -61,13 +61,11 @@ public class CreateDatasetVersionCommand extends AbstractDatasetCommand<DatasetV
 
         registerExternalVocabValuesIfAny(ctxt, newVersion);
 
-        List<FileMetadata> newVersionMetadatum = new ArrayList<>(latest.getFileMetadatas().size());
-        for ( FileMetadata fmd : latest.getFileMetadatas() ) {
-            FileMetadata fmdCopy = fmd.createCopy();
-            fmdCopy.setDatasetVersion(newVersion);
-            newVersionMetadatum.add( fmdCopy );
+        List<FileMetadata> latestVersionMetadata = latest.getFileMetadatas();
+        newVersion.setFileMetadatas(new ArrayList<>(latest.getFileMetadatas().size()));
+        for ( FileMetadata fmd : latestVersionMetadata ) {
+            fmd.createCopyInVersion(newVersion);
         }
-        newVersion.setFileMetadatas(newVersionMetadatum);
         
         //moving prepare Dataset here
         //because it includes validation and we need the validation

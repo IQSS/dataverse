@@ -4,6 +4,7 @@ import io.restassured.RestAssured;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import edu.harvard.iq.dataverse.api.datadeposit.SwordConfigurationImpl;
+import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 import java.io.File;
 import java.io.IOException;
@@ -500,7 +501,7 @@ public class SwordIT {
         publishShouldFailForContributorViaNative.prettyPrint();
         publishShouldFailForContributorViaNative.then().assertThat()
                 .statusCode(UNAUTHORIZED.getStatusCode())
-                .body("message", equalTo("User @" + username + " is not permitted to perform requested action."));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")));
 
         Response deleteDatasetResponse = UtilIT.deleteLatestDatasetVersionViaSwordApi(persistentId, apiTokenContributor);
         deleteDatasetResponse.prettyPrint();
@@ -954,7 +955,8 @@ public class SwordIT {
         reindexDataset4ToFindDatabaseId.then().assertThat()
                 .statusCode(OK.getStatusCode());
         Integer datasetId4 = JsonPath.from(reindexDataset4ToFindDatabaseId.asString()).getInt("data.id");
-
+        UtilIT.sleepForReindex(datasetPersistentId4, apiToken, 5);
+        
         Response destroyDataset4 = UtilIT.destroyDataset(datasetId4, apiToken);
         destroyDataset4.prettyPrint();
         destroyDataset4.then().assertThat()

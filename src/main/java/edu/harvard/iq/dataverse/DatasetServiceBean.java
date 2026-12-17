@@ -24,12 +24,12 @@ import edu.harvard.iq.dataverse.pidproviders.FailedPIDResolutionLoggingServiceBe
 import edu.harvard.iq.dataverse.search.IndexServiceBean;
 import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
-import edu.harvard.iq.dataverse.storageuse.StorageQuota;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.SystemConfig;
 import edu.harvard.iq.dataverse.workflows.WorkflowComment;
 
 import java.io.*;
+import java.sql.Timestamp;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.logging.FileHandler;
@@ -46,7 +46,6 @@ import jakarta.inject.Inject;
 import jakarta.inject.Named;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.NoResultException;
-import jakarta.persistence.NonUniqueResultException;
 import jakarta.persistence.PersistenceContext;
 import jakarta.persistence.Query;
 import jakarta.persistence.TypedQuery;
@@ -114,44 +113,6 @@ public class DatasetServiceBean implements java.io.Serializable {
         return em.find(Dataset.class, pk);
     }
 
-    /**
-     * Retrieve a dataset with the deep underlying structure in one query execution.
-     * This is a more optimal choice when accessing files of a dataset.
-     * In a contrast, the find() method does not pre-fetch the file objects and results in point queries when accessing these objects.
-     * Since the files have a deep structure, many queries can be prevented by using the findDeep() method, especially for large datasets
-     * containing many files, and when iterating over all the files.
-     * When you are not going to access the file objects, the default find() method is better because of the lazy loading.
-     * @return a dataset with pre-fetched file objects
-     */
-    public Dataset findDeep(Object pk) {
-        try {
-            return (Dataset) em.createNamedQuery("Dataset.findById")
-                    .setParameter("id", pk)
-                    // Optimization hints: retrieve all data in one query; this prevents point queries when iterating over the files
-                    .setHint("eclipselink.left-join-fetch", "o.files.ingestRequest")
-                    .setHint("eclipselink.left-join-fetch", "o.files.thumbnailForDataset")
-                    .setHint("eclipselink.left-join-fetch", "o.files.dataTables")
-                    .setHint("eclipselink.left-join-fetch", "o.files.auxiliaryFiles")
-                    .setHint("eclipselink.left-join-fetch", "o.files.ingestReports")
-                    .setHint("eclipselink.left-join-fetch", "o.files.dataFileTags")
-                    .setHint("eclipselink.left-join-fetch", "o.files.fileMetadatas")
-                    .setHint("eclipselink.left-join-fetch", "o.files.fileMetadatas.fileCategories")
-                    .setHint("eclipselink.left-join-fetch", "o.files.fileMetadatas.varGroups")
-                    //.setHint("eclipselink.left-join-fetch", "o.files.guestbookResponses
-                    .setHint("eclipselink.left-join-fetch", "o.files.embargo")
-                    .setHint("eclipselink.left-join-fetch", "o.files.retention")
-                    .setHint("eclipselink.left-join-fetch", "o.files.fileAccessRequests")
-                    .setHint("eclipselink.left-join-fetch", "o.files.owner")
-                    .setHint("eclipselink.left-join-fetch", "o.files.releaseUser")
-                    .setHint("eclipselink.left-join-fetch", "o.files.creator")
-                    .setHint("eclipselink.left-join-fetch", "o.files.alternativePersistentIndentifiers")
-                    .setHint("eclipselink.left-join-fetch", "o.files.roleAssignments")
-                    .getSingleResult();
-        } catch (NoResultException | NonUniqueResultException ex) {
-            return null;
-        }
-    }
-    
     public List<Dataset> findByOwnerId(Long ownerId) {
         return findByOwnerId(ownerId, false);
     }
@@ -251,6 +212,19 @@ public class DatasetServiceBean implements java.io.Serializable {
         return em.createQuery("SELECT o.id FROM Dataset o WHERE o.harvestedFrom IS null ORDER BY o.id", Long.class).getResultList();
     }
 
+    /**
+     * Returns the IDs of all local (non-harvested) datasets that are NOT inside
+     * a Locally FAIR dataverse.  Used by the default OAI harvesting set so that
+     * Locally FAIR content is never exported via OAI-PMH.
+     */
+    public List<Long> findAllLocalDatasetIdsExcludingLocallyFAIR() {
+        return em.createQuery(
+                "SELECT o.id FROM Dataset o JOIN o.owner dv " +
+                "WHERE o.harvestedFrom IS null " +
+                "  AND dv.locallyFAIRRoleAssigneeIdentifiers IS EMPTY " +
+                "ORDER BY o.id", Long.class).getResultList();
+    }
+
     public List<Long> findAllUnindexed() {
         return em.createQuery("SELECT o.id FROM Dataset o WHERE o.indexTime IS null ORDER BY o.id DESC", Long.class).getResultList();
     }
@@ -334,6 +308,25 @@ public class DatasetServiceBean implements java.io.Serializable {
             }
             return retVal;
         }
+    }
+
+    /**
+     * Find a dataset but filter according to the visibility from the locallyFAIRRoleAssignments.
+     * Unlike findDatasetUserCanSeeOrDie in AbstractApiBean, this returns null if not found or not visible,
+     * allowing callers to handle it as a standard "not found" case without a 403.
+     *
+     * @param persistentId - the dataset persistent identifier
+     * @param req - the DataverseRequest
+     * @return the dataset if found and visible, otherwise null
+     */
+    public Dataset findDatasetUserCanSeeByGlobalId(String persistentId, DataverseRequest req) {
+        Dataset dataset = findByGlobalId(persistentId);
+        if (dataset != null) {
+            if (dataset.isLocallyFAIR() && !permissionService.hasLocallyFAIRAccess(req, dataset)) {
+                return null;
+            }
+        }
+        return dataset;
     }
 
     /**
@@ -509,7 +502,7 @@ public class DatasetServiceBean implements java.io.Serializable {
         em.merge(datasetLock);
     }
 
-    /*
+    /**
      * Lists all dataset locks, optionally filtered by lock type or user, or both
      * @param lockType
      * @param user
@@ -698,6 +691,13 @@ public class DatasetServiceBean implements java.io.Serializable {
         exportAllDatasets(true);
     }
 
+    // reExportAll with a date *forces* a reexport on all published datasets that were not exported or were exported before the date;
+    @Asynchronous
+    public void reExportAllAsync(Date reExportDate, List<String> formatNames) {
+        exportAllDatasets(true, reExportDate, formatNames);
+        
+    }
+
     public void reExportAll() {
         exportAllDatasets(true);
     }
@@ -715,7 +715,15 @@ public class DatasetServiceBean implements java.io.Serializable {
         exportAllDatasets(false);
     }
 
-    public void exportAllDatasets(boolean forceReExport) {
+    private void exportAllDatasets(boolean b) {
+     exportAllDatasets(b, null, List.of());
+    }
+    
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    private void exportAllDatasets(boolean forceReExport, Date reExportDate, List<String> formatNames) {
+        if (formatNames == null) {
+            throw new IllegalArgumentException("exportAllDatasets called with null formatNames (use an empty List for \"all\"");
+        }
         Integer countAll = 0;
         Integer countSuccess = 0;
         Integer countError = 0;
@@ -723,22 +731,14 @@ public class DatasetServiceBean implements java.io.Serializable {
         Logger exportLogger = Logger.getLogger("edu.harvard.iq.dataverse.harvest.client.DatasetServiceBean." + "ExportAll" + logTimestamp);
         String logFileName = System.getProperty("com.sun.aas.instanceRoot") + File.separator + "logs" + File.separator + "export_" + logTimestamp + ".log";
         FileHandler fileHandler;
-        boolean fileHandlerSuceeded;
         try {
             fileHandler = new FileHandler(logFileName);
             exportLogger.setUseParentHandlers(false);
-            fileHandlerSuceeded = true;
+            exportLogger.addHandler(fileHandler);
         } catch (IOException | SecurityException ex) {
             Logger.getLogger(DatasetServiceBean.class.getName()).log(Level.SEVERE, null, ex);
             return;
         }
-
-        if (fileHandlerSuceeded) {
-            exportLogger.addHandler(fileHandler);
-        } else {
-            exportLogger = logger;
-        }
-
         exportLogger.info("Starting an export all job");
 
         for (Long datasetId : findAllLocalDatasetIds()) {
@@ -757,17 +757,32 @@ public class DatasetServiceBean implements java.io.Serializable {
 
                     // can't trust dataset.getPublicationDate(), no.
                     Date publicationDate = dataset.getReleasedVersion().getReleaseTime(); // we know this dataset has a non-null released version! Maybe not - SEK 8/19 (We do now! :)
-                    if (forceReExport || (publicationDate != null
-                            && (dataset.getLastExportTime() == null
-                            || dataset.getLastExportTime().before(publicationDate)))) {
+                    /**
+                     * Three cases: force is true and no date given - reexport every dataset force
+                     * is true and reExport date given - reexport datasets last exported before that
+                     * date force is false, reExportDate ignored - reexport datasets last exported
+                     * before they were last published
+                     */
+                    if ((forceReExport && reExportDate == null)
+                            || (forceReExport && (dataset.getLastExportTime() == null || dataset.getLastExportTime().before(reExportDate)))
+                            || (forceReExport == false
+                                    && (publicationDate != null && (dataset.getLastExportTime() == null
+                                            || dataset.getLastExportTime().before(publicationDate))))) {
                         countAll++;
                         try {
-                            recordService.exportAllFormatsInNewTransaction(dataset);
+                            recordService.exportFormatsInNewTransaction(dataset, formatNames);
                             exportLogger.info("Success exporting dataset: " + dataset.getDisplayName() + " " + dataset.getGlobalId().asString());
                             countSuccess++;
                         } catch (Exception ex) {
                             exportLogger.log(Level.INFO, "Error exporting dataset: " + dataset.getDisplayName() + " " + dataset.getGlobalId().asString() + "; " + ex.getMessage(), ex);
                             countError++;
+                        } catch (Throwable t) {
+                            exportLogger.log(Level.SEVERE, "Fatal error exporting dataset: " + dataset.getDisplayName() + " " + dataset.getGlobalId().asString() + "; " + t.getClass().getName() + ": " + t.getMessage(), t);
+                            exportLogger.info("Datasets processed before fatal error: " + countAll.toString());
+                            exportLogger.info("Datasets exported successfully: " + countSuccess.toString());
+                            exportLogger.info("Datasets failures: " + countError.toString());
+                            fileHandler.close();
+                            throw t;
                         }
                     }
                 }
@@ -778,21 +793,23 @@ public class DatasetServiceBean implements java.io.Serializable {
         exportLogger.info("Datasets failures: " + countError.toString());
         exportLogger.info("Finished export-all job.");
 
-        if (fileHandlerSuceeded) {
-            fileHandler.close();
-        }
-
+        fileHandler.close();
     }
 
     @Asynchronous
     public void reExportDatasetAsync(Dataset dataset) {
-        exportDataset(dataset, true);
+        exportDataset(dataset, true, List.of());
+    }
+    
+    @Asynchronous
+    public void reExportDatasetAsync(Dataset dataset, List<String> formatNames) {
+        exportDataset(dataset, true, formatNames);
     }
 
-    public void exportDataset(Dataset dataset, boolean forceReExport) {
+    private void exportDataset(Dataset dataset, boolean forceReExport, List<String> formatNames) {
         if (dataset != null) {
             // Note that the logic for handling a dataset is similar to what is implemented in exportAllDatasets,
-            // but when only one dataset is exported we do not log in a separate export logging file
+            // but when only one dataset is exported we do not use a dedicated log file
             if (dataset.isReleased() && dataset.getReleasedVersion() != null && !dataset.isDeaccessioned()) {
 
                 // can't trust dataset.getPublicationDate(), no.
@@ -801,7 +818,7 @@ public class DatasetServiceBean implements java.io.Serializable {
                         && (dataset.getLastExportTime() == null
                         || dataset.getLastExportTime().before(publicationDate)))) {
                     try {
-                        recordService.exportAllFormatsInNewTransaction(dataset);
+                        recordService.exportFormatsInNewTransaction(dataset, formatNames);
                         logger.info("Success exporting dataset: " + dataset.getDisplayName() + " " + dataset.getGlobalId().asString());
                     } catch (Exception ex) {
                         logger.log(Level.INFO, "Error exporting dataset: " + dataset.getDisplayName() + " " + dataset.getGlobalId().asString() + "; " + ex.getMessage(), ex);
@@ -817,6 +834,18 @@ public class DatasetServiceBean implements java.io.Serializable {
     public String getReminderString(Dataset dataset, boolean canPublishDataset, boolean filePage, boolean isValid) {
 
         String reminderString;
+
+        if (dataset.getOwner().getEffectiveRequiresFilesToPublishDataset()) {
+            List<FileMetadata> files = dataset.getLatestVersion().getFileMetadatas();
+            if (files.size() < 1) {
+                if (canPublishDataset) {
+                    reminderString = BundleUtil.getStringFromBundle("dataset.mayNotPublish.FilesRequired");
+                } else {
+                    reminderString = BundleUtil.getStringFromBundle("dataset.mayNotSubmitForReview.FilesRequired");
+                }
+                return reminderString;
+            }
+        }
 
         if (canPublishDataset) {
             reminderString = BundleUtil.getStringFromBundle("dataset.message.publish.warning");
@@ -1126,18 +1155,53 @@ public class DatasetServiceBean implements java.io.Serializable {
      * to DvObjectServiceBean. 
      */
     public void saveStorageQuota(Dataset target, Long allocation) {
-        StorageQuota storageQuota = target.getStorageQuota();
-        
-        if (storageQuota != null) {
-            storageQuota.setAllocation(allocation);
-            em.merge(storageQuota);
-        } else {
-            storageQuota = new StorageQuota(); 
-            storageQuota.setDefinitionPoint(target);
-            storageQuota.setAllocation(allocation);
-            target.setStorageQuota(storageQuota);
-            em.persist(storageQuota);
-        }
+        // Update the managed instance (the same object, if target is already
+        // managed) so that only the changed column is written; and keep the
+        // caller's copy in sync.
+        Dataset managed = em.find(Dataset.class, target.getId());
+        managed.setStorageQuota(allocation);
+        target.setStorageQuota(allocation);
         em.flush();
+    }
+    
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public void setLastExportTimeInNewTransaction(Long datasetId, Date lastExportTime) {
+        try {
+            Dataset currentDataset = find(datasetId);
+            if (currentDataset != null) {
+                currentDataset.setLastExportTime(lastExportTime);
+                merge(currentDataset);
+            } else {
+                logger.log(Level.SEVERE, "Could not find Dataset with id={0} to retry persisting archival copy location after OptimisticLockException.", datasetId);
+            }
+        } catch (Exception e) {
+            logger.log(Level.SEVERE, "Failed to retry export after OptimisticLockException for dataset id=" + datasetId, e);
+        }
+    }
+
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public void updateIndexingAndExportTimes(Dataset dataset) {
+        Query timestampQuery = em.createNativeQuery(
+                "SELECT dvo.indextime, dvo.permissionindextime, d.lastexporttime " +
+                "FROM dvobject dvo, dataset d WHERE dvo.id = d.id AND dvo.id = ?");
+            timestampQuery.setParameter(1, dataset.getId());
+
+            Object[] timestamps = (Object[]) timestampQuery.getSingleResult();
+
+            // Cast and apply the fresh timestamps to the current dataset
+            Timestamp freshIndexTime = (Timestamp) timestamps[0];
+            Timestamp freshPermissionIndexTime = (Timestamp) timestamps[1];
+            Timestamp freshLastExportTime = (Timestamp) timestamps[2];
+
+
+            logger.fine("Updating index time from " + dataset.getIndexTime() + " to " + freshIndexTime);
+            dataset.setIndexTime(freshIndexTime);
+
+            logger.fine("Updating permission index time from " + dataset.getPermissionIndexTime() + " to " + freshPermissionIndexTime);
+            dataset.setPermissionIndexTime(freshPermissionIndexTime);
+
+            logger.fine("Updating last export time from " + dataset.getLastExportTime() + " to " + freshLastExportTime);
+            dataset.setLastExportTime(freshLastExportTime);
+        
     }
 }

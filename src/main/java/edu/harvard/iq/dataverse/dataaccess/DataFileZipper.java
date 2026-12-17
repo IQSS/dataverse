@@ -24,6 +24,7 @@ import java.io.IOException;
 
 
 import edu.harvard.iq.dataverse.DataFile;
+import edu.harvard.iq.dataverse.FileMetadata;
 import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -94,6 +95,10 @@ public class DataFileZipper {
     }
     
     public long addFileToZipStream(DataFile dataFile, boolean getOriginal) throws IOException {
+        return addFileToZipStream(dataFile, getOriginal, dataFile.getFileMetadata());
+    }
+
+    public long addFileToZipStream(DataFile dataFile, boolean getOriginal, FileMetadata fileMetadata) throws IOException {
         if (zipOutputStream == null) {
             openZipStream();
         }
@@ -111,6 +116,9 @@ public class DataFileZipper {
                 if(null != tempAccessObject) { //If there is an original, use it
                     gotOriginal = true;
                     accessObject = tempAccessObject; 
+                    if (fileMetadata != null) {
+                        accessObject.setFileName(dataFile.getOriginalFileName(fileMetadata));
+                    }
                 } 
             }
             if(!gotOriginal) { //if we didn't get this from sof.retreive we have to open it
@@ -119,6 +127,9 @@ public class DataFileZipper {
 
             long byteSize = 0;
 
+            if (!gotOriginal && fileMetadata != null) {
+                accessObject.setFileName(fileMetadata.getLabel());
+            }
             String fileName = accessObject.getFileName();
             String mimeType = accessObject.getMimeType();
             if (mimeType == null || mimeType.equals("")) {
@@ -140,7 +151,7 @@ public class DataFileZipper {
             } else {
                 // If any of the files have non-empty DirectoryLabels we'll 
                 // use them to re-create the folders in the Zipped bundle:
-                String folderName = dataFile.getFileMetadata().getDirectoryLabel(); 
+                String folderName = fileMetadata == null ? null : fileMetadata.getDirectoryLabel();
                 if (folderName != null) {
                     // If any of the saved folder names start with with slashes,
                     // we want to remove them: 

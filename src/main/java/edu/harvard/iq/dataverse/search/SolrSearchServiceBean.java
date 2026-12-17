@@ -12,34 +12,13 @@ import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.SystemConfig;
-import java.io.IOException;
-import java.lang.reflect.Field;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Calendar;
-import java.util.Collections;
-import java.util.Date;
-import java.util.EnumSet;
-import java.util.HashMap;
-import java.util.LinkedList;
-import java.util.List;
-import java.util.ListIterator;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
-import java.util.MissingResourceException;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 import jakarta.ejb.EJB;
 import jakarta.ejb.EJBTransactionRolledbackException;
 import jakarta.ejb.Stateless;
 import jakarta.ejb.TransactionRolledbackLocalException;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
-import jakarta.json.Json;
-import jakarta.json.JsonArrayBuilder;
 import jakarta.persistence.NoResultException;
-
 import org.apache.commons.lang3.StringUtils;
 import org.apache.solr.client.solrj.SolrQuery;
 import org.apache.solr.client.solrj.SolrQuery.SortClause;
@@ -51,6 +30,12 @@ import org.apache.solr.client.solrj.response.RangeFacet;
 import org.apache.solr.client.solrj.response.SpellCheckResponse;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrDocumentList;
+
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.util.*;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 @Stateless
 @Named
@@ -162,7 +147,7 @@ public class SolrSearchServiceBean implements SearchService {
         solrQuery.addFacetField(SearchFields.TYPE); // this one is always performed
 
         for (String filterQuery : filterQueries) {
-            solrQuery.addFilterQuery(filterQuery);
+            solrQuery.addFilterQuery(SearchUtil.sanitizeFilterQuery(filterQuery));
         }
         if (geoPoint != null && !geoPoint.isBlank() && geoRadius != null && !geoRadius.isBlank()) {
             solrQuery.setParam("pt", geoPoint);
@@ -236,6 +221,8 @@ public class SolrSearchServiceBean implements SearchService {
         Map<String, String> solrFieldsToHightlightOnMap = new HashMap<>();
         if (addHighlights) {
             solrQuery.setHighlight(true).setHighlightSnippets(1).setHighlightRequireFieldMatch(true);
+            // tells Solr to HTML-escape the original field text inside highlighted snippets while leaving the highlight tags themselves unescaped (so matched words can be bolded, etc.)
+            solrQuery.setParam("hl.encoder", "html");
             Integer fragSize = systemConfig.getSearchHighlightFragmentSize();
             if (fragSize != null) {
                 solrQuery.setHighlightFragsize(fragSize);
@@ -463,7 +450,9 @@ public class SolrSearchServiceBean implements SearchService {
             Boolean datasetValid = (Boolean) solrDocument.getFieldValue(SearchFields.DATASET_VALID);
             Long fileCount = (Long) solrDocument.getFieldValue(SearchFields.FILE_COUNT);
             Long datasetCount = (Long) solrDocument.getFieldValue(SearchFields.DATASET_COUNT);
-            
+
+            Boolean locallyFAIR = (Boolean) solrDocument.getFieldValue(SearchFields.LOCALLY_FAIR);
+
             List<String> matchedFields = new ArrayList<>();
             
             SolrSearchResult solrSearchResult = new SolrSearchResult(query, name);
@@ -542,10 +531,14 @@ public class SolrSearchServiceBean implements SearchService {
             if (Boolean.TRUE.equals((Boolean) solrDocument.getFieldValue(SearchFields.IS_HARVESTED))) {
                 solrSearchResult.setHarvested(true);
             }
+            if (Boolean.TRUE.equals(solrDocument.getFieldValue(SearchFields.IS_LINKED))) {
+                solrSearchResult.setLinked(true);
+            }
 
             solrSearchResult.setEmbargoEndDate(embargoEndDate);
             solrSearchResult.setRetentionEndDate(retentionEndDate);
 
+            solrSearchResult.setLocallyFAIR(locallyFAIR);
             /**
              * @todo start using SearchConstants class here
              */
@@ -636,7 +629,6 @@ public class SolrSearchServiceBean implements SearchService {
                  * JSON.
                  */
 //                solrSearchResult.setApiUrl(baseUrl + "/api/meta/datafile/" + entityid);
-                //solrSearchResult.setImageUrl(baseUrl + "/api/access/fileCardImage/" + entityid);
                 solrSearchResult.setName(name);
                 solrSearchResult.setFiletype(filetype);
                 solrSearchResult.setFileContentType(fileContentType);
@@ -759,12 +751,33 @@ public class SolrSearchServiceBean implements SearchService {
                         } catch (Exception e) {
                             localefriendlyName = facetFieldCount.getName();
                         }
+                    } else if (facetField.getName().equals(SearchFields.DATASET_TYPE)) {
+                        /**
+                         * For dataset types we use the machine readable name (e.g. "dataset" or
+                         * "software") rather than the display name (e.g. "Dataset" or "Software")
+                         * because otherwise the facet doesn't work in the SPA when you click it. The
+                         * SPA operates on the "labels" array (see below) and the keys of the objects in
+                         * this array are passed back into the Search API when clicked (e.g.
+                         * "fq=datasetType:dataset").
+                         *
+                         * "datasetType": {
+                         * "friendly": "Dataset Type",
+                         * "labels": [
+                         * {"dataset":8},
+                         * {"software":1}
+                         * ]
+                         * }
+                         * See also https://github.com/IQSS/dataverse-frontend/issues/809
+                         * and https://github.com/IQSS/dataverse/issues/11758 .
+                         *
+                         * We recognize that this will be a problem for internationalizing the SPA but
+                         * the SPA will likely have similar problems with facets like publicationStatus
+                         * where the labels are in English (e.g. {"Draft":42}). The Search API much use
+                         * the English string when faceting (e.g. "fq=publicationStatus:Draft").
+                         */
+                        localefriendlyName = facetFieldCount.getName();
                     } else {
                         try {
-                            // This is where facets are capitalized.
-                            // This will be a problem for the API clients because they get back a string like this from the Search API...
-                            // {"datasetType":{"friendly":"Dataset Type","labels":[{"Dataset":1},{"Software":1}]}
-                            // ... but they will need to use the lower case version (e.g. "software") to narrow results.
                            localefriendlyName = BundleUtil.getStringFromPropertyFile(facetFieldCount.getName(), "Bundle");
                         } catch (Exception e) {
                            localefriendlyName = facetFieldCount.getName();
@@ -1086,4 +1099,3 @@ public class SolrSearchServiceBean implements SearchService {
         return (groups!=null &&groups.equals(ALL_GROUPS));
     }
 }
-
