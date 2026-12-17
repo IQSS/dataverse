@@ -31,7 +31,6 @@ public class UpdateDataverseFeaturedItemCommand extends AbstractWriteDataverseFe
         if (!updatedDataverseFeaturedItemDTO.isKeepFile()) {
             setFileImageIfAvailableOrNull(
                     dataverseFeaturedItem,
-                    updatedDataverseFeaturedItemDTO.getImageFileName(),
                     updatedDataverseFeaturedItemDTO.getImageFileInputStream(),
                     ctxt
             );

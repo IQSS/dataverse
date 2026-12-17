@@ -38,6 +38,7 @@ import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.DateUtil;
 import edu.harvard.iq.dataverse.util.FileUtil;
 import edu.harvard.iq.dataverse.util.SystemConfig;
+import edu.harvard.iq.dataverse.util.json.JsonParseException;
 import edu.harvard.iq.dataverse.util.json.JsonParser;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import edu.harvard.iq.dataverse.util.json.NullSafeJsonBuilder;
@@ -387,6 +388,18 @@ public abstract class AbstractApiBean {
             throw new WrappedResponse(error( Response.Status.NOT_FOUND, "Can't find dataverse with identifier='" + dvIdtf + "'"));
         }
         return dataverse;
+    }
+
+    protected DvObject findDvoUserCanSeeOrDie(String dvIdtf, String type, boolean testForReleased, DataverseRequest req) throws WrappedResponse {
+        DvObject dvObject = findDvoByIdAndTypeOrDie(dvIdtf, type, testForReleased);
+        ensureDvoUserCanSeeOrDie(dvObject, req);
+        return dvObject;
+    }
+
+    protected void ensureDvoUserCanSeeOrDie(DvObject dvObject, DataverseRequest req) throws WrappedResponse {
+        if (dvObject != null && dvObject.isLocallyFAIR() && !permissionSvc.hasLocallyFAIRAccess(req, dvObject)) {
+            throw new WrappedResponse(error(Response.Status.NOT_FOUND, "The associated dataverse object is not visible."));
+        }
     }
 
     protected Template findTemplateOrDie(Long templateId) throws WrappedResponse {
@@ -787,7 +800,7 @@ public abstract class AbstractApiBean {
      */
     protected Response getRoleAssignmentHistoryResponse(DvObject dvObject, AuthenticatedUser authenticatedUser, boolean forFiles, HttpHeaders headers) {
         // Check if the user has permission to manage permissions for this object
-        if (!permissionSvc.userOn(authenticatedUser, dvObject).has(Permission.ManageDatasetPermissions)) {
+        if (!(permissionSvc.isSuperuserOn(authenticatedUser, dvObject) || permissionSvc.userOn(authenticatedUser, dvObject).has(Permission.ManageDatasetPermissions))) {
             return error(Status.FORBIDDEN, "You do not have permission to view the role assignment history for this " + dvObject.getClass().getSimpleName().toLowerCase());
         }
 
@@ -921,43 +934,9 @@ public abstract class AbstractApiBean {
         } catch (RateLimitCommandException ex) {
             throw new WrappedResponse(rateLimited(ex.getMessage()));
         } catch (IllegalCommandException ex) {
-            //for 8859 for api calls that try to update datasets with TOA out of compliance
-                if (ex.getMessage().toLowerCase().contains("terms of use")){
-                    throw new WrappedResponse(ex, conflict(ex.getMessage()));
-                }
-            throw new WrappedResponse( ex, forbidden(ex.getMessage() ) );
+            throw new WrappedResponse(ex, illegalCommandExceptionResponse(ex));
         } catch (PermissionException ex) {
-            /**
-             * TODO Is there any harm in exposing ex.getLocalizedMessage()?
-             * There's valuable information in there that can help people reason
-             * about permissions! The formatting of the error would need to be
-             * cleaned up but here's an example the helpful information:
-             *
-             * "User :guest is not permitted to perform requested action.Can't
-             * execute command
-             * edu.harvard.iq.dataverse.engine.command.impl.MoveDatasetCommand@50b150d9,
-             * because request [DataverseRequest user:[GuestUser
-             * :guest]@127.0.0.1] is missing permissions [AddDataset,
-             * PublishDataset] on Object mra"
-             *
-             * Right now, the error that's visible via API (and via GUI
-             * sometimes?) doesn't have much information in it:
-             *
-             * "User @jsmith is not permitted to perform requested action."
-             *
-             * Update (11/11/2024):
-             *
-             * An {@code isDetailedMessageRequired} flag has been added to {@code PermissionException} to selectively return more
-             * specific error messages when the generic message (e.g. "User :guest is not permitted to perform requested action")
-             * lacks sufficient context. This approach aims to provide valuable permission-related details in cases where it
-             * could help users better understand their permission issues without exposing unnecessary internal information.
-             */
-            if (ex.isDetailedMessageRequired()) {
-                throw new WrappedResponse(error(Response.Status.UNAUTHORIZED, ex.getMessage()));
-            } else {
-                throw new WrappedResponse(error(Response.Status.UNAUTHORIZED,
-                        "User " + cmd.getRequest().getUser().getIdentifier() + " is not permitted to perform requested action."));
-            }
+            throw new WrappedResponse(permissionExceptionResponse(ex));
         } catch (InvalidFieldsCommandException ex) {
             throw new WrappedResponse(ex, badRequest(ex.getMessage(), ex.getFieldErrors()));
         } catch (InvalidCommandArgumentsException ex) {
@@ -966,7 +945,8 @@ public abstract class AbstractApiBean {
             throw new WrappedResponse(ex, conflict(ex.getMessage()));
         } catch (CommandException ex) {
             Logger.getLogger(AbstractApiBean.class.getName()).log(Level.SEVERE, "Error while executing command " + cmd, ex);
-            throw new WrappedResponse(ex, error(Status.INTERNAL_SERVER_ERROR, ex.getMessage()));
+            throw new WrappedResponse(ex, error(Status.INTERNAL_SERVER_ERROR,
+                    BundleUtil.getStringFromBundle("abstractApiBean.error.internalServerError")));
         }
     }
 
@@ -1175,7 +1155,37 @@ public abstract class AbstractApiBean {
     }
 
     protected Response permissionError( PermissionException pe ) {
-        return permissionError( pe.getMessage() );
+        return permissionError(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted"));
+    }
+
+    protected Response permissionExceptionResponse(PermissionException ex) {
+        String message = ex instanceof UserFacingPermissionException
+                ? ex.getMessage()
+                : BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted");
+        return error(Status.UNAUTHORIZED, message);
+    }
+
+    protected Response illegalCommandExceptionResponse(IllegalCommandException ex) {
+        boolean userFacing = ex instanceof UserFacingIllegalCommandException;
+        String message = userFacing
+                ? ex.getMessage()
+                : BundleUtil.getStringFromBundle("abstractApiBean.error.operationNotPermitted");
+        // for 8859 for api calls that try to update datasets with TOA out of compliance
+        // and when neither terms of use fields nor license are set
+        // these have been being returned as conflicts rather than 403  
+        if (userFacing && ex.getMessage().toLowerCase().contains("terms of use")){
+            return conflict(ex.getMessage());
+        }
+        return forbidden(message);
+    }
+
+    protected Response commandExceptionResponse(CommandException ex, Status status, String message) {
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof PermissionException) {
+                return forbidden(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted"));
+            }
+        }
+        return error(status, message);
     }
 
     protected Response permissionError( String message ) {
@@ -1200,6 +1210,20 @@ public abstract class AbstractApiBean {
                         .add(ApiConstants.STATUS_FIELD, ApiConstants.STATUS_ERROR)
                         .add(ApiConstants.MESSAGE_FIELD, msg ).build()
                 ).type(MediaType.APPLICATION_JSON_TYPE).build();
+    }
+
+    protected GuestbookResponse getGuestbookResponseFromBody(DataFile dataFile, String type, String jsonBody, User requestor) throws JsonParseException {
+        GuestbookResponse guestbookResponse = null;
+
+        if (dataFile != null && jsonBody != null && jsonBody.startsWith("{")) {
+            JsonObject guestbookResponseObj = JsonUtil.getJsonObject(jsonBody).getJsonObject("guestbookResponse");
+            guestbookResponse = gbRespSvc.initAPIGuestbookResponse(dataFile.getOwner(), dataFile, null, requestor);
+            guestbookResponse.setEventType(type);
+            // Parse custom question answers and validate them
+            jsonParser().parseGuestbookResponse(guestbookResponseObj, guestbookResponse);
+        }
+
+        return guestbookResponse;
     }
 }
 

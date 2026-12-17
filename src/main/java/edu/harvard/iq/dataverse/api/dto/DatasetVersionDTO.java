@@ -14,7 +14,7 @@ public class DatasetVersionDTO {
     // FIXME: Change to versionNumberMajor and versionNumberMinor? Some partial renaming of "minor" was done.
     Long versionNumber;
     Long versionMinorNumber;
-    long id;
+    Long id;
     VersionState versionState;
     String releaseDate;
     String releaseTime;
@@ -41,7 +41,9 @@ public class DatasetVersionDTO {
     String citation;
     LicenseDTO license;
     boolean inReview;
-    
+    String siteUrl;
+    String citationDate;
+
     Map<String,MetadataBlockDTO> metadataBlocks;
     List<FileMetadataDTO> fileMetadatas;
     List<FileDTO> files;
@@ -240,11 +242,11 @@ public class DatasetVersionDTO {
         this.versionMinorNumber = minorVersionNumber;
     }
 
-    public long getId() {
+    public Long getId() {
         return id;
     }
 
-    public void setId(long id) {
+    public void setId(Long id) {
         this.id = id;
     }
 
@@ -320,6 +322,23 @@ public class DatasetVersionDTO {
         //TODO: finish this
         return null;
     }
+    
+    public String getSiteUrl() {
+        return siteUrl;
+    }
+
+    public void setSiteUrl(String siteUrl) {
+        this.siteUrl = siteUrl;
+    }
+    
+    public String getCitationDate() {
+        return citationDate;
+    }
+
+    public void setCitationDate(String citationDate) {
+        this.citationDate = citationDate;
+    }
+    
 
     public String getVersionNote() {
         return versionNote;

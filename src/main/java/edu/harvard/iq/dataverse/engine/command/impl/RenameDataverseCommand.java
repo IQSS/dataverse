@@ -7,7 +7,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 
 /**
  *
@@ -28,7 +28,7 @@ public class RenameDataverseCommand extends AbstractCommand<Dataverse>{
 	@Override
 	public Dataverse execute(CommandContext ctxt) throws CommandException {
 		if ( newName.trim().isEmpty() ) {
-			throw new IllegalCommandException("Dataverse name cannot be empty", this);
+   throw new UserFacingIllegalCommandException("Dataverse name cannot be empty", this);
 		}
 		
 		renamed.setName(newName);

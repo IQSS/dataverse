@@ -28,13 +28,16 @@ public class UpdateTemplateFieldsCommand extends AbstractCommand<Template> {
     private final List<DatasetField> updatedFields;
     private  final Map<String, String> instructions;
     private final boolean replaceData;
+    private final String templateName;
 
-    public UpdateTemplateFieldsCommand(Template template, Dataverse dataverse,  List<DatasetField> updatedFields, Map<String, String> instructions, boolean replaceData, DataverseRequest request) {
+    public UpdateTemplateFieldsCommand(Template template, Dataverse dataverse, List<DatasetField> updatedFields,
+            Map<String, String> instructions, boolean replaceData, String templateName, DataverseRequest request) {
         super(request, dataverse);
         this.template = template;
         this.updatedFields = updatedFields;
         this.replaceData = replaceData;
         this.instructions = instructions;
+        this.templateName = templateName;
     }
 
     @Override
@@ -43,8 +46,11 @@ public class UpdateTemplateFieldsCommand extends AbstractCommand<Template> {
         Since this is a template we do not need to validate the incoming fields - that will occur if
         the template is used to create a new dataset.
         */
-                
+
         Template savedTemplate;
+        if (templateName != null) {
+            template.setName(templateName);
+        }
         updateTemplateFields(template);
         updateInstructions(template);
         savedTemplate = ctxt.templates().save(template);

@@ -9,7 +9,6 @@ import edu.harvard.iq.dataverse.harvest.client.HarvestingClient;
 import edu.harvard.iq.dataverse.ingest.IngestServiceBean;
 import edu.harvard.iq.dataverse.search.SolrSearchResult;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
-import edu.harvard.iq.dataverse.storageuse.StorageQuota;
 import edu.harvard.iq.dataverse.storageuse.StorageUseServiceBean;
 import edu.harvard.iq.dataverse.storageuse.UploadSessionQuotaLimit;
 import edu.harvard.iq.dataverse.util.FileSortFieldAndOrder;
@@ -33,6 +32,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
+import jakarta.ejb.Asynchronous;
 import jakarta.ejb.EJB;
 import jakarta.ejb.Stateless;
 import jakarta.ejb.TransactionAttribute;
@@ -55,6 +55,8 @@ public class DataFileServiceBean implements java.io.Serializable {
     private static final Logger logger = Logger.getLogger(DataFileServiceBean.class.getCanonicalName());
     @EJB
     DvObjectServiceBean dvObjectService;
+    @EJB
+    DataFileServiceBean self;
     @EJB
     PermissionServiceBean permissionService;
     @EJB
@@ -327,6 +329,32 @@ public class DataFileServiceBean implements java.io.Serializable {
                 + ";").getSingleResult();
     }
 
+    /**
+     * Finds FileMetadata entries for files that are potential thumbnail candidates
+     * (image/*, application/pdf, or geospatial tabular data) in a given dataset version.
+     * This query filters at the database level using the indexed contentType column,
+     * avoiding the need to load and iterate through all files in the dataset.
+     * Excludes restricted files and files where thumbnail generation has previously failed (previewImageFail = true).
+     *
+     * @param datasetVersionId the ID of the dataset version to search
+     * @return list of FileMetadata entries for thumbnail-candidate files
+     */
+    public List<FileMetadata> findThumbnailCandidateFileMetadatasByDatasetVersionId(Long datasetVersionId) {
+        String jpql = "SELECT fm FROM FileMetadata fm " +
+                "JOIN FETCH fm.dataFile df " +
+                "LEFT JOIN FETCH df.embargo " +
+                "WHERE fm.datasetVersion.id = :datasetVersionId " +
+                "AND (LOWER(df.contentType) LIKE 'image/%' " +
+                "OR LOWER(df.contentType) = 'application/pdf' " +
+                "OR LOWER(df.contentType) = 'application/zipped-shapefile') " +
+                "AND df.restricted = false " +
+                "AND (df.previewImageFail IS NULL OR df.previewImageFail = false) " +
+                // Same order as DatasetVersion.fileMetadatas (@OrderBy("label, id")).
+                "ORDER BY fm.label, fm.id";
+        return em.createQuery(jpql, FileMetadata.class)
+                .setParameter("datasetVersionId", datasetVersionId)
+                .getResultList();
+    }
     public FileMetadata findFileMetadata(Long fileMetadataId) {
         return em.find(FileMetadata.class, fileMetadataId);
     }
@@ -502,7 +530,7 @@ public class DataFileServiceBean implements java.io.Serializable {
         Object[] result;
 
         try {
-            result = (Object[]) em.createNativeQuery("SELECT t0.ID, t0.CREATEDATE, t0.INDEXTIME, t0.MODIFICATIONTIME, t0.PERMISSIONINDEXTIME, t0.PERMISSIONMODIFICATIONTIME, t0.PUBLICATIONDATE, t0.CREATOR_ID, t0.RELEASEUSER_ID, t0.PREVIEWIMAGEAVAILABLE, t1.CONTENTTYPE, t0.STORAGEIDENTIFIER, t1.FILESIZE, t1.INGESTSTATUS, t1.CHECKSUMVALUE, t1.RESTRICTED, t3.ID, t2.AUTHORITY, t2.IDENTIFIER, t1.CHECKSUMTYPE, t1.PREVIOUSDATAFILEID, t1.ROOTDATAFILEID, t0.AUTHORITY, T0.PROTOCOL, T0.IDENTIFIER, t2.PROTOCOL FROM DVOBJECT t0, DATAFILE t1, DVOBJECT t2, DATASET t3 WHERE ((t0.ID = " + id + ") AND (t0.OWNER_ID = t2.ID) AND (t2.ID = t3.ID) AND (t1.ID = t0.ID))").getSingleResult();
+            result = (Object[]) em.createNativeQuery("SELECT t0.ID, t0.CREATEDATE, t0.INDEXTIME, t0.MODIFICATIONTIME, t0.PERMISSIONINDEXTIME, t0.PERMISSIONMODIFICATIONTIME, t0.PUBLICATIONDATE, t0.CREATOR_ID, t0.RELEASEUSER_ID, t0.PREVIEWIMAGEAVAILABLE, t0.PREVIEWIMAGEFAIL, t1.CONTENTTYPE, t0.STORAGEIDENTIFIER, t1.FILESIZE, t1.INGESTSTATUS, t1.CHECKSUMVALUE, t1.RESTRICTED, t3.ID, t2.AUTHORITY, t2.IDENTIFIER, t1.CHECKSUMTYPE, t1.PREVIOUSDATAFILEID, t1.ROOTDATAFILEID, t0.AUTHORITY, T0.PROTOCOL, T0.IDENTIFIER, t2.PROTOCOL FROM DVOBJECT t0, DATAFILE t1, DVOBJECT t2, DATASET t3 WHERE ((t0.ID = " + id + ") AND (t0.OWNER_ID = t2.ID) AND (t2.ID = t3.ID) AND (t1.ID = t0.ID))").getSingleResult();
         } catch (Exception ex) {
             return null;
         }
@@ -567,37 +595,42 @@ public class DataFileServiceBean implements java.io.Serializable {
         if (previewAvailable != null) {
             dataFile.setPreviewImageAvailable(previewAvailable);
         }
-        
-        String contentType = (String) result[10];
+
+        Boolean previewFail = (Boolean) result[10];
+        if (previewFail != null) {
+            dataFile.setPreviewImageFail(previewFail);
+        }
+
+        String contentType = (String) result[11];
         
         if (contentType != null) {
             dataFile.setContentType(contentType);
         }
 
-        String storageIdentifier = (String) result[11];
+        String storageIdentifier = (String) result[12];
 
         if (storageIdentifier != null) {
             dataFile.setStorageIdentifier(storageIdentifier);
         }
 
-        Long fileSize = (Long) result[12];
+        Long fileSize = (Long) result[13];
 
         if (fileSize != null) {
             dataFile.setFilesize(fileSize);
         }
 
-        if (result[13] != null) {
-            String ingestStatusString = (String) result[13];
+        if (result[14] != null) {
+            String ingestStatusString = (String) result[14];
             dataFile.setIngestStatus(ingestStatusString.charAt(0));
         }
 
-        String md5 = (String) result[14];
+        String md5 = (String) result[15];
 
         if (md5 != null) {
             dataFile.setChecksumValue(md5);
         }
 
-        Boolean restricted = (Boolean) result[15];
+        Boolean restricted = (Boolean) result[16];
         if (restricted != null) {
             dataFile.setRestricted(restricted);
         }
@@ -607,11 +640,11 @@ public class DataFileServiceBean implements java.io.Serializable {
 
         
         // TODO: check for nulls
-        owner.setId((Long)result[16]);
-        owner.setAuthority((String)result[17]);
-        owner.setIdentifier((String)result[18]);
+        owner.setId((Long)result[17]);
+        owner.setAuthority((String)result[18]);
+        owner.setIdentifier((String)result[19]);
 
-        String checksumType = (String) result[19];
+        String checksumType = (String) result[20];
         if (checksumType != null) {
             try {
                 // In the database we store "SHA1" rather than "SHA-1".
@@ -622,32 +655,32 @@ public class DataFileServiceBean implements java.io.Serializable {
             }
         }
         
-        Long previousDataFileId = (Long) result[20];
+        Long previousDataFileId = (Long) result[21];
         if (previousDataFileId != null){
             dataFile.setPreviousDataFileId(previousDataFileId);
         }
         
-        Long rootDataFileId = (Long) result[21];
+        Long rootDataFileId = (Long) result[22];
         if (rootDataFileId != null){
             dataFile.setRootDataFileId(rootDataFileId);
-        } 
-        
-        String authority = (String) result[22];
+        }
+
+        String authority = (String) result[23];
         if (authority != null) {
             dataFile.setAuthority(authority);
         }
 
-        String protocol = (String) result[23];
+        String protocol = (String) result[24];
         if (protocol != null) {
             dataFile.setProtocol(protocol);
         }
 
-        String identifier = (String) result[24];
+        String identifier = (String) result[25];
         if (identifier != null) {
             dataFile.setIdentifier(identifier);
         }
-        
-        owner.setProtocol((String) result[25]);
+
+        owner.setProtocol((String) result[26]);
         
         dataFile.setOwner(owner);
 
@@ -883,6 +916,23 @@ public class DataFileServiceBean implements java.io.Serializable {
             throw new IllegalArgumentException("This DataFile object has been set to NOT MERGEABLE; please ensure a MERGEABLE object is passed to the save method.");
         } 
     }
+
+    /**
+     * Updates only the thumbnail status flags on a DataFile using a direct SQL UPDATE.
+     * This avoids loading the full entity graph when only two boolean columns need to change.
+     *
+     * @param fileId the data file ID
+     * @param previewImageAvailable the PREVIEWIMAGEAVAILABLE flag value
+     * @param previewImageFail the PREVIEWIMAGEFAIL flag value
+     */
+    public void updatePreviewImageFlags(Long fileId, boolean previewImageAvailable, boolean previewImageFail) {
+        em.createNativeQuery(
+                "UPDATE DVOBJECT SET PREVIEWIMAGEAVAILABLE = ?1, PREVIEWIMAGEFAIL = ?2, MODIFICATIONTIME = CURRENT_TIMESTAMP WHERE ID = ?3")
+                .setParameter(1, previewImageAvailable)
+                .setParameter(2, previewImageFail)
+                .setParameter(3, fileId)
+                .executeUpdate();
+    }
     
     private void msg(String m){
         System.out.println(m);
@@ -1056,15 +1106,11 @@ public class DataFileServiceBean implements java.io.Serializable {
         
         */
         
-        file = this.find(file.getId());
         if (ImageThumbConverter.isThumbnailAvailable(file)) {
-            file.setPreviewImageAvailable(true);
-            this.save(file);
+            updatePreviewImageFlags(file.getId(), true, false);
             return true;
         }
-        file.setPreviewImageFail(true);
-        file.setPreviewImageAvailable(false);
-        this.save(file);
+        updatePreviewImageFlags(file.getId(), false, true);
         return false;
     }
 
@@ -1342,6 +1388,102 @@ public class DataFileServiceBean implements java.io.Serializable {
         }
     }
     
+    public List<Long> selectFilesWithMissingSizes(List<String> accessibleDriverIds) {
+        if (accessibleDriverIds == null || accessibleDriverIds.isEmpty()) {
+            return new ArrayList<>();
+        }
+
+        StringBuilder queryStr = new StringBuilder();
+        queryStr.append("SELECT f.id FROM datafile f, dvobject o WHERE f.id = o.id AND (f.filesize IS NULL OR f.filesize = -1) AND (");
+
+        for (int i = 0; i < accessibleDriverIds.size(); i++) {
+            String driverId = accessibleDriverIds.get(i);
+            if (i > 0) {
+                queryStr.append(" OR ");
+            }
+            queryStr.append("(");
+            //ToDo - are there any systems where entries for the default store don't have the store id/separator? If not, this can be dropped. If so, perhaps we update via flyway?
+            if (driverId.equals(DataAccess.DEFAULT_STORAGE_DRIVER_IDENTIFIER)) {
+                queryStr.append("o.storageidentifier NOT LIKE '%").append(DataAccess.SEPARATOR).append("%' OR ");
+            }
+            queryStr.append("o.storageidentifier LIKE '").append(driverId).append(DataAccess.SEPARATOR).append("%')");
+        }
+        queryStr.append(") ORDER BY f.id");
+
+        Query query = em.createNativeQuery(queryStr.toString());
+
+        try {
+            return (List<Long>) query.getResultList().stream().map(o -> ((Number) o).longValue()).collect(Collectors.toList());
+        } catch (Exception ex) {
+            return new ArrayList<>();
+        }
+    }
+    
+
+    @Asynchronous
+    public void fixMissingFileSizes(List<Long> datafileIds) {
+        List<Long> failedIds = new ArrayList<>();
+        int batchSize = 25;
+        for (int i = 0; i < datafileIds.size(); i += batchSize) {
+            List<Long> batch = datafileIds.subList(i, Math.min(i + batchSize, datafileIds.size()));
+            try {
+                failedIds.addAll(self.fixMissingFileSizesBatch(batch));
+            } catch (Exception e) {
+                logger.severe("Batch processing failed unexpectedly: " + e.getMessage());
+                failedIds.addAll(batch);
+            }
+        }
+        if (failedIds.isEmpty()) {
+            logger.info("Finished repairing data files that were missing file sizes.");
+        } else {
+            logger.info("Finished repairing data files that were missing file sizes. Failed IDs: " + failedIds);
+        }
+    }
+
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public List<Long> fixMissingFileSizesBatch(List<Long> datafileIds) {
+        List<Long> failedIds = new ArrayList<>();
+        for (Long fileId : datafileIds) {
+            try {
+                fixMissingFileSizeInCurrentTransaction(fileId);
+            } catch (Exception e) {
+                logger.warning("Failed to fix missing file size for datafile id=" + fileId + ": " + e.getMessage());
+                failedIds.add(fileId);
+            }
+        }
+        return failedIds;
+    }
+
+    private void fixMissingFileSizeInCurrentTransaction(long fileId) throws IOException {
+        DataFile dataFile = find(fileId);
+
+        if (dataFile != null) {
+            String driverId = DataAccess.getStorageDriverFromIdentifier(dataFile.getStorageIdentifier());
+            if (StorageIO.isDataverseAccessible(driverId)) {
+                StorageIO<DataFile> storageIO = null;
+                try {
+                    storageIO = dataFile.getStorageIO();
+                    storageIO.open();
+                    long size = storageIO.getSize();
+                    if (size >= 0) {
+                        dataFile.setFilesize(size);
+                        save(dataFile);
+                        logger.fine("Fixed filesize for datafile id=" + fileId + ": " + size + " bytes.");
+                    } else {
+                        throw new IOException("storageIO.getSize() returned negative size: " + size);
+                    }
+                } finally {
+                    if (storageIO != null) {
+                        storageIO.closeInputStream();
+                    }
+                }
+            } else {
+                logger.warning("Skipping datafile id=" + fileId + " because storage driver " + driverId + " is not Dataverse accessible.");
+            }
+        } else {
+            logger.warning("DataFile id=" + fileId + ": No such DataFile!");
+        }
+    }
 
     public void finalizeFileDelete(Long dataFileId, String storageLocation) throws IOException {
         // Verify that the DataFile no longer exists: 
@@ -1481,15 +1623,12 @@ public class DataFileServiceBean implements java.io.Serializable {
      */
     public UploadSessionQuotaLimit getUploadSessionQuotaLimit(DvObjectContainer parent) {
         DvObjectContainer testDvContainer = parent; 
-        StorageQuota quota = testDvContainer.getStorageQuota();
+        Long quota = testDvContainer.getStorageQuota();
         while (quota == null && testDvContainer.getOwner() != null) {
             testDvContainer = testDvContainer.getOwner();
             quota = testDvContainer.getStorageQuota();
-            if (quota != null) {
-                break;
-            }
-        }    
-        if (quota == null || quota.getAllocation() == null) {
+        }
+        if (quota == null) {
             return null; 
         }
         
@@ -1498,7 +1637,7 @@ public class DataFileServiceBean implements java.io.Serializable {
         // DvObjectContainer on which the storage quota is defined:
         Long currentSize = currentStorageSizeInBytes(testDvContainer);
         
-        return new UploadSessionQuotaLimit(quota.getAllocation(), currentSize);
+        return new UploadSessionQuotaLimit(quota, currentSize);
     }
 
     public Long currentStorageSizeInBytes(DvObjectContainer dvObjectContainer) {
