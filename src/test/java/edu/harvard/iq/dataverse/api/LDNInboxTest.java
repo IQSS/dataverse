@@ -95,7 +95,7 @@ public class LDNInboxTest {
     @JvmSetting(key = JvmSettings.LINKEDDATANOTIFICATION_ALLOWED_HOSTS, value = "192.168.1.100")
     public void testAcceptMessage_ForbiddenIp() {
         // given
-        String remoteIp = "10.0.0.5";
+        String remoteIp = "192.168.1.10";
         when(httpRequest.getRemoteAddr()).thenReturn(remoteIp);
         String messageBody = createRelationshipAnnouncementMessage("https://doi.org/10.1234/test", datasetPid,
                 DATACITE_URI_PREFIX + "Cites");
