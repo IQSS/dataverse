@@ -921,7 +921,6 @@ public class Dataverse extends DvObjectContainer {
         return false;
     }
 
-    // in Dataverse.java
     @Override
     public Dataverse getOwner() {
         return (Dataverse) super.getOwner();
