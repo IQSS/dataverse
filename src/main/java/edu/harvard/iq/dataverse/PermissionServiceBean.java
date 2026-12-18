@@ -31,6 +31,8 @@ import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException
 import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.impl.PublishDatasetCommand;
 import edu.harvard.iq.dataverse.engine.command.impl.UpdateDatasetVersionCommand;
+import edu.harvard.iq.dataverse.globus.GlobusServiceBean;
+import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.workflow.PendingWorkflowInvocation;
 import edu.harvard.iq.dataverse.workflow.WorkflowServiceBean;
@@ -89,6 +91,9 @@ public class PermissionServiceBean {
 
     @EJB
     GroupServiceBean groupService;
+
+    @EJB
+    GlobusServiceBean globusService;
 
     @Inject
     DataverseSession session;
@@ -580,7 +585,7 @@ public class PermissionServiceBean {
 
         return count > 0;
     }
-    
+
     private void addGroupPermissionsFor(Set<RoleAssignee> ras, DvObject dvo, Set<Permission> permissions) {
         for (RoleAssignment asmnt : assignmentsFor(ras, dvo)) {
             permissions.addAll(asmnt.getRole().permissions());
@@ -878,8 +883,14 @@ public class PermissionServiceBean {
             else if (dataset.isLockedFor(DatasetLock.Reason.DcmUpload)) {
                 throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.editNotAllowed"), command);
             }
+            /**
+             * prod. patch 6.8: as an experiment, not locking datasets for edits while Globus uploads in progress:
+             */
             else if (dataset.isLockedFor(DatasetLock.Reason.GlobusUpload)) {
-                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.editNotAllowed"), command);
+                // ... but we'll keep it locked for edits unless the new, async task mgmt. is in use
+                if (!FeatureFlags.GLOBUS_USE_EXPERIMENTAL_ASYNC_FRAMEWORK.enabled()) {
+                    throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.editNotAllowed"), command);
+                }
             }
             else if (dataset.isLockedFor(DatasetLock.Reason.EditInProgress)) {
                 throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.editNotAllowed"), command);
@@ -905,7 +916,9 @@ public class PermissionServiceBean {
     }
     
     public void checkPublishDatasetLock(Dataset dataset, DataverseRequest dataverseRequest, Command command) throws IllegalCommandException {
-        if (dataset.isLocked()) {
+        // prod. patch 6.8:
+        boolean globusUploadInProgress = globusService.isUploadTaskInProgressForDataset(dataset.getId());
+        if (dataset.isLocked() || globusUploadInProgress) {
             if (dataset.isLockedFor(DatasetLock.Reason.Ingest)) {
                 throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
             }
@@ -924,7 +937,8 @@ public class PermissionServiceBean {
             else if (dataset.isLockedFor(DatasetLock.Reason.DcmUpload)) {
                 throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
             }
-            else if (dataset.isLockedFor(DatasetLock.Reason.GlobusUpload)) {
+            else if (dataset.isLockedFor(DatasetLock.Reason.GlobusUpload)
+                    || globusUploadInProgress) {
                 throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.message.locked.publishNotAllowed"), command);
             }
             else if (dataset.isLockedFor(DatasetLock.Reason.EditInProgress)) {
@@ -1163,11 +1177,11 @@ public class PermissionServiceBean {
         return Stream.concat(directAssignments, groupAssignments)
                 .collect(Collectors.toList());
     }
-    
+
     /**
      * Determines if a user can view a dataset version based on its release status
      * and the supplied Locally FAIR role assignees.
-     * 
+     *
      * @param req The request containing the user and Ip info (for IPgroups)
      * @param dvObject the dvObject that may have locallyFairAssignees
      * @return true if the user has locally FAIR access
@@ -1178,7 +1192,7 @@ public class PermissionServiceBean {
         if (locallyFairAssignees.isEmpty()) {
             return false;
         }
-        
+
         // Check if user is in the locally FAIR assignee list
         Set<RoleAssignee> userAndGroups = new HashSet<>(groupService.groupsFor(req));
         User user = req.getUser();
@@ -1188,13 +1202,13 @@ public class PermissionServiceBean {
             }
             userAndGroups.add(authUser);
         }
-        
+
         for (RoleAssignee ra : userAndGroups) {
             if (locallyFairAssignees.contains(ra.getIdentifier())) {
                 return true;
             }
         }
-        
+
         return false;
     }
 }
