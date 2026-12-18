@@ -21,7 +21,6 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.regex.Pattern;
 import jakarta.ejb.EJB;
 import jakarta.faces.application.FacesMessage;
 import jakarta.faces.component.UIComponent;
@@ -33,7 +32,6 @@ import jakarta.inject.Inject;
 import jakarta.inject.Named;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
-import org.apache.commons.lang3.StringUtils;
 
 
 /**
@@ -394,21 +392,15 @@ public class ManageGroupsPage implements java.io.Serializable {
         UIInput input = (UIInput) toValidate;
         input.setValid(true); // Optimistic approach
 
-        if ( context.getExternalContext().getRequestParameterMap().get("DO_GROUP_VALIDATION") != null
-                && !StringUtils.isEmpty(value) ) {
-
-            // cheap test - regex
-            if (! Pattern.matches("^[a-zA-Z0-9\\_\\-]+$", value) ) {
-                input.setValid(false);
-                context.addMessage(toValidate.getClientId(),
-                    new FacesMessage(FacesMessage.SEVERITY_ERROR, "", BundleUtil.getStringFromBundle("dataverse.permissions.explicitGroupEditDialog.groupIdentifier.invalid")));
-
-            } else if ( explicitGroupService.findInOwner(dataverse.getId(), value) != null ) {
-                // Ok, see that the alias is not taken
-                input.setValid(false);
-                context.addMessage(toValidate.getClientId(),
-                    new FacesMessage(FacesMessage.SEVERITY_ERROR, "", BundleUtil.getStringFromBundle("dataverse.permissions.explicitGroupEditDialog.groupIdentifier.taken")));
-            }
+        if (!ExplicitGroup.isValidGroupAliasInOwner(value)) {
+            input.setValid(false);
+            context.addMessage(toValidate.getClientId(),
+                new FacesMessage(FacesMessage.SEVERITY_ERROR, "", BundleUtil.getStringFromBundle("dataverse.permissions.explicitGroupEditDialog.groupIdentifier.invalid")));
+        } else if (explicitGroupService.findInOwner(dataverse.getId(), value) != null) {
+            // Ok, see that the alias is not taken
+            input.setValid(false);
+            context.addMessage(toValidate.getClientId(),
+                new FacesMessage(FacesMessage.SEVERITY_ERROR, "", BundleUtil.getStringFromBundle("dataverse.permissions.explicitGroupEditDialog.groupIdentifier.taken")));
         }
     }
 

@@ -1685,7 +1685,12 @@ public class Dataverses extends AbstractApiBean {
             @PathParam("identifier") String dvIdtf) {
         return response(req -> {
             ExplicitGroupProvider prv = explicitGroupSvc.getProvider();
-            ExplicitGroup newGroup = dto.apply(prv.makeGroup());
+            ExplicitGroup newGroup;
+            try {
+                newGroup = dto.apply(prv.makeGroup());
+            } catch (IllegalArgumentException ex) {
+                return badRequest(ex.getMessage());
+            }
 
             newGroup = execCommand(new CreateExplicitGroupCommand(req, findDataverseOrDie(dvIdtf), newGroup));
 
