@@ -1466,8 +1466,18 @@ Retrieve Guestbook Responses for a Guestbook
 
 For more about guestbooks, see :ref:`dataset-guestbooks` in the User Guide.
 
-In order to retrieve the Guestbook Responses for a Guestbook within a Dataverse collection, you must know the ID if the Guestbook. This API also supports pagination by passing a page limit and an optional offset (starting point). The resulting Json will include 'Next' and 'Prev' urls for navigation as well as the total number of responses.
-The resulting Json will be more detailed than that of the :ref:`download-guestbook-api` CSV response file by including Guestbook metadata as well as Guestbook Response metadata.
+In order to retrieve the Guestbook Responses for a Guestbook within a Dataverse collection, you must know the ID if the Guestbook. This API also supports pagination by passing a page limit and an optional offset (starting point). The resulting Json will include the total number of responses as `responseCount`.
+The Responses can be sorted by specifying one of the following in query parameter 'sort' and 'order':
+
+* ``dataset``: Dataset title
+* ``type``: Event Type
+* ``file``: File Name
+* ``name``: Entered Name
+* ``date``: Response Date (Default)
+
+To sort in reverse order you can add ``&order=desc``.
+
+The resulting Json will be more detailed than that of the :ref:`download-guestbook-api` CSV response file by including Guestbook metadata. The response list will include the id of the guestbook response along with the textual fields required to populate the UI. This included all the fields that can be sorted on as well as the custom question responses.
 
 .. note:: See :ref:`curl-examples-and-environment-variables` if you are unfamiliar with the use of ``export`` below.
 
@@ -1478,14 +1488,14 @@ The resulting Json will be more detailed than that of the :ref:`download-guestbo
   export ID=1
 
   curl -H  "X-Dataverse-key:$API_TOKEN" "$SERVER_URL/api/guestbooks/$ID/responses"
-  curl -H  "X-Dataverse-key:$API_TOKEN" "$SERVER_URL/api/guestbooks/$ID/responses?limit10&offset=0"
+  curl -H  "X-Dataverse-key:$API_TOKEN" "$SERVER_URL/api/guestbooks/$ID/responses?limit10&offset=0&sort=file&order=asc"
 
 The fully expanded example above (without environment variables) looks like this:
 
 .. code-block:: bash
 
   curl -H "X-Dataverse-key:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" "https://demo.dataverse.org/api/guestbooks/1/responses"
-  curl -H "X-Dataverse-key:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" "https://demo.dataverse.org/api/guestbooks/1/responses?limit10&offset=0"
+  curl -H "X-Dataverse-key:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" "https://demo.dataverse.org/api/guestbooks/1/responses?limit10&offset=0&sort=type&order=desc"
 
 .. _collection-attributes-api:
   
@@ -1505,6 +1515,7 @@ The following attributes are supported:
 * ``filePIDsEnabled`` ("true" or "false") Restricted to use by a superuser account or a user with the ActAsSuperuser permission on the collection and only when the :ref:`:AllowEnablingFilePIDsPerCollection <:AllowEnablingFilePIDsPerCollection>` setting is true. Enables or disables registration of file-level PIDs in datasets within the collection (overriding the instance-wide setting).
 * ``requireFilesToPublishDataset`` ("true" or "false") Restricted to use by a superuser account or a user with the ActAsSuperuser permission on the collection. Defines if Dataset version needs files in order to be published or submitted for review.  If not set the determination will be made through inheritance by checking the owners of this collection. Publishing by a superuser account or a user with the ActAsSuperuser permission on the collection will not be blocked.
 * ``allowedDatasetTypes`` Restricted to use by a superuser account or a user with the ActAsSuperuser permission on the collection. By default "dataset" is implied. Pass a comma-separated list of dataset types (e.g. "dataset,software"). You cannot unset this attribute so if you want to delete a dataset type, set ``allowedDatasetTypes`` to a dataset type you won't be deleting. See also :ref:`dataset-types`.
+* ``guestbookRoot``
 
 See also :ref:`update-dataverse-api`.
 
