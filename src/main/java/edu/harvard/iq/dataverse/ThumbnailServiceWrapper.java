@@ -191,6 +191,12 @@ public class ThumbnailServiceWrapper implements java.io.Serializable  {
         }
         DataFile thumbnailFile = dataset.getThumbnailFile();
 
+        boolean canViewUnpublished = permissionService.on(dataset).has(Permission.ViewUnpublishedDataset);
+        if (thumbnailFile != null && !DatasetUtil.isThumbnailFileVisible(thumbnailFile, canViewUnpublished)) {
+            this.dvobjectThumbnailsMap.put(datasetId, "");
+            return null;
+        }
+
         if (thumbnailFile == null) {
 
             boolean hasDatasetLogo = false;
@@ -208,11 +214,11 @@ public class ThumbnailServiceWrapper implements java.io.Serializable  {
             // If no other logo we attempt to auto-select via the optimized, native
             // query-based method
             // from the DatasetVersionService:
-            if (!hasDatasetLogo && datasetVersionService.getThumbnailByVersionId(versionId) == null) {
+            if (!hasDatasetLogo && (!autoselect || datasetVersionService.getThumbnailByVersionId(versionId) == null)) {
                 return null;
             }
         }
-        String url = SystemConfig.getDataverseSiteUrlStatic() + "/api/datasets/" + dataset.getId() + "/logo";
+        String url = dataset.getThumbnailUrl();
         logger.fine("getDatasetCardImageAsUrl: " + url);
         this.dvobjectThumbnailsMap.put(datasetId,url);
         return url;

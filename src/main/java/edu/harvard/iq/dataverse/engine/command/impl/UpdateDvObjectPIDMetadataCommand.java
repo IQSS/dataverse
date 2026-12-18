@@ -12,7 +12,6 @@ import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.PermissionException;
 import edu.harvard.iq.dataverse.pidproviders.PidProvider;
 import edu.harvard.iq.dataverse.pidproviders.PidUtil;
-import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import java.sql.Timestamp;
 import java.util.Collections;
@@ -26,7 +25,7 @@ import java.util.Date;
 @RequiredPermissions({})
 public class UpdateDvObjectPIDMetadataCommand extends AbstractVoidCommand {
 
-    private final Dataset target;
+    private Dataset target;
 
     public UpdateDvObjectPIDMetadataCommand(Dataset target, DataverseRequest aRequest) {
         super(aRequest, target);
@@ -37,8 +36,8 @@ public class UpdateDvObjectPIDMetadataCommand extends AbstractVoidCommand {
     protected void executeImpl(CommandContext ctxt) throws CommandException {
 
 
-        if (!(getUser() instanceof AuthenticatedUser) || !getUser().isSuperuser()) {
-            throw new PermissionException(BundleUtil.getStringFromBundle("datasets.api.updatePIDMetadata.auth.mustBeSuperUser"),
+        if (!ctxt.permissions().isSuperuserOn(getUser(), target)) {
+            throw new PermissionException(BundleUtil.getStringFromBundle("datasets.api.updatePIDMetadata.auth.mustBeScopedSuperuser"),
                     this, Collections.singleton(Permission.EditDataset), target);
         }
         if (!this.target.isReleased()){
@@ -53,8 +52,7 @@ public class UpdateDvObjectPIDMetadataCommand extends AbstractVoidCommand {
             Boolean doiRetString = pidProvider.updateIdentifier(target);
             if (doiRetString) {
                 target.setGlobalIdCreateTime(new Timestamp(new Date().getTime()));
-                ctxt.em().merge(target);
-                ctxt.em().flush();
+                target = ctxt.em().merge(target);
                 // When updating, we want to traverse through files even if the dataset itself
                 // didn't need updating.
                 boolean isFilePIDsEnabled = ctxt.systemConfig().isFilePIDsEnabledForCollection(target.getOwner());
@@ -75,8 +73,6 @@ public class UpdateDvObjectPIDMetadataCommand extends AbstractVoidCommand {
                         doiRetString = pidProvider.updateIdentifier(df);
                         if (doiRetString) {
                             df.setGlobalIdCreateTime(new Timestamp(new Date().getTime()));
-                            ctxt.em().merge(df);
-                            ctxt.em().flush();
                         }
                     }
                 }

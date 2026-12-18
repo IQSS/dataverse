@@ -30,9 +30,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
-import jakarta.json.Json;
+
+import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import jakarta.json.JsonArrayBuilder;
 import jakarta.persistence.*;
+import org.eclipse.persistence.annotations.BatchFetch;
+import org.eclipse.persistence.annotations.BatchFetchType;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.NotBlank;
 
@@ -80,7 +83,7 @@ import jakarta.validation.constraints.NotBlank;
 public class DataFile extends DvObject implements Comparable {
     private static final Logger logger = Logger.getLogger(DatasetPage.class.getCanonicalName());
     private static final long serialVersionUID = 1L;
-    public static final String TARGET_URL = "/file.xhtml?persistentId=";
+    public static final String TARGET_URL = "/citation?persistentId=";
     public static final char INGEST_STATUS_NONE = 65;
     public static final char INGEST_STATUS_SCHEDULED = 66;
     public static final char INGEST_STATUS_INPROGRESS = 67;
@@ -218,6 +221,7 @@ public class DataFile extends DvObject implements Comparable {
     */
     
     @OneToMany(mappedBy = "dataFile", cascade = {CascadeType.REMOVE, CascadeType.MERGE, CascadeType.PERSIST})
+    @BatchFetch(BatchFetchType.IN)
     private List<DataTable> dataTables;
     
     @OneToMany(mappedBy = "dataFile", cascade = {CascadeType.REMOVE, CascadeType.MERGE, CascadeType.PERSIST})
@@ -227,9 +231,11 @@ public class DataFile extends DvObject implements Comparable {
     private List<IngestReport> ingestReports;
     
     @OneToOne(mappedBy = "dataFile", cascade = {CascadeType.REMOVE, CascadeType.MERGE, CascadeType.PERSIST})
+    @BatchFetch(BatchFetchType.IN)
     private IngestRequest ingestRequest;
     
     @OneToMany(mappedBy = "dataFile", orphanRemoval = true, cascade = {CascadeType.REMOVE, CascadeType.MERGE, CascadeType.PERSIST})
+    @BatchFetch(BatchFetchType.IN)
     private List<DataFileTag> dataFileTags;
     
     @OneToMany(mappedBy="dataFile", cascade={CascadeType.REMOVE, CascadeType.MERGE, CascadeType.PERSIST})
@@ -247,11 +253,31 @@ public class DataFile extends DvObject implements Comparable {
     inverseJoinColumns = @JoinColumn(name = "authenticated_user_id"))
     private List<AuthenticatedUser> fileAccessRequesters;
 
-    
-    public List<FileAccessRequest> getFileAccessRequests(){
-        return fileAccessRequests;
+    public List<FileAccessRequest> getFileAccessRequests() {
+        return getFileAccessRequests(0, 0);
     }
-    
+
+    /**
+     * Get Requests with pagination option
+     * @param numResultsPerPageRequested
+     * @param paginationStart starts at 1
+     * @return
+     */
+    public List<FileAccessRequest> getFileAccessRequests(int numResultsPerPageRequested, int paginationStart) {
+        if (numResultsPerPageRequested < 1 || paginationStart < 1) {
+            return fileAccessRequests;
+        } else {
+            int startIndex = (paginationStart - 1) * numResultsPerPageRequested;
+            int endIndex = startIndex + numResultsPerPageRequested;
+            if (startIndex >= fileAccessRequests.size()) {
+                return List.of();
+            } else if (endIndex > fileAccessRequests.size()) {
+                endIndex = fileAccessRequests.size();
+            }
+            return fileAccessRequests.subList(startIndex, endIndex);
+        }
+    }
+
     public List<FileAccessRequest> getFileAccessRequests(FileAccessRequest.RequestState state){
         return fileAccessRequests.stream().filter(far -> far.getState() == state).collect(Collectors.toList());
     }
@@ -271,10 +297,12 @@ public class DataFile extends DvObject implements Comparable {
     private char ingestStatus = INGEST_STATUS_NONE; 
     
     @OneToOne(mappedBy = "thumbnailFile")
+    @BatchFetch(BatchFetchType.IN)
     private Dataset thumbnailForDataset;
 
     @ManyToOne
     @JoinColumn(name="embargo_id")
+    @BatchFetch(BatchFetchType.IN)
     private Embargo embargo;
 
     public Embargo getEmbargo() {
@@ -287,6 +315,7 @@ public class DataFile extends DvObject implements Comparable {
 
     @ManyToOne
     @JoinColumn(name="retention_id")
+    @BatchFetch(BatchFetchType.IN)
     private Retention retention;
 
     public Retention getRetention() {
@@ -426,7 +455,7 @@ public class DataFile extends DvObject implements Comparable {
         
         List<DataFileTag> currentDataTags = this.getTags();
 
-        JsonArrayBuilder builder = Json.createArrayBuilder();
+        JsonArrayBuilder builder = JsonUtil.createArrayBuilder();
         
         if ( (currentDataTags == null)||(currentDataTags.isEmpty())){
             return builder;
@@ -527,22 +556,44 @@ public class DataFile extends DvObject implements Comparable {
         return null;
     }
     
+    public String getFriendlyOriginalFileSize() {
+        Long size = (getOriginalFileSize()==null) ? filesize : getOriginalFileSize();
+        return getFriendlySize(size);
+    }
+
+    // Should only be used when working with draft versions (since it will get the draft name)
     public String getOriginalFileName() {
+        return getOriginalFileName(getFileMetadata());
+    }
+
+    // Version-aware name
+    public String getOriginalFileName(FileMetadata fileMetadata) {
         if (isTabularData()) {
             DataTable dataTable = getDataTable();
             if (dataTable != null) {
                 return dataTable.getOriginalFileName() != null ? dataTable.getOriginalFileName()
-                        : getDerivedOriginalFileName();
+                        : getDerivedOriginalFileName(fileMetadata.getLabel());
             }
         }
         return null;
     }
 
     
-    private String getDerivedOriginalFileName() {
-        FileMetadata fm = getFileMetadata();
-        String filename = fm.getLabel();
-        String originalExtension = FileUtil.generateOriginalExtension(getOriginalFileFormat());
+    public String getDerivedOriginalFileName() {
+        return getDerivedOriginalFileName(getFileMetadata().getLabel());
+    }
+
+    /*
+     * Derives the original (as deposited) file name from the given label, e.g.
+     * the label of the FileMetadata of a specific version, which may differ
+     * from the latest one.
+     */
+    public String getDerivedOriginalFileName(String filename) {
+        String originalFormat = getOriginalFileFormat();
+        if (filename == null || originalFormat == null) {
+            return filename;
+        }
+        String originalExtension = FileUtil.generateOriginalExtension(originalFormat);
         String extensionToRemove = StringUtil.substringIncludingLast(filename, ".");
         if (StringUtil.nonEmpty(extensionToRemove)) {
             return filename.replaceAll(extensionToRemove + "$", originalExtension);
@@ -574,7 +625,21 @@ public class DataFile extends DvObject implements Comparable {
     public String getFriendlyType() {
         return FileUtil.getUserFriendlyFileType(this);
     }
-    
+
+    /*
+     * The user-friendly type to display for this file: the type of the original
+     * (as deposited) file for ingested tabular files, falling back to the type
+     * of the ingested file if the original format is not known; the type of the
+     * file itself for all other files.
+     */
+    public String getFriendlyOriginalType() {
+        String originalType = getOriginalFormatLabel();
+        if (originalType == null || originalType.isEmpty() || originalType.equals("UNKNOWN")) {
+            return getFriendlyType();
+        }
+        return originalType;
+    }
+
     @Override
     public Dataset getOwner() {
         return (Dataset) super.getOwner();
@@ -689,8 +754,12 @@ public class DataFile extends DvObject implements Comparable {
      * @return 
      */
     public String getFriendlySize() {
-        if (filesize != null) {
-            return FileSizeChecker.bytesToHumanReadable(filesize);
+        return getFriendlySize(filesize);
+    }
+    
+    private String getFriendlySize(Long size) {
+        if (size != null) {
+            return FileSizeChecker.bytesToHumanReadable(size);
         } else {
             return BundleUtil.getStringFromBundle("file.sizeNotAvailable");
         }
@@ -847,6 +916,15 @@ public class DataFile extends DvObject implements Comparable {
         }
 
         this.fileAccessRequests.add(request);
+    }
+
+    public List<FileAccessRequest> getAccessRequestsForAssignee(RoleAssignee roleAssignee) {
+        if (this.fileAccessRequests == null) {
+            return null;
+        }
+
+        return this.fileAccessRequests.stream()
+                .filter(fileAccessRequest -> fileAccessRequest.getRequester().equals(roleAssignee)).toList();
     }
 
     public FileAccessRequest getAccessRequestForAssignee(RoleAssignee roleAssignee) {
@@ -1185,6 +1263,19 @@ public class DataFile extends DvObject implements Comparable {
         }
         return inDeaccessionedVersions; // since any published version would have already returned
     }
+
+    public boolean isUnpublishedDraftFile() {
+        if (this.getDraftFileMetadata() != null) {
+            for (FileMetadata fmd : getFileMetadatas()) {
+                if (fmd.getDatasetVersion().isReleased()) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
     public boolean isInDatasetVersion(DatasetVersion version) {
         for (FileMetadata fmd : getFileMetadatas()) {
             if (fmd.getDatasetVersion().equals(version)) {
@@ -1192,5 +1283,21 @@ public class DataFile extends DvObject implements Comparable {
             }
         }
         return false;
+    }
+
+    public FileMetadata getLatestReleasedFileMetadata() {
+        if (getOwner() == null || getFileMetadatas() == null) {
+            return null;
+        }
+        for (DatasetVersion datasetVersion : getOwner().getVersions()) {
+            if (datasetVersion.isReleased()) {
+                for (FileMetadata fileMetadata : getFileMetadatas()) {
+                    if (fileMetadata.getDatasetVersion().equals(datasetVersion)) {
+                        return fileMetadata;
+                    }
+                }
+            }
+        }
+        return null;
     }
 } // end of class

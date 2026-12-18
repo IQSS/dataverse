@@ -13,7 +13,6 @@ import jakarta.ejb.TransactionAttribute;
 import jakarta.ejb.TransactionAttributeType;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
-import jakarta.json.Json;
 import jakarta.json.JsonArray;
 import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonObject;
@@ -70,10 +69,10 @@ import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.settings.JvmSettings;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 import edu.harvard.iq.dataverse.util.FileUtil;
-import edu.harvard.iq.dataverse.util.StringUtil;
 import edu.harvard.iq.dataverse.util.SystemConfig;
 import edu.harvard.iq.dataverse.util.URLTokenUtil;
 import edu.harvard.iq.dataverse.util.UrlSignerUtil;
+import edu.harvard.iq.dataverse.util.signing.ApiSigningSecretServiceBean;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -88,6 +87,8 @@ public class GlobusServiceBean implements java.io.Serializable {
     protected DatasetServiceBean datasetSvc;
     @EJB
     protected SettingsServiceBean settingsSvc;
+    @EJB
+    protected transient ApiSigningSecretServiceBean signingSecretSvc;
     @Inject
     DataverseSession session;
     @Inject
@@ -223,7 +224,7 @@ public class GlobusServiceBean implements java.io.Serializable {
         permissions.setPath(endpoint.getBasePath() + "/");
         permissions.setPermissions("rw");
         
-        JsonObjectBuilder response = Json.createObjectBuilder();
+        JsonObjectBuilder response = JsonUtil.createObjectBuilder();
         //Try to create the directory (202 status) if it does not exist (502-already exists)
         int mkDirStatus = makeDirs(endpoint, dataset);
         if (!(mkDirStatus== 202 || mkDirStatus == 502)) {
@@ -257,7 +258,7 @@ public class GlobusServiceBean implements java.io.Serializable {
         response.add("status", requestPermStatus);
         if (requestPermStatus == 201) {
             String driverId = dataset.getEffectiveStorageDriverId();
-            JsonObjectBuilder paths = Json.createObjectBuilder();
+            JsonObjectBuilder paths = JsonUtil.createObjectBuilder();
             for (int i = 0; i < numberOfPaths; i++) {
                 String storageIdentifier = DataAccess.getNewStorageIdentifier(driverId);
                 int lastIndex = Math.max(storageIdentifier.lastIndexOf("/"), storageIdentifier.lastIndexOf(":"));
@@ -429,7 +430,7 @@ public class GlobusServiceBean implements java.io.Serializable {
         String driverId = dataset.getEffectiveStorageDriverId();
         JsonArray endpoints = GlobusAccessibleStore.getReferenceEndpointsWithPaths(driverId);
 
-        JsonObjectBuilder fileMap = Json.createObjectBuilder();
+        JsonObjectBuilder fileMap = JsonUtil.createObjectBuilder();
         referencedFiles.forEach(value -> {
             if (value.getValueType() != ValueType.STRING) {
                 throw new JsonParsingException("ReferencedFiles must be strings", null);
@@ -776,13 +777,12 @@ public class GlobusServiceBean implements java.io.Serializable {
                     + "/globusDownloadParameters?locale=" + localeCode + "&downloadId=" + downloadId;
 
         }
-        if (apiToken != null) {
-            callback = UrlSignerUtil.signUrl(callback, 5, apiToken.getAuthenticatedUser().getUserIdentifier(),
-                    HttpMethod.GET,
-                    JvmSettings.API_SIGNING_SECRET.lookupOptional().orElse("") + apiToken.getTokenString());
-        } else {
+        if (apiToken == null) {
             // Shouldn't happen
             logger.warning("Unable to get api token for user: " + user.getIdentifier());
+        } else {
+            callback = UrlSignerUtil.signUrl(callback, 5, apiToken.getAuthenticatedUser().getUserIdentifier(),
+                    HttpMethod.GET, signingSecretSvc.getSigningKey(apiToken.getTokenString()));
         }
         appUrl = appUrl + "&callback=" + Base64.getEncoder().encodeToString(StringUtils.getBytesUtf8(callback));
 
@@ -1138,7 +1138,7 @@ public class GlobusServiceBean implements java.io.Serializable {
         JsonArray newfilesJsonArray = newfilesJsonObject.getJsonArray("files");
         logger.fine("Size: " + newfilesJsonArray.size());
         logger.fine("Val: " + JsonUtil.prettyPrint(newfilesJsonArray.getJsonObject(0)));
-        JsonArrayBuilder addFilesJsonData = Json.createArrayBuilder();
+        JsonArrayBuilder addFilesJsonData = JsonUtil.createArrayBuilder();
 
         for (JsonObject fileJsonObject : filesJsonArray.getValuesAs(JsonObject.class)) {
 
@@ -1158,10 +1158,10 @@ public class GlobusServiceBean implements java.io.Serializable {
             if (newfileJsonObject != null) {
                 logger.fine("List Size: " + newfileJsonObject.size());
                 // if (!newfileJsonObject.get(0).getString("hash").equalsIgnoreCase("null")) {
-                JsonPatch patch = Json.createPatchBuilder()
+                JsonPatch patch = JsonUtil.createPatchBuilder()
                         .add("/md5Hash", newfileJsonObject.get(0).getString("hash")).build();
                 fileJsonObject = patch.apply(fileJsonObject);
-                patch = Json.createPatchBuilder()
+                patch = JsonUtil.createPatchBuilder()
                         .add("/mimeType", newfileJsonObject.get(0).getString("mime")).build();
                 fileJsonObject = patch.apply(fileJsonObject);
                 // If we already know the size of this file on the Globus end, 
@@ -1170,8 +1170,8 @@ public class GlobusServiceBean implements java.io.Serializable {
                 if (fileSizeMap != null && fileSizeMap.get(fileId) != null) {
                     Long uploadedFileSize = fileSizeMap.get(fileId);
                     myLogger.info("Found size for file " + fileId + ": " + uploadedFileSize + " bytes");
-                    patch = Json.createPatchBuilder()
-                            .add("/fileSize", Json.createValue(uploadedFileSize)).build();
+                    patch = JsonUtil.createPatchBuilder()
+                            .add("/fileSize", JsonUtil.createValue(uploadedFileSize)).build();
                     fileJsonObject = patch.apply(fileJsonObject);
                 } else {
                     logger.fine("No file size entry found for file "+fileId);
@@ -1491,7 +1491,7 @@ public class GlobusServiceBean implements java.io.Serializable {
 
         JsonArrayBuilder filesObject = (JsonArrayBuilder) completableFuture.get();
         
-        JsonObject output = Json.createObjectBuilder().add("files", filesObject).build();
+        JsonObject output = JsonUtil.createObjectBuilder().add("files", filesObject).build();
 
         return output;
 
@@ -1772,7 +1772,7 @@ public class GlobusServiceBean implements java.io.Serializable {
                     return;
                 }
 
-                JsonArrayBuilder filesJsonArrayBuilder = Json.createArrayBuilder();
+                JsonArrayBuilder filesJsonArrayBuilder = JsonUtil.createArrayBuilder();
 
                 for (ExternalFileUploadInProgress pendingFile : fileUploadsInProgress) {
                     String jsonInfoString = pendingFile.getFileInfo();

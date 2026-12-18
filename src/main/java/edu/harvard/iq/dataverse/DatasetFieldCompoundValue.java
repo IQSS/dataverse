@@ -27,7 +27,6 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.Strings;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
 
@@ -177,12 +176,13 @@ public class DatasetFieldCompoundValue implements Serializable {
                 if (StringUtils.isBlank(format)) {
                     format = "#VALUE";
                 }
+
                 String sanitizedValue = childDatasetField.getDatasetFieldType().isSanitizeHtml() ? MarkupChecker.sanitizeBasicHTML(childDatasetField.getValue()) :  childDatasetField.getValue();
                 if (!childDatasetField.getDatasetFieldType().isSanitizeHtml() && childDatasetField.getDatasetFieldType().isEscapeOutputText()){
-                    sanitizedValue = MarkupChecker.stripAllTags(sanitizedValue);
+                    sanitizedValue = MarkupChecker.plainTextWithAllTagsStripped(sanitizedValue);
                 }
                 //if a series of child values is comma delimited we want to strip off the final entry's comma
-                if (format.equals("#VALUE, ")) fixTrailingComma = true;
+                if (format.trim().equals("#VALUE,")) fixTrailingComma = true;
                 
                 // replace the special values in the format (note: we replace #VALUE last since we don't
                 // want any issues if the value itself has #NAME in it)
@@ -247,9 +247,17 @@ public class DatasetFieldCompoundValue implements Serializable {
             keyVal = entry.getKey();
             oldValue = entry.getValue();
         }
-
+        
+        String newValue = oldValue; 
+        
         if (keyVal != null && oldValue != null && oldValue.length() >= 2) {
-            String newValue = oldValue.substring(0, oldValue.length() - 2);
+        //To take into account both versions of the tsv for display value
+            if (oldValue.endsWith(", ")) {
+                newValue = oldValue.substring(0, oldValue.length() - 2);
+            } else if (oldValue.endsWith(",")) {
+                newValue = oldValue.substring(0, oldValue.length() - 1);
+            }
+         
             mapIn.replace(keyVal, oldValue, newValue);
         }
 

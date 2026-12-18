@@ -7,10 +7,12 @@ import edu.harvard.iq.dataverse.authorization.Permission;
 
 import static edu.harvard.iq.dataverse.dataverse.DataverseUtil.validateDataverseMetadataExternally;
 
+import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
 import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 
 import java.util.ArrayList;
@@ -54,25 +56,26 @@ public class UpdateDataverseCommand extends AbstractWriteDataverseCommand {
 
     @Override
     protected Dataverse innerExecute(CommandContext ctxt) throws IllegalCommandException {
+        boolean isScopedSuperuser = ctxt.permissions().isSuperuserOn(getUser(), dataverse);
         // Perform any optional validation steps, if defined:
         if (ctxt.systemConfig().isExternalDataverseValidationEnabled()) {
             // For admins, an override of the external validation step may be enabled:
-            if (!(getUser().isSuperuser() && ctxt.systemConfig().isExternalValidationAdminOverrideEnabled())) {
+            if (!(isScopedSuperuser && ctxt.systemConfig().isExternalValidationAdminOverrideEnabled())) {
                 String executable = ctxt.systemConfig().getDataverseValidationExecutable();
                 boolean result = validateDataverseMetadataExternally(dataverse, executable, getRequest());
 
                 if (!result) {
                     String rejectionMessage = ctxt.systemConfig().getDataverseUpdateValidationFailureMsg();
-                    throw new IllegalCommandException(rejectionMessage, this);
+                    throw new UserFacingIllegalCommandException(rejectionMessage, this);
                 }
             }
         }
-        if (!getUser().isSuperuser() && updatedDataverseDTO != null) {
+        if (!(isScopedSuperuser) && updatedDataverseDTO != null) {
             // default if not set
             if (updatedDataverseDTO.getDatasetFileCountLimit() == null) {
                 updatedDataverseDTO.setDatasetFileCountLimit(dataverse.getDatasetFileCountLimit());
             } else if (updatedDataverseDTO.getDatasetFileCountLimit() != dataverse.getDatasetFileCountLimit()) {
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("file.dataset.error.set.file.count.limit"), this);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("file.dataset.error.set.file.count.limit"), this);
             }
         }
 
@@ -87,7 +90,8 @@ public class UpdateDataverseCommand extends AbstractWriteDataverseCommand {
         // This check is not recursive as all the values just report the immediate parent
         if (!oldDvType.equals(dataverse.getDataverseType())
                 || !oldDvName.equals(dataverse.getName())
-                || !oldDvAlias.equals(dataverse.getAlias())) {
+                || !oldDvAlias.equals(dataverse.getAlias())
+                || !oldDv.getLocallyFAIRRoleAssigneeIdentifiers().equals(dataverse.getLocallyFAIRRoleAssigneeIdentifiers())) {
             datasetsReindexRequired = true;
         }
 
@@ -131,6 +135,9 @@ public class UpdateDataverseCommand extends AbstractWriteDataverseCommand {
         }
         if (dto.getDatasetFileCountLimit() != null) {
             dataverse.setDatasetFileCountLimit(dto.getDatasetFileCountLimit());
+        }
+        if (dto.getGuestbookRoot() != null) {
+            dataverse.setGuestbookRoot(dto.getGuestbookRoot());
         }
     }
 

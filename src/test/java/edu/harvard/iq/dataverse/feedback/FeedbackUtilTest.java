@@ -1,17 +1,6 @@
 package edu.harvard.iq.dataverse.feedback;
 
-import edu.harvard.iq.dataverse.ControlledVocabularyValue;
-import edu.harvard.iq.dataverse.DataFile;
-import edu.harvard.iq.dataverse.DataFileCategory;
-import edu.harvard.iq.dataverse.DataFileTag;
-import edu.harvard.iq.dataverse.Dataset;
-import edu.harvard.iq.dataverse.DatasetFieldType;
-import edu.harvard.iq.dataverse.DatasetVersion;
-import edu.harvard.iq.dataverse.Dataverse;
-import edu.harvard.iq.dataverse.DataverseContact;
-import edu.harvard.iq.dataverse.DataverseSession;
-import edu.harvard.iq.dataverse.DvObject;
-import edu.harvard.iq.dataverse.FileMetadata;
+import edu.harvard.iq.dataverse.*;
 import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
 import edu.harvard.iq.dataverse.dataset.DatasetTypeServiceBean;
 import edu.harvard.iq.dataverse.license.LicenseServiceBean;
@@ -20,26 +9,26 @@ import edu.harvard.iq.dataverse.mocks.MocksFactory;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 import edu.harvard.iq.dataverse.util.json.JsonParseException;
 import edu.harvard.iq.dataverse.util.json.JsonParser;
-import java.io.File;
+import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import java.io.IOException;
-import java.io.StringReader;
-import java.nio.file.Files;
-import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import jakarta.json.Json;
+
 import jakarta.json.JsonObject;
-import jakarta.json.JsonReader;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
-import org.junit.jupiter.api.Test;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
+
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class FeedbackUtilTest {
 
@@ -57,6 +46,7 @@ public class FeedbackUtilTest {
     private static final SettingsServiceBean settingsService = Mockito.mock(SettingsServiceBean.class);
     private static final LicenseServiceBean licenseService = Mockito.mock(LicenseServiceBean.class);
     private static final DatasetTypeServiceBean datasetTypeService = Mockito.mock(DatasetTypeServiceBean.class);
+    private static final TemplateServiceBean templateService = Mockito.mock(TemplateServiceBean.class);
     private static final String systemEmail = "support@librascholar.edu";
     private static final boolean weKnowHowToCreateMockAuthenticatedUsers = false;
 
@@ -140,29 +130,18 @@ public class FeedbackUtilTest {
         }
         compoundSingleType.setChildDatasetFieldTypes(childTypes);
 
-        File datasetVersionJson = new File("src/test/resources/json/dataset-finch1.json");
-        String datasetVersionAsJson = new String(Files.readAllBytes(Paths.get(datasetVersionJson.getAbsolutePath())));
+        JsonObject json1 = JsonUtil.getJsonObjectFromFile("src/test/resources/json/dataset-finch1.json");
 
-        JsonReader jsonReader1 = Json.createReader(new StringReader(datasetVersionAsJson));
-        JsonObject json1 = jsonReader1.readObject();
-
-        JsonParser jsonParser = new JsonParser(datasetFieldTypeSvc, null, settingsService, licenseService, datasetTypeService);
+        JsonParser jsonParser = new JsonParser(datasetFieldTypeSvc, null, settingsService, licenseService, datasetTypeService, templateService);
         dsVersion = jsonParser.parseDatasetVersion(json1.getJsonObject("datasetVersion"));
 
-        File datasetVersionJson2 = new File("tests/data/datasetContacts1.json");
-        String datasetVersionAsJson2 = new String(Files.readAllBytes(Paths.get(datasetVersionJson2.getAbsolutePath())));
+        JsonObject json12 = JsonUtil.getJsonObjectFromFile("tests/data/datasetContacts1.json");
 
-        JsonReader jsonReader12 = Json.createReader(new StringReader(datasetVersionAsJson2));
-        JsonObject json12 = jsonReader12.readObject();
-
-        JsonParser jsonParser2 = new JsonParser(datasetFieldTypeSvc, null, settingsService, licenseService, datasetTypeService);
+        JsonParser jsonParser2 = new JsonParser(datasetFieldTypeSvc, null, settingsService, licenseService, datasetTypeService, templateService);
         dsVersion2 = jsonParser2.parseDatasetVersion(json12.getJsonObject("datasetVersion"));
 
-        File datasetVersionJsonNoContacts = new File("tests/data/datasetNoContacts.json");
-        String datasetVersionAsJsonNoContacts = new String(Files.readAllBytes(Paths.get(datasetVersionJsonNoContacts.getAbsolutePath())));
-        JsonReader jsonReaderNoContacts = Json.createReader(new StringReader(datasetVersionAsJsonNoContacts));
-        JsonObject jsonNoContacts = jsonReaderNoContacts.readObject();
-        JsonParser jsonParserNoContacts = new JsonParser(datasetFieldTypeSvc, null, settingsService, licenseService, datasetTypeService);
+        JsonObject jsonNoContacts = JsonUtil.getJsonObjectFromFile("tests/data/datasetNoContacts.json");
+        JsonParser jsonParserNoContacts = new JsonParser(datasetFieldTypeSvc, null, settingsService, licenseService, datasetTypeService, templateService);
         dsVersionNoContacts = jsonParserNoContacts.parseDatasetVersion(jsonNoContacts.getJsonObject("datasetVersion"));
 
         FeedbackUtil justForCodeCoverage = new FeedbackUtil();
@@ -264,6 +243,48 @@ public class FeedbackUtilTest {
         System.out.println("vvvvvvvvvvvvvvvvvvvvvvvvvvvvvv");
         System.out.println("ACTUAL:\n\n" + feedback.getBody());
         assertEquals(expected, feedback.getBody());
+    }
+
+    @Test
+    public void testGatherFeedbackOnDatasetUsesLatestReleasedVersionWhenDraftExists() {
+        Dataset dataset = new Dataset();
+        DatasetVersion.VersionState originalVersionState = dsVersion2.getVersionState();
+        dsVersion2.setVersionState(DatasetVersion.VersionState.RELEASED);
+        dsVersion2.setDataset(dataset);
+        dataset.setVersions(Arrays.asList(dsVersion2));
+        DatasetVersion releasedVersion = dsVersion2.cloneDatasetVersion();
+        dsVersion2.setDataset(null);
+        dsVersion2.setVersionState(originalVersionState);
+        releasedVersion.setVersionState(DatasetVersion.VersionState.RELEASED);
+        releasedVersion.setDataset(dataset);
+        dataset.setVersions(Arrays.asList(releasedVersion));
+        DatasetVersion draftVersion = releasedVersion.cloneDatasetVersion();
+        draftVersion.setVersionState(DatasetVersion.VersionState.DRAFT);
+
+        String draftTitle = "Unpublished draft title";
+        draftVersion.getDatasetFields().stream()
+                .filter(field -> DatasetFieldConstant.title.equals(field.getDatasetFieldType().getName()))
+                .findFirst().orElseThrow().getDatasetFieldValues().get(0).setValue(draftTitle);
+        String draftContactName = "Unpublished Draft Contact";
+        draftVersion.getDatasetFields().stream()
+                .filter(field -> DatasetFieldConstant.datasetContact.equals(field.getDatasetFieldType().getName()))
+                .findFirst().orElseThrow().getDatasetFieldCompoundValues().get(0).getChildDatasetFields().stream()
+                .filter(field -> DatasetFieldConstant.datasetContactName.equals(field.getDatasetFieldType().getName()))
+                .findFirst().orElseThrow().getDatasetFieldValues().get(0).setValue(draftContactName);
+
+        draftVersion.setDataset(dataset);
+        dataset.setVersions(Arrays.asList(draftVersion, releasedVersion));
+        dataset.setProtocol("doi");
+        dataset.setAuthority("10.7910/DVN");
+        dataset.setIdentifier("TJCLKP");
+        dataset.setOwner(new Dataverse());
+
+        Feedback feedback = FeedbackUtil.gatherFeedback(dataset, dataverseSessionNull, "nice dataset", "Let's talk!", systemAddress, userEmail, baseUrl, installationBrandName, supportTeamName, true);
+
+        assertTrue(feedback.getBody().contains("Darwin's Finches"));
+        assertTrue(feedback.getBody().contains("Hello Tom Brady and Homer Simpson"));
+        assertFalse(feedback.getBody().contains(draftTitle));
+        assertFalse(feedback.getBody().contains(draftContactName));
     }
 
     @Test
@@ -381,6 +402,116 @@ public class FeedbackUtilTest {
         System.out.println("body:\n\n" + feedback.getBody());
         assertEquals(expectedBody, feedback.getBody());
 
+    }
+
+    @Test
+    public void testGatherFeedbackOnFileUsesLatestReleasedDatasetContacts() {
+        Dataset dataset = new Dataset();
+        DatasetVersion.VersionState originalVersionState = dsVersion2.getVersionState();
+        dsVersion2.setVersionState(DatasetVersion.VersionState.RELEASED);
+        dsVersion2.setDataset(dataset);
+        dataset.setVersions(Arrays.asList(dsVersion2));
+        DatasetVersion fileVersion = dsVersion2.cloneDatasetVersion();
+        dsVersion2.setDataset(null);
+        dsVersion2.setVersionState(originalVersionState);
+        fileVersion.setVersionState(DatasetVersion.VersionState.RELEASED);
+        fileVersion.setDataset(dataset);
+        setFirstDatasetFieldValue(fileVersion, DatasetFieldConstant.title, "Historical dataset title");
+        setFirstDatasetContactValue(fileVersion, DatasetFieldConstant.datasetContactName, "Historical Contact");
+        setFirstDatasetContactValue(fileVersion, DatasetFieldConstant.datasetContactEmail, "historical@example.edu");
+
+        DatasetVersion latestReleasedVersion = fileVersion.cloneDatasetVersion();
+        latestReleasedVersion.setVersionState(DatasetVersion.VersionState.RELEASED);
+        latestReleasedVersion.setDataset(dataset);
+        setFirstDatasetFieldValue(latestReleasedVersion, DatasetFieldConstant.title, "Latest released dataset title");
+        setFirstDatasetContactValue(latestReleasedVersion, DatasetFieldConstant.datasetContactName, "Latest Released Contact");
+        setFirstDatasetContactValue(latestReleasedVersion, DatasetFieldConstant.datasetContactEmail, "latest-released@example.edu");
+
+        DatasetVersion draftVersion = latestReleasedVersion.cloneDatasetVersion();
+        draftVersion.setVersionState(DatasetVersion.VersionState.DRAFT);
+        draftVersion.setDataset(dataset);
+        setFirstDatasetFieldValue(draftVersion, DatasetFieldConstant.title, "Unpublished draft dataset title");
+        setFirstDatasetContactValue(draftVersion, DatasetFieldConstant.datasetContactName, "Unpublished Draft Contact");
+        setFirstDatasetContactValue(draftVersion, DatasetFieldConstant.datasetContactEmail, "draft@example.edu");
+        dataset.setVersions(Arrays.asList(draftVersion, latestReleasedVersion, fileVersion));
+
+        FileMetadata fileMetadata = new FileMetadata();
+        fileMetadata.setDatasetVersion(fileVersion);
+        fileMetadata.setLabel("historical-file.txt");
+        DataFile dataFile = new DataFile();
+        dataFile.setId(42L);
+        fileMetadata.setDataFile(dataFile);
+        dataFile.setFileMetadatas(Arrays.asList(fileMetadata));
+        dataFile.setOwner(dataset);
+
+        dataset.setProtocol("doi");
+        dataset.setAuthority("10.7910/DVN");
+        dataset.setIdentifier("TJCLKP");
+
+        Feedback feedback = FeedbackUtil.gatherFeedback(dataFile, dataverseSessionNull, "nice file", "Let's talk!", systemAddress, userEmail, baseUrl, installationBrandName, supportTeamName, false);
+
+        assertTrue(feedback.getToEmail().contains("latest-released@example.edu"));
+        assertFalse(feedback.getToEmail().contains("historical@example.edu"));
+        assertFalse(feedback.getToEmail().contains("draft@example.edu"));
+        assertTrue(feedback.getBody().contains("Hello Latest Released Contact"));
+        assertFalse(feedback.getBody().contains("Historical Contact"));
+        assertFalse(feedback.getBody().contains("Unpublished Draft Contact"));
+        assertTrue(feedback.getBody().contains("Latest released dataset title"));
+        assertFalse(feedback.getBody().contains("Historical dataset title"));
+        assertFalse(feedback.getBody().contains("Unpublished draft dataset title"));
+        assertTrue(feedback.getBody().contains("historical-file.txt"));
+    }
+
+    @Test
+    public void testGatherFeedbackOnDeaccessionedDatasetAndFileUsesGenericContactGreeting() {
+        Dataset dataset = new Dataset();
+        Dataset previousDataset = dsVersion2.getDataset();
+        dsVersion2.setDataset(dataset);
+        dataset.setVersions(Arrays.asList(dsVersion2));
+        DatasetVersion deaccessionedVersion;
+        try {
+            deaccessionedVersion = dsVersion2.cloneDatasetVersion();
+        } finally {
+            dsVersion2.setDataset(previousDataset);
+        }
+        deaccessionedVersion.setVersionState(DatasetVersion.VersionState.DEACCESSIONED);
+        deaccessionedVersion.setDataset(dataset);
+        dataset.setVersions(Arrays.asList(deaccessionedVersion));
+        dataset.setProtocol("doi");
+        dataset.setAuthority("10.7910/DVN");
+        dataset.setIdentifier("TJCLKP");
+
+        FileMetadata fileMetadata = new FileMetadata();
+        fileMetadata.setDatasetVersion(deaccessionedVersion);
+        fileMetadata.setLabel("deaccessioned-file.txt");
+        DataFile dataFile = new DataFile();
+        dataFile.setId(42L);
+        fileMetadata.setDataFile(dataFile);
+        dataFile.setFileMetadatas(Arrays.asList(fileMetadata));
+        dataFile.setOwner(dataset);
+
+        Feedback datasetFeedback = FeedbackUtil.gatherFeedback(dataset, dataverseSessionNull, "nice dataset", "Let's talk!", systemAddress, userEmail, baseUrl, installationBrandName, supportTeamName, false);
+        Feedback fileFeedback = FeedbackUtil.gatherFeedback(dataFile, dataverseSessionNull, "nice file", "Let's talk!", systemAddress, userEmail, baseUrl, installationBrandName, supportTeamName, false);
+
+        for (Feedback feedback : Arrays.asList(datasetFeedback, fileFeedback)) {
+            assertTrue(feedback.getBody().contains("Hello Dataset Contacts,"));
+            assertFalse(feedback.getBody().contains("Tom Brady"));
+            assertFalse(feedback.getBody().contains("Homer Simpson"));
+        }
+    }
+
+    private void setFirstDatasetContactValue(DatasetVersion version, String fieldName, String value) {
+        version.getDatasetFields().stream()
+                .filter(field -> DatasetFieldConstant.datasetContact.equals(field.getDatasetFieldType().getName()))
+                .findFirst().orElseThrow().getDatasetFieldCompoundValues().get(0).getChildDatasetFields().stream()
+                .filter(field -> fieldName.equals(field.getDatasetFieldType().getName()))
+                .findFirst().orElseThrow().getDatasetFieldValues().get(0).setValue(value);
+    }
+
+    private void setFirstDatasetFieldValue(DatasetVersion version, String fieldName, String value) {
+        version.getDatasetFields().stream()
+                .filter(field -> fieldName.equals(field.getDatasetFieldType().getName()))
+                .findFirst().orElseThrow().getDatasetFieldValues().get(0).setValue(value);
     }
 
     @Test

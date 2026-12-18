@@ -12,7 +12,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -58,7 +58,7 @@ public class GetLinkingDataverseListCommand extends AbstractCommand<List<Dataver
         User requestUser = (User) getRequest().getUser();
         AuthenticatedUser authUser;
         if (!requestUser.isAuthenticated()) {
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataverse.link.user"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataverse.link.user"), this);
         } else {
             authUser = (AuthenticatedUser) requestUser;
         }

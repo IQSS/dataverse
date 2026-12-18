@@ -6,28 +6,36 @@ import edu.harvard.iq.dataverse.DataverseServiceBean;
 import edu.harvard.iq.dataverse.MetadataBlockServiceBean;
 import edu.harvard.iq.dataverse.actionlogging.ActionLogServiceBean;
 import edu.harvard.iq.dataverse.util.BundleUtil;
-import jakarta.json.Json;
+import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import jakarta.json.JsonObject;
-import jakarta.json.JsonReader;
 import jakarta.ws.rs.core.Response;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.io.File;
-import java.io.StringReader;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @ExtendWith(MockitoExtension.class)
 public class DatasetFieldServiceApiTest {
+
+    @TempDir
+    Path tempDir;
 
     @Mock
     private ActionLogServiceBean actionLogSvc;
@@ -121,12 +129,11 @@ public class DatasetFieldServiceApiTest {
 
         Path resourceDirectory = Paths.get("src/test/resources/tsv/whitespace-test.tsv");
         File testfile = new File(resourceDirectory.toFile().getAbsolutePath());
-        JsonReader jsonReader;
+        JsonObject jsonObject;
         try (Response response = api.loadDatasetFields(testfile)) {
             assertEquals(200, response.getStatus());
-            jsonReader = Json.createReader(new StringReader(response.getEntity().toString()));
+            jsonObject = JsonUtil.getJsonObject(response.getEntity().toString());
         }
-        JsonObject jsonObject = jsonReader.readObject();
 
         final List<String> metadataNames = jsonObject.getJsonObject("data").getJsonArray("added")
             .getValuesAs(e -> e.asJsonObject().getString("name"));
@@ -141,5 +148,88 @@ public class DatasetFieldServiceApiTest {
             .doesNotContain("whitespaceDemoOne ")
             .doesNotContain("CV1 ")
             .doesNotContain(" CV2");
+    }
+
+    @Test
+    public void testLoadLanguagePropertyFileAcceptsFlatPropertiesFile() throws IOException {
+        Path languageDirectory = tempDir.resolve("languages");
+        Path zipFile = createZip("language.properties");
+
+        withLanguageDirectory(languageDirectory, () -> {
+            try (Response response = api.loadLanguagePropertyFile(zipFile.toFile())) {
+                assertEquals(200, response.getStatus());
+            }
+        });
+
+        assertTrue(Files.exists(languageDirectory.resolve("language.properties")));
+    }
+
+    @Test
+    public void testLoadLanguagePropertyFileRejectsNonPropertiesFile() throws IOException {
+        Path languageDirectory = tempDir.resolve("languages");
+        Path zipFile = createZip("payload.txt");
+
+        withLanguageDirectory(languageDirectory, () -> {
+            try (Response response = api.loadLanguagePropertyFile(zipFile.toFile())) {
+                assertEquals(400, response.getStatus());
+            }
+        });
+
+        assertFalse(Files.exists(languageDirectory.resolve("payload.txt")));
+    }
+
+    @Test
+    public void testLoadLanguagePropertyFileRejectsNestedFilesBeforeExtracting() throws IOException {
+        Path languageDirectory = tempDir.resolve("languages");
+        Path zipFile = createZip("valid.properties", "nested/invalid.properties");
+
+        withLanguageDirectory(languageDirectory, () -> {
+            try (Response response = api.loadLanguagePropertyFile(zipFile.toFile())) {
+                assertEquals(400, response.getStatus());
+            }
+        });
+
+        assertFalse(Files.exists(languageDirectory.resolve("valid.properties")));
+    }
+
+    @Test
+    public void testLoadLanguagePropertyFileReturnsPathErrorForTraversalEntry() throws IOException {
+        Path languageDirectory = tempDir.resolve("languages");
+        Path zipFile = createZip("../outside.properties");
+
+        withLanguageDirectory(languageDirectory, () -> {
+            try (Response response = api.loadLanguagePropertyFile(zipFile.toFile())) {
+                assertEquals(400, response.getStatus());
+                assertEquals("The zip file includes an illegal file path", response.getEntity());
+            }
+        });
+
+        assertFalse(Files.exists(tempDir.resolve("outside.properties")));
+    }
+
+    private Path createZip(String... entryNames) throws IOException {
+        Path zipFile = tempDir.resolve("languages.zip");
+        try (ZipOutputStream output = new ZipOutputStream(Files.newOutputStream(zipFile))) {
+            for (String entryName : entryNames) {
+                output.putNextEntry(new ZipEntry(entryName));
+                output.write("key=value".getBytes());
+                output.closeEntry();
+            }
+        }
+        return zipFile;
+    }
+
+    private void withLanguageDirectory(Path languageDirectory, Runnable action) {
+        String oldLanguageDirectory = System.getProperty("dataverse.lang.directory");
+        System.setProperty("dataverse.lang.directory", languageDirectory.toString());
+        try {
+            action.run();
+        } finally {
+            if (oldLanguageDirectory == null) {
+                System.clearProperty("dataverse.lang.directory");
+            } else {
+                System.setProperty("dataverse.lang.directory", oldLanguageDirectory);
+            }
+        }
     }
 }
