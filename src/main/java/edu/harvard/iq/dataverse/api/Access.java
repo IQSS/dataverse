@@ -138,7 +138,9 @@ public class Access extends AbstractApiBean {
     private static final String DEFAULT_BUNDLE_NAME = "dataverse_files.zip";
     private static final int DEFAULT_GUESTBOOK_RESPONSE_SIGNEDURL_TIMEOUT_MINUTES = 1;
     private static final int DEFAULT_GUESTBOOK_RESPONSE_EXTERNAL_TOOL_TIMEOUT_MINUTES = 60;
-    //@EJB
+    private static final String IMAGE_THUMB = "imageThumb";
+    private static final String FORMAT = "format";
+    private static final String ORIGINAL = "original";
 
     @GET
     @AuthRequired
@@ -149,7 +151,7 @@ public class Access extends AbstractApiBean {
                                      @Parameter(description = "Data file id or persistent identifier.", required = true)
                                      @PathParam("fileId") String fileId,
                                      @Parameter(description = "Citation format to return.")
-                                     @PathParam("format") String formatString,
+                                     @PathParam(FORMAT) String formatString,
                                      @Parameter(description = "Dataset version, such as 1.0, :draft, :latest, or :latest-published. If omitted, uses :latest.", required = false)
                                      @QueryParam("version") String version) {
 
@@ -398,7 +400,7 @@ public class Access extends AbstractApiBean {
 
         if (df.isTabularData()) {
             String originalMimeType = df.getDataTable().getOriginalFileFormat();
-            dInfo.addServiceAvailable(new OptionalAccessService("original", originalMimeType, "format=original","Saved original (" + originalMimeType + ")"));
+            dInfo.addServiceAvailable(new OptionalAccessService(ORIGINAL, originalMimeType, "format=original","Saved original (" + originalMimeType + ")"));
             dInfo.addServiceAvailable(new OptionalAccessService("tabular", "text/tab-separated-values", "format=tab", "Tabular file in native format"));
             dInfo.addServiceAvailable(new OptionalAccessService("R", "application/x-rlang-transport", "format=RData", "Data in R format"));
             dInfo.addServiceAvailable(new OptionalAccessService("preprocessed", "application/json", "format=prep", "Preprocessed data in JSON"));
@@ -426,13 +428,13 @@ public class Access extends AbstractApiBean {
             logger.fine("is download service supported? key=" + key + ", value=" + value);
             // The loop goes through all query params (e.g. including key, gbrecs, persistentId, etc. )
             // So we need to identify when a service is being called and then let checkIfServiceSupportedAndSetConverter see if the required one exists
-            if (key.equals("imageThumb") || key.equals("format") || key.equals("variables") || key.equals("noVarHeader")) {
+            if (key.equals(IMAGE_THUMB) || key.equals(FORMAT) || key.equals("variables") || key.equals("noVarHeader")) {
                 serviceRequested = true;
                 //In the dataset file table context a user is allowed to select original as the format
                 //for download
                 // if the dataset has tabular files - it should not be applied to instances 
                 // where the file selected is not tabular see #6972
-                if("format".equals(key) && "original".equals(value) && !df.isTabularData()) {
+                if(FORMAT.equals(key) && ORIGINAL.equals(value) && !df.isTabularData()) {
                     serviceRequested = false;
                     break;
                 }
@@ -1305,7 +1307,7 @@ public class Access extends AbstractApiBean {
         Boolean getOrig = false;
         for (String key : uriInfo.getQueryParameters().keySet()) {
             String value = uriInfo.getQueryParameters().getFirst(key);
-            if ("format".equals(key) && "original".equals(value)) {
+            if (FORMAT.equals(key) && ORIGINAL.equals(value)) {
                 getOrig = true;
             }
         }
@@ -2287,8 +2289,11 @@ public class Access extends AbstractApiBean {
             }
 
             // Check if we are downloading a thumbnail image which doesn't require a guestbook response
-            boolean imageThumb = uriInfo.getQueryParameters().containsKey("imageThumb");
-            if (imageThumb) {
+            // Must have qp "imageThumb(true)"; Must be downloading only 1 file; And that file must be the thumbnail for the dataset (owner of the data file)
+            boolean imageThumb = authorizedFiles.size() == 1 && uriInfo.getQueryParameters().containsKey(IMAGE_THUMB) &&
+                    (uriInfo.getQueryParameters().getFirst(IMAGE_THUMB).equalsIgnoreCase("true") || // &imageThumb=true
+                            uriInfo.getQueryParameters().getFirst(IMAGE_THUMB).isEmpty()); // &imageThumb
+            if (imageThumb && ds.equals(authorizedFiles.get(0).getThumbnailForDataset())) {
                 return false;
             }
 
