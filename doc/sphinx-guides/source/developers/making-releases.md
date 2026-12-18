@@ -65,9 +65,13 @@ Do the same for Solr by checking <https://solr.apache.org/downloads.html>. That 
 
 For PostgreSQL, sysadmins running Dataverse are usually not prevented from upgrading to the latest minor PostgreSQL version. Often, they receive updates through a Linux package manager. That said, it's good to check <https://www.postgresql.org/support/versioning/> from time to time to see when the major version is going EOL.
 
-## Push Back Milestones on Pull Requests That Missed the Train
+## Push Back Milestones on Pull Requests and Issues That Missed the Train
 
-As the code freeze date approaches, work with the team to decided which pull requests won't make the cut, and bump them to the next release. Don't worry. There will be [another train](https://github.com/IQSS/dataverse/milestones). 🚂
+As the code freeze date approaches, work with the team to decide which pull requests won't make the cut, and bump them to the next release. Don't worry. There will be [another train](https://github.com/IQSS/dataverse/milestones). 🚂
+
+```{note}
+When you bump a pull request to the next milestone, bump the issues it closes at the same time. A pull request and its issues should always have the same milestone.
+```
 
 (declare-code-freeze)=
 ## Declare a Code Freeze
@@ -192,7 +196,7 @@ If you are making a regular release, return to the parent pom and make the follo
 
 Test the changes in Docker. Note that you will have to build the base image manually. See {ref}`base-image-build-instructions`.
 
-If you are making a regular release, you can refer to <https://github.com/IQSS/dataverse/pull/12710> as an example of the changes described above. Make a pull request. Make sure tests are passing. Have someone approve it. Once we have collectively decided to go forward with the release, merge the pull request.
+If you are making a regular release, you can refer to <https://github.com/IQSS/dataverse/pull/12710> as an example of the changes described above. Make a pull request. Make sure tests are passing. Have someone approve it. Once we have collectively decided to go forward with the release, merge the pull request and delete the branch.
 
 If you are making a hotfix release, `<base.image.version>` should already be set to `${revision}`. If so, leave it alone. Go ahead and do the normal bumping of version numbers described above. Make the pull request against the "master" branch. Put it through review and QA, including merging. Do not delete the branch after merging because we will later merge it into the "develop" branch to pick up the hotfix. More on this later.
 
@@ -214,6 +218,8 @@ Don't worry about style and quality test failures such as these:
 
 It's ok to skip code review.
 
+After merging, do **not** delete the "develop" branch, even though GitHub offers a "Delete branch" button.
+
 When merging the pull request, be sure to choose "create a merge commit" and not "squash and merge" or "rebase and merge". We suspect that choosing squash or rebase may have led to [lots of merge conflicts](https://github.com/IQSS/dataverse/pull/11647#issuecomment-3085289132) when we tried to perform this "merge develop to master" step, forcing us to [re-do](https://docs.google.com/document/d/1oit6LLDUWpNpV_uWveOMvdwDsaUey-74ehvzCZp1f3k/edit?usp=sharing) the previous release before we could proceed with the current release.
 
 If this is a hotfix release, skip this whole "merge develop to master" step (the "develop" branch is not involved until later).
@@ -229,6 +235,8 @@ If the GitHub UI tells you there would be merge conflicts, something has gone ho
 Often someone is making sure that the proper milestone (e.g. 6.10.1) is being applied to pull requests and issues, but sometimes this falls between the cracks.
 
 Check for merged pull requests that have no milestone by going to <https://github.com/IQSS/dataverse/pulls> and entering [is:pr is:merged no:milestone](https://github.com/IQSS/dataverse/pulls?q=is%3Apr+is%3Amerged+no%3Amilestone) as a query. If you find any, first check if those pull requests are against open pull requests. If so, do nothing. Otherwise, add the milestone to the pull request and any issues it closes. This includes the "merge develop into master" pull request above.
+
+Also check that the issues closed by each pull request in the milestone have the same milestone as the pull request. Issues should be bumped together with their pull request, but they sometimes get left behind.
 
 (build-guides)=
 ## Build the Guides for the Release
@@ -246,6 +254,12 @@ Make sure the guides directory appears in the expected location such as <https:/
 Go to <https://github.com/IQSS/dataverse/actions/workflows/generate_war_file.yml> click "run workflow". For a regular release, change the branch to "master". For a hotfix release, use whatever branch name is used for the hotfix. Leave the custom label blank and click "run workflow". This will create an action that should result in a zip file. Inside that zip is another zip that contains the war file. Download it.
 
 The build number will appear in `/api/info/version` (along with the commit mentioned above) from a running installation (e.g. `{"version":"6.10.1","build":"master-300d5b5"}`).
+
+## Deploy Final Release on Demo
+
+<span class="label label-success pull-left">Dedicated Issue</span>&nbsp;
+
+Do this immediately after building the war file above. You already did the hard work of deploying a release candidate to <https://demo.dataverse.org>. It should be relatively straightforward to undeploy the release candidate and deploy the final release.
 
 ## Build Installer (dvinstall-VERSION.zip)
 
@@ -344,17 +358,11 @@ Wait for checks to complete. The new base image hasn't been published yet, but t
 
 Put the pull request through code review, like usual.
 
-Give it a milestone of the next release, the one **after** the one we're working on. Once the pull request has been approved, merge it. It should be the first PR merged of the next release.
+Give it a milestone of the next release, the one **after** the one we're working on. Once the pull request has been approved, merge it and delete the branch. It should be the first PR merged of the next release.
 
 For more background, see {ref}`base-image-supported-tags`. For an example, see <https://github.com/IQSS/dataverse/pull/10896>
 
 For a hotfix, we will do this later and in a different branch. See below.
-
-## Deploy Final Release on Demo
-
-<span class="label label-success pull-left">Dedicated Issue</span>&nbsp;
-
-Above you already did the hard work of deploying a release candidate to <https://demo.dataverse.org>. It should be relatively straightforward to undeploy the release candidate and deploy the final release.
 
 (update-schemaspy)=
 ## Update SchemaSpy
@@ -368,10 +376,6 @@ Then get the attention of the core team and ask someone to put it on the guides 
 Consider updating [the thread](https://groups.google.com/g/dataverse-community/c/f95DQU-wlVM/m/cvUp3E9OBgAJ) on the mailing list once the update is in place.
 
 See also {ref}`schemaspy`.
-
-## Add the Release to the Dataverse Roadmap
-
-If <https://www.iq.harvard.edu/roadmap-dataverse-project> shows a list of releases, add it to.
 
 ## Announce the Release
 
@@ -391,7 +395,7 @@ Make a new branch off the hotfix branch. You can call it something like "6.7.1-m
 
 In that branch, do the {ref}`base_image_post_release` step you skipped above. Now is the time.
 
-Create a pull request against develop. Merge conflicts are possible and this pull request should go through review and QA like normal. Afterwards it's fine to delete this branch and the hotfix branch that was merged into master.
+Create a pull request against develop. Merge conflicts are possible and this pull request should go through review and QA like normal. After it has been merged, delete this branch and the hotfix branch that was merged into master.
 
 ## For Hotfixes, Tell Developers to Merge "develop" into Their Branches and Rename SQL Scripts
 
