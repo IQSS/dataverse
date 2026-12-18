@@ -172,9 +172,10 @@ public class BagGenerator {
     private static final String BAG_SIZE = "Bag-Size: ";
     private static final String PAYLOAD_OXUM = "Payload-Oxum: ";
     private static final String INTERNAL_SENDER_IDENTIFIER = "Internal-Sender-Identifier: ";
+    private static final String DATAVERSE_ERASED_FILES = "Dataverse-Erased-Files: ";
     
     /** THIS NUMBER SHOULD CHANGE ANY TIME THE BAG CONTENTS ARE CHANGED */
-    private static final String DATAVERSE_BAG_VERSION = "Dataverse-Bag-Version: 1.0";
+    private static final String DATAVERSE_BAG_VERSION = "Dataverse-Bag-Version: 1.1";
 
  // Implement exponential backoff with jitter
     static final long baseWaitTimeMs = 1000; // Start with 1 second
@@ -1026,6 +1027,15 @@ public class BagGenerator {
         info.append(multilineWrap(INTERNAL_SENDER_IDENTIFIER + catalog + ":"
                 + aggregation.get(JsonLDTerm.schemaOrg("name").getLabel()).getAsString()));
         info.append(CRLF);
+
+        // The number of files of this dataset version that are not in the bag, because they have been erased.
+        // They are described in the OREMap.
+        JsonElement erasedFiles = aggregation.get(JsonLDTerm.erasedFiles.getLabel());
+        if (erasedFiles != null && !erasedFiles.getAsJsonArray().isEmpty()) {
+            info.append(DATAVERSE_ERASED_FILES);
+            info.append(erasedFiles.getAsJsonArray().size());
+            info.append(CRLF);
+        }
 
         // Add a version number for our bag type - should be updated with any change to
         // the bag content/structure

@@ -19,6 +19,8 @@ import java.util.Map.Entry;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import edu.harvard.iq.dataverse.util.FileUtil;
+import edu.harvard.iq.dataverse.util.StringUtil;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import jakarta.json.Json;
 import jakarta.json.JsonArray;
@@ -48,8 +50,9 @@ public class OREMap {
     public static final String NAME = "OREMap";
     
     //NOTE: Update this value whenever the output of this class is changed
-    private static final String DATAVERSE_ORE_FORMAT_VERSION = "Dataverse OREMap Format v1.0.3";
+    private static final String DATAVERSE_ORE_FORMAT_VERSION = "Dataverse OREMap Format v1.0.4";
     //v1.0.1 - added versionNote
+    //v1.0.4 - erased files are listed in erasedFiles instead of aggregates
     private static final String DATAVERSE_SOFTWARE_NAME = "Dataverse";
     private static final String DATAVERSE_SOFTWARE_URL = "https://github.com/iqss/dataverse";
     
@@ -179,10 +182,16 @@ public class OREMap {
         // The aggregation aggregates aggregatedresources (Datafiles) which each have
         // their own entry and metadata
         JsonArrayBuilder aggResArrayBuilder = JsonUtil.createArrayBuilder();
+        JsonArrayBuilder erasedFilesBuilder = JsonUtil.createArrayBuilder();
         if (!aggregationOnly) {
 
             for (FileMetadata fmd : version.getFileMetadatas()) {
                 DataFile df = fmd.getDataFile();
+                if (FileUtil.isErased(df)) {
+                    // The content no longer exists, so it is not part of the aggregation (or of an archival bag)
+                    erasedFilesBuilder.add(describeErasedFile(fmd));
+                    continue;
+                }
                 JsonObjectBuilder aggRes = JsonUtil.createObjectBuilder();
 
                 if (fmd.getDescription() != null) {
@@ -294,6 +303,10 @@ public class OREMap {
                 aggResArrayBuilder.add(aggRes.build());
             }
         }
+        JsonArray erasedFiles = erasedFilesBuilder.build();
+        if (!erasedFiles.isEmpty()) {
+            aggBuilder.add(JsonLDTerm.erasedFiles.getLabel(), erasedFiles);
+        }
         // Build the '@context' object for json-ld based on the localContext entries
         JsonObjectBuilder contextBuilder = JsonUtil.createObjectBuilder();
         for (Entry<String, JsonValue> e : localContext.entrySet()) {
@@ -333,6 +346,46 @@ public class OREMap {
                     .add("@context", contextBuilder.build());
             return oremapBuilder;
         }
+    }
+
+    /**
+     * Identifies an erased file and records the erasure. Data derived from its content (such as the UNF) is not included.
+     */
+    static JsonObject describeErasedFile(FileMetadata fmd) {
+        DataFile df = fmd.getDataFile();
+        FileErasure erasure = df.getFileErasure();
+        // As for other files, describe the original of an ingested file: the checksum is also that of the original
+        String name = df.getOriginalFileName() != null ? df.getOriginalFileName() : fmd.getLabel();
+        long size = df.getOriginalFileSize() != null ? df.getOriginalFileSize() : df.getFilesize();
+        String mimeType = df.getOriginalFileFormat() != null ? df.getOriginalFileFormat() : df.getContentType();
+
+        // The labels use the prefixes schema and dvcore, which are always in the context
+        JsonObjectBuilder builder = JsonUtil.createObjectBuilder()
+                .add("@id", df.getGlobalId() != null ? df.getGlobalId().asString()
+                        : SystemConfig.getDataverseSiteUrlStatic() + "/file.xhtml?fileId=" + df.getId())
+                .add(JsonLDTerm.schemaOrg("name").getLabel(), name)
+                .add(JsonLDTerm.filesize.getLabel(), size)
+                .add(JsonLDTerm.dateErased.getLabel(), erasure.getErasedOn().toInstant().toString());
+        if (StringUtil.nonEmpty(fmd.getDirectoryLabel())) {
+            builder.add(JsonLDTerm.directoryLabel.getLabel(), fmd.getDirectoryLabel());
+        }
+        if (mimeType != null) {
+            builder.add(JsonLDTerm.schemaOrg("fileFormat").getLabel(), mimeType);
+        }
+        if (df.getChecksumType() != null && df.getChecksumValue() != null) {
+            builder.add(JsonLDTerm.checksum.getLabel(), JsonUtil.createObjectBuilder()
+                    .add("@type", df.getChecksumType().toUri())
+                    .add("@value", df.getChecksumValue()));
+        }
+        if (erasure.getReason() != null) {
+            builder.add(JsonLDTerm.DVCore("reason").getLabel(), erasure.getReason());
+        }
+        if (erasure.getErasedBy() != null) {
+            builder.add(JsonLDTerm.erasedBy.getLabel(), JsonUtil.createObjectBuilder()
+                    .add(JsonLDTerm.schemaOrg("identifier").getLabel(), erasure.getErasedBy().getIdentifier())
+                    .add(JsonLDTerm.schemaOrg("name").getLabel(), erasure.getErasedBy().getName()));
+        }
+        return builder.build();
     }
 
     private JsonObjectBuilder getDataverseDescription(Dataverse dv) {

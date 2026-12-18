@@ -243,6 +243,13 @@ Downloads of multiple files as a zipped bundle, such as downloading all files of
 
 If a custom zip download service is configured (see ``:CustomZipDownloadServiceUrl``), erased files are also left out of the bundle, but no ``WARNINGS.TXT`` file is added.
 
+Archival Bags and OAI-ORE Exports
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+An archival bag (see :ref:`BagIt Export`) that is created after the erasure does not contain the erased file. In the OAI-ORE metadata, in the bag and in the export of the dataset, the file is not part of ``ore:aggregates``. It is listed in ``dvcore:erasedFiles`` instead, with its identifier, name, path, size, format and checksum, the date of and the reason for the erasure, and the user who erased it. The export is public, so the reason must not contain personal data or other confidential information. The number of erased files is in the ``Dataverse-Erased-Files`` element of ``bag-info.txt``.
+
+Bags that were created before the erasure still contain the file. These must be dealt with in the system where they are stored.
+
 Draft Version Handling
 ~~~~~~~~~~~~~~~~~~~~~~
 
