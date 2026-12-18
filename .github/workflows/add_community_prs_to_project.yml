@@ -1,0 +1,26 @@
+name: Add community PRs to project board
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only list the pull requests that would be added"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  add-to-project:
+    name: Add community PRs to Ready for Triage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add pull requests
+        env:
+          GH_TOKEN: ${{ secrets.ADD_TO_PROJECT_PAT }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: .github/workflows/scripts/add_community_prs_to_project.sh

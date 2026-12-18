@@ -1,0 +1,15 @@
+# GitHub usernames of the core team, one per line.
+# Open pull requests by these people are not added to the project board automatically.
+# See also https://github.com/pdurbin/skipper
+ashmanda-cs
+donsizemore
+ErykKul
+GPortas
+jp-tosca
+landreev
+pdurbin
+poikilotherm
+qqmyers
+Saixel
+sekmiller
+stevenwinship
