@@ -62,6 +62,23 @@ public class BagGeneratorInfoFileTest {
     }
 
     @Test
+    public void testGenerateInfoFileWithErasedFiles() throws Exception {
+        testAggregationBuilder.add(JsonLDTerm.erasedFiles.getLabel(), JsonUtil.createArrayBuilder()
+                .add(JsonUtil.createObjectBuilder().add("@id", "doi:10.5072/FK2/TEST123/A"))
+                .add(JsonUtil.createObjectBuilder().add("@id", "doi:10.5072/FK2/TEST123/B")));
+        initializeBagGenerator();
+
+        assertTrue(invokeGenerateInfoFile().contains("Dataverse-Erased-Files: 2\r\n"));
+    }
+
+    @Test
+    public void testGenerateInfoFileWithoutErasedFiles() throws Exception {
+        initializeBagGenerator();
+
+        assertFalse(invokeGenerateInfoFile().contains("Dataverse-Erased-Files"));
+    }
+
+    @Test
     public void testGenerateInfoFileWithSingleContact() throws Exception {
         // Arrange
         JsonLDTerm contactTerm = JsonLDTerm.schemaOrg("creator");
