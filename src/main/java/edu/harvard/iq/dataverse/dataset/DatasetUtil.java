@@ -36,6 +36,9 @@ import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.license.License;
 import edu.harvard.iq.dataverse.util.StringUtil;
 import static edu.harvard.iq.dataverse.util.json.JsonPrinter.json;
+import edu.harvard.iq.dataverse.util.json.JsonUtil;
+import jakarta.json.JsonArrayBuilder;
+import java.util.stream.Stream;
 
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.lang3.EnumUtils;
@@ -623,18 +626,24 @@ public class DatasetUtil {
             }
         }
         
-        String jsonMetadata; 
-        
+        String jsonMetadata;
+
         // We are sending the dataset metadata encoded in our standard json 
         // format, with a couple of extra elements added, such as the ids of 
         // the home collection and the user, in order to make it easier 
-        // for the filter to whitelist by these attributes. 
+        // for the filter to whitelist by these attributes.
+        Dataverse parent = ds.getOwner();
+        JsonArrayBuilder grandParents = JsonUtil.createArrayBuilder();
+        Stream.iterate(parent.getOwner(), Objects::nonNull, Dataverse::getOwner)
+                .map(Dataverse::getAlias)
+                .forEach(grandParents::add);
         
         try {
             jsonMetadata = json(ds).add("datasetVersion", json(ds.getLatestVersion(), true))
                     .add("sourceAddress", sourceAddressLabel)
                     .add("userIdentifier", userIdentifier)
-                    .add("parentAlias", ds.getOwner().getAlias())
+                    .add("parentAlias", parent.getAlias())
+                    .add("grandParents", grandParents.build() )
                     .build().toString();
         } catch (Exception ex) {
             logger.warning("Failed to export dataset metadata as json; "+ex.getMessage() == null ? "" : ex.getMessage());

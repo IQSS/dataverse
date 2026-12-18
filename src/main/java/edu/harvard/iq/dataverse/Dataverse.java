@@ -921,6 +921,12 @@ public class Dataverse extends DvObjectContainer {
         return false;
     }
 
+    // in Dataverse.java
+    @Override
+    public Dataverse getOwner() {
+        return (Dataverse) super.getOwner();
+    }
+
     public String getLocalURL() {
         return  SystemConfig.getDataverseSiteUrlStatic() + "/dataverse/" + this.getAlias();
     }
