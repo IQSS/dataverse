@@ -74,10 +74,6 @@ v6.13
 
 - The endpoints for exporting datasets have been modified as follows:
 
-  - The /api/datasets/export?exporter={oai_datacite or Datacite}&persistentId={id} endpoints now determine "Issued" dateType by following the same logic used for determining publicationYear
-
-  - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint for determining publicationYear, use logic that DataCite/Datacite export uses
-
   - The /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoint uses dateType "Updated" for date of latest published version only after user has published more than one version 
 
   - The /api/datasets/export?exporter=Datacite&persistentId={id} endpoint no longer includes the publication date with dateType "Available". The publication date typically appears with dateType "Issued" instead (see above).
@@ -100,7 +96,11 @@ v6.13
 
 - The Guestbook API has been fixed to ensure that existing custom questions and their associated responses are preserved when updating a guestbook by correctly reassociating existing questions by ID.
 
+- ``POST /api/sendfeedback`` now checks whether the caller can see the target before composing or sending feedback. A target hidden by Locally FAIR visibility rules returns the same generic ``404 Not Found`` as a missing target; targets denied by the permission check return a generic ``403 Forbidden`` without details about the target.
+  Publicly visible deaccessioned datasets and their files remain valid feedback targets.
+
 - Several API error responses, including file restriction, access request, grant, update, and delete failures, now suppress file names and underlying exception details.
+
   - The ``DELETE /api/files/{id}`` endpoint now returns 403/Forbidden instead of 400/Bad Request when the caller does not have permission to delete the file.
 
 - Metadata APIs now reject child fields that are incorrectly sent as if they were top level fields. See `#12829 <https://github.com/IQSS/dataverse/issues/12829>`_.

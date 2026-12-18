@@ -1284,4 +1284,20 @@ public class DataFile extends DvObject implements Comparable {
         }
         return false;
     }
+
+    public FileMetadata getLatestReleasedFileMetadata() {
+        if (getOwner() == null || getFileMetadatas() == null) {
+            return null;
+        }
+        for (DatasetVersion datasetVersion : getOwner().getVersions()) {
+            if (datasetVersion.isReleased()) {
+                for (FileMetadata fileMetadata : getFileMetadatas()) {
+                    if (fileMetadata.getDatasetVersion().equals(datasetVersion)) {
+                        return fileMetadata;
+                    }
+                }
+            }
+        }
+        return null;
+    }
 } // end of class
