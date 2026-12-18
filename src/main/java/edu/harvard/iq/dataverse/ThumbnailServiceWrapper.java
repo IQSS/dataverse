@@ -191,6 +191,12 @@ public class ThumbnailServiceWrapper implements java.io.Serializable  {
         }
         DataFile thumbnailFile = dataset.getThumbnailFile();
 
+        boolean canViewUnpublished = permissionService.on(dataset).has(Permission.ViewUnpublishedDataset);
+        if (thumbnailFile != null && !DatasetUtil.isThumbnailFileVisible(thumbnailFile, canViewUnpublished)) {
+            this.dvobjectThumbnailsMap.put(datasetId, "");
+            return null;
+        }
+
         if (thumbnailFile == null) {
 
             boolean hasDatasetLogo = false;

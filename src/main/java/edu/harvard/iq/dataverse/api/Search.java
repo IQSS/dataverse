@@ -123,6 +123,10 @@ public class Search extends AbstractApiBean {
                 searchService = searchServiceFactory.getDefaultSearchService();
             }
             try {
+                query = SearchUtil.sanitizeQuery(query);
+                for (String filterQuery : filterQueries) {
+                    SearchUtil.sanitizeFilterQuery(filterQuery);
+                }
                 // we have to add "" (root) otherwise there is no permissions check
                 if (subtrees.isEmpty()) {
                     dataverseSubtrees.add(getSubtree(""));

@@ -5,7 +5,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.Dataset;
 import edu.harvard.iq.dataverse.DatasetVersion;
 import edu.harvard.iq.dataverse.DataFile;
@@ -57,12 +57,12 @@ public class UpdateHarvestedDatasetCommand extends AbstractDatasetCommand<Datase
                 || existingDataset.getId() == null
                 || !existingDataset.isHarvested()
                 || existingDataset.getVersions().size() != 1) {
-            throw new IllegalCommandException("The command can only be called on an existing harvested dataset with only 1 version", this);
+            throw new UserFacingIllegalCommandException("The command can only be called on an existing harvested dataset with only 1 version", this);
         }
         DatasetVersion existingVersion = existingDataset.getVersions().get(0);
 
         if (newHarvestedVersion == null || newHarvestedVersion.getId() != null) {
-            throw new IllegalCommandException("The command can only be called with a newly-harvested, not yet saved DatasetVersion supplied", this);
+            throw new UserFacingIllegalCommandException("The command can only be called with a newly-harvested, not yet saved DatasetVersion supplied", this);
         }
         
         newHarvestedVersion.setCreateTime(getTimestamp());

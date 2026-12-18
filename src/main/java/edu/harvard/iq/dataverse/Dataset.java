@@ -739,7 +739,10 @@ public class Dataset extends DvObjectContainer {
     }
 
     public String getThumbnailUrl() {
-        return thumbnailFile != null ? SystemConfig.getDataverseSiteUrlStatic() + "/api/datasets/" + this.getId() + "/logo" : null;
+        if (thumbnailFile != null || !isUseGenericThumbnail()) {
+            return SystemConfig.getDataverseSiteUrlStatic() + "/api/datasets/" + this.getId() + "/logo";
+        }
+        return null;
     }
 
     public boolean isUseGenericThumbnail() {
@@ -976,6 +979,10 @@ public class Dataset extends DvObjectContainer {
 
     public DatasetThumbnail getDatasetThumbnail(int size) {
         return DatasetUtil.getThumbnail(this, size);
+    }
+
+    public DatasetThumbnail getDatasetThumbnail(int size, boolean canViewUnpublished) {
+        return DatasetUtil.getThumbnail(this, null, size, canViewUnpublished);
     }
     
     /** 

@@ -16,7 +16,6 @@ import java.io.InputStream;
 import java.io.Serializable;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.logging.Logger;
 
@@ -85,49 +84,73 @@ public class DataverseFeaturedItemServiceBean implements Serializable {
     }
 
     public List<DataverseFeaturedItem> findAllByDataverseOrdered(Dataverse dataverse) {
-        List<DataverseFeaturedItem> items = em
+        return em
                 .createNamedQuery("DataverseFeaturedItem.findByDataverseOrderedByDisplayOrder", DataverseFeaturedItem.class)
                 .setParameter("dataverse", dataverse)
                 .getResultList();
-        return items;
     }
 
     public InputStream getImageFileAsInputStream(DataverseFeaturedItem dataverseFeaturedItem) throws IOException {
-        Path imagePath = Path.of(JvmSettings.DOCROOT_DIRECTORY.lookup(),
+        Path imageDirectory = Path.of(JvmSettings.DOCROOT_DIRECTORY.lookup(),
                 JvmSettings.FEATURED_ITEMS_IMAGE_UPLOADS_DIRECTORY.lookup(),
-                dataverseFeaturedItem.getDataverse().getId().toString(),
-                dataverseFeaturedItem.getImageFileName());
-        return Files.newInputStream(imagePath);
+                dataverseFeaturedItem.getDataverse().getId().toString());
+        try {
+            return Files.newInputStream(FileUtil.resolveSafeChildPath(imageDirectory, dataverseFeaturedItem.getImageFileName()));
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Invalid featured item image file name", e);
+        }
     }
 
-    public void saveDataverseFeaturedItemImageFile(InputStream inputStream, String imageFileName, Long dataverseId) throws IOException, InvalidImageFileException {
-        File tempFile = FileUtil.inputStreamToFile(inputStream);
-        validateImageFile(tempFile);
-
-        Path imageDir = FileUtil.createDirStructure(
+    public String saveDataverseFeaturedItemImageFile(InputStream inputStream, Long featuredItemId, Long dataverseId) throws IOException, InvalidImageFileException {
+        String imageFileName = getFeaturedItemImageFileName(featuredItemId);
+        Integer configuredMaxSize = JvmSettings.FEATURED_ITEMS_IMAGE_MAXSIZE.lookup(Integer.class);
+        if (configuredMaxSize == null || configuredMaxSize < 0) {
+            throw new IOException("Invalid featured item image size limit");
+        }
+        long maxAllowedSize = Math.min(configuredMaxSize.longValue(), FileUtil.MAX_IMAGE_UPLOAD_SIZE_BYTES);
+        Path imageDir = Path.of(
                 JvmSettings.DOCROOT_DIRECTORY.lookup(),
                 JvmSettings.FEATURED_ITEMS_IMAGE_UPLOADS_DIRECTORY.lookup(),
                 dataverseId.toString()
         );
-        File uploadedFile = new File(imageDir.toFile(), imageFileName);
-
-        if (!uploadedFile.exists()) {
-            uploadedFile.createNewFile();
+        File tempFile;
+        try {
+            tempFile = FileUtil.inputStreamToFile(inputStream, maxAllowedSize);
+        } catch (FileUtil.FileSizeLimitExceededException e) {
+            throw new InvalidImageFileException(BundleUtil.getStringFromBundle(
+                    "dataverse.create.featuredItem.error.fileSizeExceedsLimit", List.of(Long.toString(maxAllowedSize))));
         }
-
-        Files.copy(tempFile.toPath(), uploadedFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        if (tempFile == null) {
+            throw new IOException("Unable to stage featured item image");
+        }
+        try {
+            validateImageFile(tempFile, maxAllowedSize);
+            Files.createDirectories(imageDir);
+            try (InputStream validatedImage = Files.newInputStream(tempFile.toPath())) {
+                FileUtil.saveImageAsPngFile(validatedImage, imageDir, imageFileName);
+            }
+            return imageFileName;
+        } finally {
+            Files.deleteIfExists(tempFile.toPath());
+        }
     }
 
-    private void validateImageFile(File file) throws IOException, InvalidImageFileException {
+    static String getFeaturedItemImageFileName(Long featuredItemId) {
+        if (featuredItemId == null || featuredItemId <= 0) {
+            throw new IllegalArgumentException("A persisted featured item ID is required");
+        }
+        return "featured-item-" + featuredItemId + ".png";
+    }
+
+    private void validateImageFile(File file, long maxAllowedSize) throws IOException, InvalidImageFileException {
         if (!FileUtil.isFileOfImageType(file)) {
             throw new InvalidImageFileException(
                     BundleUtil.getStringFromBundle("dataverse.create.featuredItem.error.invalidFileType")
             );
         }
-        Integer maxAllowedSize = JvmSettings.FEATURED_ITEMS_IMAGE_MAXSIZE.lookup(Integer.class);
         if (file.length() > maxAllowedSize) {
             throw new InvalidImageFileException(
-                    BundleUtil.getStringFromBundle("dataverse.create.featuredItem.error.fileSizeExceedsLimit", List.of(maxAllowedSize.toString()))
+                    BundleUtil.getStringFromBundle("dataverse.create.featuredItem.error.fileSizeExceedsLimit", List.of(Long.toString(maxAllowedSize)))
             );
         }
     }

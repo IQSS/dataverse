@@ -17,6 +17,7 @@ import static jakarta.ws.rs.core.Response.Status.FORBIDDEN;
 import static jakarta.ws.rs.core.Response.Status.OK;
 import static jakarta.ws.rs.core.Response.Status.UNAUTHORIZED;
 import static jakarta.ws.rs.core.Response.Status.NO_CONTENT;
+import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
@@ -86,7 +87,7 @@ public class InReviewWorkflowIT {
         Response noPermToPublish = UtilIT.publishDatasetViaNativeApi(datasetPersistentId, "major", authorApiToken);
         noPermToPublish.prettyPrint();
         noPermToPublish.then().assertThat()
-                .body("message", equalTo("User @" + authorUsername + " is not permitted to perform requested action."))
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")))
                 .statusCode(UNAUTHORIZED.getStatusCode());
 
         Response createJoeRandom = UtilIT.createRandomUser();
@@ -99,7 +100,7 @@ public class InReviewWorkflowIT {
         Response submitForReviewFail = UtilIT.submitDatasetForReview(datasetPersistentId, joeRandomApiToken);
         submitForReviewFail.prettyPrint();
         submitForReviewFail.then().assertThat()
-                .body("message", equalTo("User @" + joeRandomUsername + " is not permitted to perform requested action."))
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")))
                 .statusCode(UNAUTHORIZED.getStatusCode());
 
         // The author submits the dataset for review.
@@ -156,7 +157,7 @@ public class InReviewWorkflowIT {
         Response returnToAuthorFail = UtilIT.returnDatasetToAuthor(datasetPersistentId, joeRandObj.build(), joeRandomApiToken);
         returnToAuthorFail.prettyPrint();
         returnToAuthorFail.then().assertThat()
-                .body("message", equalTo("User @" + joeRandomUsername + " is not permitted to perform requested action."))
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.actionNotPermitted")))
                 .statusCode(UNAUTHORIZED.getStatusCode());
 
         // BEGIN https://github.com/IQSS/dataverse/issues/4139
@@ -164,7 +165,7 @@ public class InReviewWorkflowIT {
         Response updateTitleResponseAuthor = UtilIT.updateDatasetTitleViaSword(datasetPersistentId, "New Title from Author", authorApiToken);
         updateTitleResponseAuthor.prettyPrint();
         updateTitleResponseAuthor.then().assertThat()
-                .body("error.summary", equalTo("problem updating dataset: edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException: Dataset cannot be edited due to In Review dataset lock."))
+                .body("error.summary", containsString("Dataset cannot be edited due to In Review dataset lock."))
                 .statusCode(BAD_REQUEST.getStatusCode());
 
         // The curator tries to update the title while the dataset is in review via SWORD.
@@ -212,7 +213,7 @@ public class InReviewWorkflowIT {
         Response authorAttemptsToAddFileWhileInReviewViaSword = UtilIT.uploadRandomFile(datasetPersistentId, authorApiToken);
         authorAttemptsToAddFileWhileInReviewViaSword.prettyPrint();
         authorAttemptsToAddFileWhileInReviewViaSword.then().assertThat()
-                .body("error.summary", equalTo("Couldn't update dataset edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException: Dataset cannot be edited due to In Review dataset lock."))
+                .body("error.summary", containsString("Dataset cannot be edited due to In Review dataset lock."))
                 .statusCode(BAD_REQUEST.getStatusCode());
 
         // The curator adds the file himself while

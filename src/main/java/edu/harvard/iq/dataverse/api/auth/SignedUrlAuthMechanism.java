@@ -127,6 +127,10 @@ public class SignedUrlAuthMechanism implements AuthMechanism {
     // absorbs clients and proxies that re-encode characters in flight (every signed URL carries ':'
     // in its "until" timestamp, a favorite of normalizing HTTP stacks).
     private static boolean isSignedUrlValid(String rawUrl, String userId, String requestMethod, String signingKey) {
+        if (!UrlSignerUtil.isTokenLastQueryParameter(rawUrl)) {
+            logger.fine("Signed URL token is not the final query parameter");
+            return false;
+        }
         if (UrlSignerUtil.isValidUrl(rawUrl, userId, requestMethod, signingKey)) {
             return true;
         }

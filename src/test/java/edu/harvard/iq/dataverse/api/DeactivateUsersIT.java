@@ -4,6 +4,7 @@ import io.restassured.RestAssured;
 import io.restassured.path.json.JsonPath;
 import io.restassured.response.Response;
 import edu.harvard.iq.dataverse.authorization.DataverseRole;
+import edu.harvard.iq.dataverse.util.BundleUtil;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -123,19 +124,19 @@ public class DeactivateUsersIT {
         grantRoleAfterDeactivate.prettyPrint();
         grantRoleAfterDeactivate.then().assertThat()
                 .statusCode(FORBIDDEN.getStatusCode())
-                .body("message", equalTo("User " + username + " is deactivated and cannot be given a role."));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.operationNotPermitted")));
 
         Response addToGroupAfter = UtilIT.addToGroup(dataverseAlias, aliasInOwner, roleAssigneesToAdd, superuserApiToken);
         addToGroupAfter.prettyPrint();
         addToGroupAfter.then().assertThat()
                 .statusCode(FORBIDDEN.getStatusCode())
-                .body("message", equalTo("User " + username + " is deactivated and cannot be added to a group."));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.operationNotPermitted")));
 
         Response grantRoleOnDataset = UtilIT.grantRoleOnDataset(datasetPersistentId, DataverseRole.ADMIN.toString(), "@" + username, superuserApiToken);
         grantRoleOnDataset.prettyPrint();
         grantRoleOnDataset.then().assertThat()
                 .statusCode(FORBIDDEN.getStatusCode())
-                .body("message", equalTo("User " + username + " is deactivated and cannot be given a role."));
+                .body("message", equalTo(BundleUtil.getStringFromBundle("abstractApiBean.error.operationNotPermitted")));
 
     }
 

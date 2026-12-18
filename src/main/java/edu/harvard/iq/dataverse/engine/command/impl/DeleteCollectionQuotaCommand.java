@@ -9,7 +9,6 @@ import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.PermissionException;
-import edu.harvard.iq.dataverse.storageuse.StorageQuota;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import java.util.logging.Logger;
 
@@ -17,7 +16,7 @@ import java.util.logging.Logger;
  *
  * @author landreev
  *
- * A superuser-only command:
+ * A scoped superuser-only command:
  */
 @RequiredPermissions({})
 public class DeleteCollectionQuotaCommand  extends AbstractVoidCommand {
@@ -33,9 +32,9 @@ public class DeleteCollectionQuotaCommand  extends AbstractVoidCommand {
         
     @Override
     public void executeImpl(CommandContext ctxt) throws CommandException {
-        // first check if  user is a superuser
-        if ( (!(getUser() instanceof AuthenticatedUser) || !getUser().isSuperuser() ) ) {      
-            throw new PermissionException(BundleUtil.getStringFromBundle("dataverse.storage.quota.superusersonly"),
+        // first check if user is a scoped superuser
+        if (!ctxt.permissions().isSuperuserOn(getUser(), targetDataverse) ) {
+            throw new PermissionException(BundleUtil.getStringFromBundle("dataverse.storage.quota.scopedSuperuserOnly"),
                 this,  null, targetDataverse);                
         }
         
@@ -43,10 +42,8 @@ public class DeleteCollectionQuotaCommand  extends AbstractVoidCommand {
             throw new IllegalCommandException("", this);
         }
         
-        StorageQuota storageQuota = targetDataverse.getStorageQuota();
-        
-        if (storageQuota != null && storageQuota.getAllocation() != null) {
-            ctxt.dataverses().disableStorageQuota(storageQuota);
+        if (targetDataverse.getStorageQuota() != null) {
+            ctxt.dataverses().disableStorageQuota(targetDataverse);
         } 
         // ... and if no quota was enabled on the collection - nothing to do = success
     }    

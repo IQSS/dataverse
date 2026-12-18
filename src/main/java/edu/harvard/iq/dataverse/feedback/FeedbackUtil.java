@@ -9,6 +9,8 @@ import edu.harvard.iq.dataverse.Dataverse;
 import edu.harvard.iq.dataverse.DataverseContact;
 import edu.harvard.iq.dataverse.DataverseSession;
 import edu.harvard.iq.dataverse.DvObject;
+import edu.harvard.iq.dataverse.DatasetVersion;
+import edu.harvard.iq.dataverse.FileMetadata;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.PersonOrOrgUtil;
 
@@ -69,10 +71,11 @@ public class FeedbackUtil {
             } else if (feedbackTarget.isInstanceofDataset()) {
                 // Dataset target
                 Dataset dataset = (Dataset) feedbackTarget;
-                String datasetTitle = dataset.getLatestVersion().getTitle();
+                DatasetVersion dv = dataset.getLatestVersionForCopy();
+                String datasetTitle = dv.getTitle();
                 String datasetPid = dataset.getGlobalId().asString();
                 contextEnding = BundleUtil.getStringFromBundle("contact.context.dataset.ending", Arrays.asList(supportTeamName, systemEmail, dataverseSiteUrl, datasetPid, supportTeamName, systemEmail));
-                List<DvObjectContact> contacts = getDatasetContacts(dataset);
+                List<DvObjectContact> contacts = getDatasetContacts(dataset, dv);
                 List<String> contactEmailList = new ArrayList<String>();
                 List<String> contactNameList = new ArrayList<String>();
 
@@ -85,7 +88,7 @@ public class FeedbackUtil {
                 }
                 if (!contactEmailList.isEmpty()) {
                     contactEmails = String.join(",", contactEmailList);
-                    contactGreeting = getGreeting(contactNameList);
+                    contactGreeting = getGreeting(contactNameList, dataset.isDeaccessioned());
 
                     contextIntro = BundleUtil.getStringFromBundle("contact.context.dataset.intro", Arrays.asList(contactGreeting, userEmail, installationBrandName, datasetTitle, datasetPid));
                 } else {
@@ -99,10 +102,16 @@ public class FeedbackUtil {
             } else {
                 // DataFile target
                 DataFile datafile = (DataFile) feedbackTarget;
-                String datasetTitle = datafile.getOwner().getLatestVersion().getTitle();
+                FileMetadata fileMetadata = datafile.getLatestReleasedFileMetadata();
+                if (fileMetadata == null) {
+                    fileMetadata = datafile.getLatestFileMetadata();
+                }
+                // Still want the title/contacts from the latest released (if available) version of the dataset, even if the file was removed from this version
+                DatasetVersion datasetVersion = datafile.getOwner().getLatestVersionForCopy();
+                String datasetTitle = datasetVersion.getTitle();
                 String datasetPid = datafile.getOwner().getGlobalId().asString();
-                String filename = datafile.getFileMetadatas().get(0).getLabel();
-                List<DvObjectContact> contacts = getDatasetContacts(datafile.getOwner());
+                String filename = fileMetadata.getLabel();
+                List<DvObjectContact> contacts = getDatasetContacts(datafile.getOwner(), datasetVersion);
                 contextEnding = BundleUtil.getStringFromBundle("contact.context.file.ending", Arrays.asList(supportTeamName, systemEmail, dataverseSiteUrl, datafile.getId().toString(), supportTeamName, systemEmail));
                 List<String> contactEmailList = new ArrayList<String>();
                 List<String> contactNameList = new ArrayList<String>();
@@ -116,7 +125,7 @@ public class FeedbackUtil {
                 }
                 if (!contactEmailList.isEmpty()) {
                     contactEmails = String.join(",", contactEmailList);
-                    contactGreeting = getGreeting(contactNameList);
+                    contactGreeting = getGreeting(contactNameList, datafile.isDeaccessioned());
 
                     contextIntro = BundleUtil.getStringFromBundle("contact.context.file.intro", Arrays.asList(contactGreeting, userEmail, installationBrandName, filename, datasetTitle, datasetPid));
                 } else {
@@ -160,9 +169,9 @@ public class FeedbackUtil {
         return dataverseContacts;
     }
 
-    private static List<DvObjectContact> getDatasetContacts(Dataset dataset) {
+    private static List<DvObjectContact> getDatasetContacts(Dataset dataset, DatasetVersion datasetVersion) {
         List<DvObjectContact> datasetContacts = new ArrayList<>();
-        for (DatasetField dsf : dataset.getLatestVersion().getDatasetFields()) {
+        for (DatasetField dsf : datasetVersion.getDatasetFields()) {
             if (dsf.getDatasetFieldType().getName().equals(DatasetFieldConstant.datasetContact)) {
                 String contactName = null;
                 String contactEmail = null;
@@ -238,6 +247,14 @@ public class FeedbackUtil {
             nameString = String.join(",", contactNameList) + ", and " + finalName;
         }
         return BundleUtil.getStringFromBundle("contact.context.dataset.greeting.helloFirstLast", Arrays.asList(nameString));
+    }
+
+    private static String getGreeting(List<String> contactNameList, boolean deaccessioned) {
+        if (deaccessioned) {
+            String datasetContacts = BundleUtil.getStringFromBundle("contact.context.dataset.greeting.deaccessionedDatasetContacts");
+            return BundleUtil.getStringFromBundle("contact.context.dataset.greeting.helloFirstLast", Arrays.asList(datasetContacts));
+        }
+        return getGreeting(contactNameList);
     }
 
 }

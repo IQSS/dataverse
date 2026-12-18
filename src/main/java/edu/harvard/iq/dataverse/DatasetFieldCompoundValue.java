@@ -27,7 +27,6 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.Strings;
 import org.apache.commons.lang3.tuple.ImmutablePair;
 import org.apache.commons.lang3.tuple.Pair;
 
@@ -180,7 +179,7 @@ public class DatasetFieldCompoundValue implements Serializable {
 
                 String sanitizedValue = childDatasetField.getDatasetFieldType().isSanitizeHtml() ? MarkupChecker.sanitizeBasicHTML(childDatasetField.getValue()) :  childDatasetField.getValue();
                 if (!childDatasetField.getDatasetFieldType().isSanitizeHtml() && childDatasetField.getDatasetFieldType().isEscapeOutputText()){
-                    sanitizedValue = MarkupChecker.stripAllTags(sanitizedValue);
+                    sanitizedValue = MarkupChecker.plainTextWithAllTagsStripped(sanitizedValue);
                 }
                 //if a series of child values is comma delimited we want to strip off the final entry's comma
                 if (format.trim().equals("#VALUE,")) fixTrailingComma = true;

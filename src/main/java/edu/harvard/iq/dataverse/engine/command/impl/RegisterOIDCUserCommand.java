@@ -8,9 +8,9 @@ import edu.harvard.iq.dataverse.authorization.exceptions.AuthorizationException;
 import edu.harvard.iq.dataverse.authorization.providers.oauth2.OAuth2UserRecord;
 import edu.harvard.iq.dataverse.engine.command.*;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.PermissionException;
 import edu.harvard.iq.dataverse.engine.command.exception.InvalidFieldsCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingPermissionException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 
@@ -43,7 +43,7 @@ public class RegisterOIDCUserCommand extends AbstractVoidCommand {
             UserRecordIdentifier userRecordIdentifier = oAuth2UserRecord.getUserRecordIdentifier();
 
             if (ctxt.authentication().lookupUser(userRecordIdentifier) != null) {
-                throw new IllegalCommandException(BundleUtil.getStringFromBundle("registerOidcUserCommand.errors.userAlreadyRegisteredWithToken"), this);
+                throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("registerOidcUserCommand.errors.userAlreadyRegisteredWithToken"), this);
             }
 
             boolean provideMissingClaimsEnabled = FeatureFlags.API_BEARER_AUTH_PROVIDE_MISSING_CLAIMS.enabled();
@@ -63,7 +63,7 @@ public class RegisterOIDCUserCommand extends AbstractVoidCommand {
             ctxt.authentication().createAuthenticatedUser(userRecordIdentifier, userDTO.getUsername(), userDisplayInfo, true);
 
         } catch (AuthorizationException ex) {
-            throw new PermissionException(ex.getMessage(), this, null, null, true);
+            throw new UserFacingPermissionException(ex.getMessage(), this, null, null);
         }
     }
 

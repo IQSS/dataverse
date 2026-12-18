@@ -9,7 +9,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.util.DatasetFieldUtil;
 
 import java.util.ArrayList;
@@ -52,7 +52,7 @@ public class CreateDatasetVersionCommand extends AbstractDatasetCommand<DatasetV
             // A dataset can only have a single draft, which has to be the latest.
             // This is imposed here.
             if (newVersion.getVersionState().equals(VersionState.DRAFT)){
-                throw new IllegalCommandException("Latest version is already a draft. Cannot add another draft", this);
+                throw new UserFacingIllegalCommandException("Latest version is already a draft. Cannot add another draft", this);
             }
         }
         

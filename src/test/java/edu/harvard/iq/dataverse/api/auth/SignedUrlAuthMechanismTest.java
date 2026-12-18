@@ -137,6 +137,20 @@ public class SignedUrlAuthMechanismTest {
     }
 
     @Test
+    public void testEndToEnd_queryParameterAfterToken_rejected() {
+        givenUserWithSigningKey(TEST_SIGNED_URL_TOKEN);
+        String base = "http://localhost:8080/api/v1/datasets/42?versionState=Released";
+        String signedUrl = UrlSignerUtil.signUrl(base, 1000, TEST_SIGNED_URL_USER_ID, "GET",
+                TEST_SIGNING_SECRET + TEST_SIGNED_URL_TOKEN);
+        String tampered = signedUrl + "&versionState=:draft";
+
+        ContainerRequestContext request = new SignedUrlContainerRequestTestFake(
+                TEST_SIGNED_URL_TOKEN, TEST_SIGNED_URL_USER_ID, tampered);
+
+        assertThrows(WrappedUnauthorizedAuthErrorResponse.class, () -> sut.findUserFromRequest(request));
+    }
+
+    @Test
     public void testEndToEnd_urlSignedWithBareTokenOnly_rejected() {
         // A URL signed with only the bare API token (no server secret in the key) must not validate:
         // otherwise a leaked/expired token or a guest key derived from the public URL could be used

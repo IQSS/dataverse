@@ -13,6 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
@@ -42,7 +43,8 @@ class CreateDataverseFeaturedItemCommandTest {
     private NewDataverseFeaturedItemDTO testNewDataverseFeaturedItemDTO;
 
     @BeforeEach
-    void setUp() throws AbstractApiBean.WrappedResponse {
+    void setUp() throws IOException, DataverseFeaturedItemServiceBean.InvalidImageFileException,
+            AbstractApiBean.WrappedResponse {
         MockitoAnnotations.openMocks(this);
 
         testDataverse = new Dataverse();
@@ -50,7 +52,6 @@ class CreateDataverseFeaturedItemCommandTest {
         testDataverse.setPublicationDate(Timestamp.from(Instant.now()));
 
         testNewDataverseFeaturedItemDTO = new NewDataverseFeaturedItemDTO();
-        testNewDataverseFeaturedItemDTO.setImageFileName("test.png");
         testNewDataverseFeaturedItemDTO.setContent("test content");
         testNewDataverseFeaturedItemDTO.setDisplayOrder(0);
         testNewDataverseFeaturedItemDTO.setType("custom");
@@ -58,6 +59,15 @@ class CreateDataverseFeaturedItemCommandTest {
         testNewDataverseFeaturedItemDTO.setImageFileInputStream(mock(InputStream.class));
 
         when(contextStub.dataverseFeaturedItems()).thenReturn(dataverseFeaturedItemServiceStub);
+        when(dataverseFeaturedItemServiceStub.save(any(DataverseFeaturedItem.class))).thenAnswer(invocation -> {
+            DataverseFeaturedItem featuredItem = invocation.getArgument(0);
+            if (featuredItem.getId() == null) {
+                featuredItem.setId(456L);
+            }
+            return featuredItem;
+        });
+        when(dataverseFeaturedItemServiceStub.saveDataverseFeaturedItemImageFile(
+                any(InputStream.class), any(Long.class), any(Long.class))).thenReturn("featured-item-456.png");
         sut = new CreateDataverseFeaturedItemCommand(makeRequest(), testDataverse, testNewDataverseFeaturedItemDTO);
     }
 
@@ -65,9 +75,10 @@ class CreateDataverseFeaturedItemCommandTest {
     void execute_imageFileProvidedAndValid_savesFeaturedItem() throws Exception {
         DataverseFeaturedItem expectedFeaturedItem = new DataverseFeaturedItem();
         expectedFeaturedItem.setDataverse(testDataverse);
+        expectedFeaturedItem.setId(456L);
         expectedFeaturedItem.setType(testNewDataverseFeaturedItemDTO.getType());
         expectedFeaturedItem.setDvObject(testNewDataverseFeaturedItemDTO.getDvObject());
-        expectedFeaturedItem.setImageFileName(testNewDataverseFeaturedItemDTO.getImageFileName());
+        expectedFeaturedItem.setImageFileName("featured-item-456.png");
         expectedFeaturedItem.setDisplayOrder(testNewDataverseFeaturedItemDTO.getDisplayOrder());
         expectedFeaturedItem.setContent(testNewDataverseFeaturedItemDTO.getContent());
 
@@ -77,24 +88,26 @@ class CreateDataverseFeaturedItemCommandTest {
 
         assertNotNull(result);
 
-        assertEquals(testNewDataverseFeaturedItemDTO.getImageFileName(), result.getImageFileName());
+        assertEquals("featured-item-456.png", result.getImageFileName());
         assertEquals(testNewDataverseFeaturedItemDTO.getDisplayOrder(), result.getDisplayOrder());
         assertEquals(testNewDataverseFeaturedItemDTO.getContent(), result.getContent());
         assertEquals(testDataverse, result.getDataverse());
         assertEquals(testNewDataverseFeaturedItemDTO.getDvObject(), result.getDvObject());
         assertEquals(testNewDataverseFeaturedItemDTO.getType(), result.getType());
 
-        verify(dataverseFeaturedItemServiceStub).save(any(DataverseFeaturedItem.class));
-        verify(dataverseFeaturedItemServiceStub).saveDataverseFeaturedItemImageFile(
+        InOrder calls = inOrder(dataverseFeaturedItemServiceStub);
+        calls.verify(dataverseFeaturedItemServiceStub).save(any(DataverseFeaturedItem.class));
+        calls.verify(dataverseFeaturedItemServiceStub).saveDataverseFeaturedItemImageFile(
                 testNewDataverseFeaturedItemDTO.getImageFileInputStream(),
-                testNewDataverseFeaturedItemDTO.getImageFileName(),
+                456L,
                 testDataverse.getId()
         );
+        calls.verify(dataverseFeaturedItemServiceStub).save(any(DataverseFeaturedItem.class));
     }
 
     @Test
     void execute_noImageFileProvided_featuredItemSavedWithoutImage() throws Exception {
-        testNewDataverseFeaturedItemDTO.setImageFileName(null);
+        testNewDataverseFeaturedItemDTO.setImageFileInputStream(null);
 
         DataverseFeaturedItem expectedFeaturedItem = new DataverseFeaturedItem();
         when(dataverseFeaturedItemServiceStub.save(any(DataverseFeaturedItem.class))).thenReturn(expectedFeaturedItem);
@@ -108,13 +121,12 @@ class CreateDataverseFeaturedItemCommandTest {
 
     @Test
     void execute_imageFileProcessingFails_throwsCommandException() throws IOException, DataverseFeaturedItemServiceBean.InvalidImageFileException {
-        testNewDataverseFeaturedItemDTO.setImageFileName("invalid.png");
         InputStream inputStreamMock = mock(InputStream.class);
         testNewDataverseFeaturedItemDTO.setImageFileInputStream(inputStreamMock);
 
         doThrow(new IOException("File processing failed"))
                 .when(dataverseFeaturedItemServiceStub)
-                .saveDataverseFeaturedItemImageFile(any(InputStream.class), any(String.class), any(Long.class));
+                .saveDataverseFeaturedItemImageFile(any(InputStream.class), any(Long.class), any(Long.class));
 
         CommandException exception = assertThrows(CommandException.class, () -> sut.execute(contextStub));
         assertTrue(exception.getMessage().contains("File processing failed"));
@@ -122,12 +134,11 @@ class CreateDataverseFeaturedItemCommandTest {
 
     @Test
     void execute_invalidFileTypeProvided_throwsInvalidCommandArgumentsException() throws IOException, DataverseFeaturedItemServiceBean.InvalidImageFileException {
-        testNewDataverseFeaturedItemDTO.setImageFileName("invalid.type");
         InputStream inputStreamMock = mock(InputStream.class);
         testNewDataverseFeaturedItemDTO.setImageFileInputStream(inputStreamMock);
 
         doThrow(new DataverseFeaturedItemServiceBean.InvalidImageFileException("Invalid file type"))
-                .when(dataverseFeaturedItemServiceStub).saveDataverseFeaturedItemImageFile(any(InputStream.class), any(String.class), any(Long.class));
+                .when(dataverseFeaturedItemServiceStub).saveDataverseFeaturedItemImageFile(any(InputStream.class), any(Long.class), any(Long.class));
 
         InvalidCommandArgumentsException exception = assertThrows(InvalidCommandArgumentsException.class, () -> sut.execute(contextStub));
         assertTrue(exception.getMessage().contains("Invalid file type"));
@@ -180,6 +191,7 @@ class CreateDataverseFeaturedItemCommandTest {
 
     @Test
     void execute_validTypeAndDvObject() throws Exception {
+        testNewDataverseFeaturedItemDTO.setImageFileInputStream(null);
         testNewDataverseFeaturedItemDTO.setDvObject(testDataverse);
         testNewDataverseFeaturedItemDTO.setType(DataverseFeaturedItem.TYPES.DATAVERSE.name());
         testNewDataverseFeaturedItemDTO.setContent(null);
@@ -188,7 +200,7 @@ class CreateDataverseFeaturedItemCommandTest {
         expectedFeaturedItem.setDataverse(testDataverse);
         expectedFeaturedItem.setType(testNewDataverseFeaturedItemDTO.getType());
         expectedFeaturedItem.setDvObject(testNewDataverseFeaturedItemDTO.getDvObject());
-        expectedFeaturedItem.setImageFileName(testNewDataverseFeaturedItemDTO.getImageFileName());
+        expectedFeaturedItem.setImageFileName(null);
         expectedFeaturedItem.setDisplayOrder(testNewDataverseFeaturedItemDTO.getDisplayOrder());
         expectedFeaturedItem.setContent(testNewDataverseFeaturedItemDTO.getContent());
 

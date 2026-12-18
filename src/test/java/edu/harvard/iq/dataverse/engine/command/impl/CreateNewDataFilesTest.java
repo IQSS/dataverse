@@ -4,6 +4,10 @@ import edu.harvard.iq.dataverse.DataFile;
 import edu.harvard.iq.dataverse.Dataset;
 import edu.harvard.iq.dataverse.DatasetServiceBean;
 import edu.harvard.iq.dataverse.DatasetVersion;
+import edu.harvard.iq.dataverse.Dataverse;
+import edu.harvard.iq.dataverse.DvObject;
+import edu.harvard.iq.dataverse.PermissionServiceBean;
+import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
 import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
@@ -68,6 +72,43 @@ public class CreateNewDataFilesTest {
         Mockito.when(mockDataset.getEffectiveDatasetFileCountLimit()).thenReturn(1000);
         Mockito.when(mockDatasetVersion.getDataset()).thenReturn(mockDataset);
     }
+
+    @Test
+    @JvmSetting(key = JvmSettings.FILES_DIRECTORY, value = "target/test/CreateNewDataFilesTest/tmp")
+    public void execute_usesDatasetForActAsSuperuserCheckWhenParentDataverseIsNull() throws Exception {
+        assertFileCountLimitBypassed(null, mockDataset);
+    }
+
+    @Test
+    @JvmSetting(key = JvmSettings.FILES_DIRECTORY, value = "target/test/CreateNewDataFilesTest/tmp")
+    public void execute_usesParentDataverseForActAsSuperuserCheckWhenProvided() throws Exception {
+        var parentDataverse = Mockito.mock(Dataverse.class);
+        assertFileCountLimitBypassed(parentDataverse, parentDataverse);
+    }
+
+    private void assertFileCountLimitBypassed(Dataverse parentDataverse, DvObject expectedPermissionTarget) throws Exception {
+        var user = Mockito.mock(AuthenticatedUser.class);
+        var request = Mockito.mock(DataverseRequest.class);
+        Mockito.when(request.getAuthenticatedUser()).thenReturn(user);
+        Mockito.when(mockDataset.getEffectiveDatasetFileCountLimit()).thenReturn(1);
+        Mockito.when(mockDataset.isDatasetFileCountLimitSet(1)).thenReturn(true);
+
+        var datasetService = Mockito.mock(DatasetServiceBean.class);
+        Mockito.when(datasetService.getDataFileCountByOwner(2L)).thenReturn(1);
+        var permissionService = Mockito.mock(PermissionServiceBean.class);
+        Mockito.when(permissionService.isSuperuserOn(user, expectedPermissionTarget)).thenReturn(true);
+
+        var cmd = createCmd("scripts/search/data/shape/shapefile.zip", mockDatasetVersion, 1000L, 500L, request, parentDataverse);
+        cmd.setDatasetService(datasetService);
+        var ctxt = mockCommandContext(mockSysConfig(true, 0L, MD5, 10), permissionService);
+        // This error only occurs if the user successfully bypassed the limit because they had superuser authority
+        assertThatThrownBy(() -> cmd.execute(ctxt))
+            .isInstanceOf(CommandException.class)
+            .hasMessageContaining("Failed to save the upload as a temp file (temp disk space?)");
+        // Also check to see that the isSuperuser check was called
+        Mockito.verify(permissionService).isSuperuserOn(user, expectedPermissionTarget);
+    }
+
     @BeforeEach
     public void cleanTmpDir() throws IOException {
         original_stderr = System.err;
@@ -246,20 +287,32 @@ public class CreateNewDataFilesTest {
     }
 
     private static @NotNull CreateNewDataFilesCommand createCmd(String name, DatasetVersion dsVersion, long allocatedQuotaLimit, long usedQuotaLimit) throws FileNotFoundException {
+        return createCmd(name, dsVersion, allocatedQuotaLimit, usedQuotaLimit, Mockito.mock(DataverseRequest.class), null);
+    }
+
+    private static @NotNull CreateNewDataFilesCommand createCmd(String name, DatasetVersion dsVersion, long allocatedQuotaLimit, long usedQuotaLimit, DataverseRequest request, Dataverse parentDataverse) throws FileNotFoundException {
         return new CreateNewDataFilesCommand(
-            Mockito.mock(DataverseRequest.class),
+            request,
             dsVersion,
             new FileInputStream(name),
             "example.zip",
             "application/zip",
             null,
             new UploadSessionQuotaLimit(allocatedQuotaLimit, usedQuotaLimit),
-            "sha");
+            "sha",
+            null,
+            null,
+            parentDataverse);
     }
 
     private static @NotNull CommandContext mockCommandContext(SystemConfig sysCfg) {
+        return mockCommandContext(sysCfg, Mockito.mock(PermissionServiceBean.class));
+    }
+
+    private static @NotNull CommandContext mockCommandContext(SystemConfig sysCfg, PermissionServiceBean permissionService) {
         var ctxt = Mockito.mock(CommandContext.class);
         Mockito.when(ctxt.systemConfig()).thenReturn(sysCfg);
+        Mockito.when(ctxt.permissions()).thenReturn(permissionService);
         return ctxt;
     }
 

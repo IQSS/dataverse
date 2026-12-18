@@ -2,9 +2,11 @@ package edu.harvard.iq.dataverse.api;
 
 import edu.harvard.iq.dataverse.*;
 import edu.harvard.iq.dataverse.api.auth.AuthRequired;
+import edu.harvard.iq.dataverse.authorization.Permission;
 import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
 import edu.harvard.iq.dataverse.authorization.users.User;
 import edu.harvard.iq.dataverse.branding.BrandingUtil;
+import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.impl.CheckRateLimitForDatasetFeedbackCommand;
 import edu.harvard.iq.dataverse.feedback.Feedback;
 import edu.harvard.iq.dataverse.feedback.FeedbackUtil;
@@ -15,7 +17,6 @@ import edu.harvard.iq.dataverse.validation.EMailValidator;
 import jakarta.ejb.EJB;
 import jakarta.json.*;
 import jakarta.mail.internet.InternetAddress;
-import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.POST;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.container.ContainerRequestContext;
@@ -44,7 +45,7 @@ public class SendFeedbackAPI extends AbstractApiBean {
     @POST
     @AuthRequired
     @Operation(summary = "Submits feedback",
-            description = "Sends a feedback email to contacts for a target object or to the support address after validating the sender and message body.")
+            description = "Sends a feedback email to contacts for an accessible target object or to the support address, returning the limited feedback JSON.")
     public Response submitFeedback(@Context ContainerRequestContext crc,
             @RequestBody(description = "Feedback JSON with subject, body, optional sender email, and an optional target id or identifier.")
             String jsonString) {
@@ -75,10 +76,27 @@ public class SendFeedbackAPI extends AbstractApiBean {
 
             // feedbackTarget and idtf are both null this is a support feedback and is ok
             if (feedbackTarget == null && idtf != null) {
-                return error(Response.Status.BAD_REQUEST, BundleUtil.getStringFromBundle("sendfeedback.request.error.targetNotFound"));
+                return notFound(BundleUtil.getStringFromBundle("sendfeedback.request.error.targetNotFound"));
             }
+
+            User requestUser = getRequestUser(crc);
+            if (feedbackTarget != null) {
+                var request = createDataverseRequest(requestUser);
+                try {
+                    // Locally FAIR check
+                    ensureDvoUserCanSeeOrDie(feedbackTarget, request);
+                } catch (WrappedResponse e) {
+                    // Same message as above when find* fails
+                    return notFound(BundleUtil.getStringFromBundle("sendfeedback.request.error.targetNotFound"));
+                }
+                Response forbiddenResponse = getPermissionErrorResponse(feedbackTarget, request);
+                if (forbiddenResponse != null) {
+                    return forbiddenResponse;
+                }
+            }
+
             // Check for rate limit exceeded.
-            if (!cacheFactory.checkRate(getRequestUser(crc), new CheckRateLimitForDatasetFeedbackCommand(null, feedbackTarget))) {
+            if (!cacheFactory.checkRate(requestUser, new CheckRateLimitForDatasetFeedbackCommand(null, feedbackTarget))) {
                 return error(Response.Status.TOO_MANY_REQUESTS, BundleUtil.getStringFromBundle("sendfeedback.request.rateLimited"));
             }
 
@@ -90,16 +108,46 @@ public class SendFeedbackAPI extends AbstractApiBean {
             String baseUrl = systemConfig.getDataverseSiteUrl();
             String installationBrandName = BrandingUtil.getInstallationBrandName();
             String supportTeamName = BrandingUtil.getSupportTeamName(systemAddress);
-            JsonArrayBuilder jab = JsonUtil.createArrayBuilder();
             Feedback feedback = FeedbackUtil.gatherFeedback(feedbackTarget, dataverseSession, messageSubject, userMessage, systemAddress, userEmail, baseUrl, installationBrandName, supportTeamName, SendFeedbackDialog.ccSupport(feedbackTarget));
-            jab.add(feedback.toLimitedJsonObjectBuilder());
             mailService.sendMail(feedback.getFromEmail(), feedback.getToEmail(), feedback.getCcEmail(), feedback.getSubject(), feedback.getBody());
-            return ok(jab);
+            JsonArrayBuilder response = JsonUtil.createArrayBuilder();
+            response.add(feedback.toSanitizedJsonObjectBuilder());
+            return ok(response);
         } catch (WrappedResponse resp) {
             return resp.getResponse();
         } catch (JsonException je) {
             return error(Response.Status.BAD_REQUEST, "Invalid JSON; error message: " + je.getMessage());
         }
+    }
+
+    private Response getPermissionErrorResponse(DvObject target, DataverseRequest request) throws WrappedResponse {
+
+        String forbiddenMessage = BundleUtil.getStringFromBundle("sendfeedback.request.error.noAccess");
+
+        if (target instanceof Dataverse dataverse && !dataverse.isReleased()
+                && !permissionSvc.requestOn(request, dataverse).has(Permission.ViewUnpublishedDataverse)) {
+            return error(Response.Status.FORBIDDEN, forbiddenMessage);
+        }
+
+        Dataset dataset = target instanceof Dataset ? (Dataset) target
+                : target instanceof DataFile dataFile ? dataFile.getOwner() : null;
+        if (dataset != null) {
+            if (target instanceof DataFile dataFile) {
+                if (dataFile.getLatestReleasedFileMetadata() == null
+                        && !dataFile.isDeaccessioned()
+                        && !permissionSvc.requestOn(request, dataset).has(Permission.ViewUnpublishedDataset)) {
+                    return error(Response.Status.FORBIDDEN, forbiddenMessage);
+                }
+            } else {
+                DatasetVersion latestVersion = dataset.getLatestVersionForCopy();
+                if (!latestVersion.isReleased() && !latestVersion.isDeaccessioned()
+                        && !permissionSvc.requestOn(request, dataset).has(Permission.ViewUnpublishedDataset)) {
+                    return error(Response.Status.FORBIDDEN, forbiddenMessage);
+                }
+            }
+        }
+
+        return null;
     }
 
     private String getEmail(JsonObject jsonObject, ContainerRequestContext crc) throws WrappedResponse {

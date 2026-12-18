@@ -11,6 +11,8 @@ You may prefer to work with this API if you are building a tool to import from a
 You may not want to use this API if you need stability and backward compatibility (the 'experimental' designation for this API implies that community feedback is desired and that, in future Dataverse software versions, the API may be modified based on that feedback).
 
 Note: The examples use the 'application/ld+json' mimetype. For compatibility reasons, the APIs also be used with mimetype "application/json-ld"
+
+When submitting JSON-LD metadata, remote ``@context`` URLs are accepted only when they are supported and bundled with Dataverse. The supported URLs are ``https://www.w3.org/ns/activitystreams``, ``https://coar-notify.net``, ``https://schema.org``, ``https://schema.org/``, and ``https://schema.org/docs/jsonldcontext.jsonld``. Other remote context URLs are rejected rather than fetched. Inline context definitions remain supported.
   
 Get Dataset Metadata
 --------------------

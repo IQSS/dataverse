@@ -1,8 +1,6 @@
 package edu.harvard.iq.dataverse.api.dto;
 
-import edu.harvard.iq.dataverse.util.FileUtil;
 import edu.harvard.iq.dataverse.DvObject;
-import org.glassfish.jersey.media.multipart.FormDataContentDisposition;
 
 import java.io.InputStream;
 
@@ -13,7 +11,6 @@ public class UpdatedDataverseFeaturedItemDTO extends AbstractDataverseFeaturedIt
                                                                int displayOrder,
                                                                boolean keepFile,
                                                                InputStream imageFileInputStream,
-                                                               FormDataContentDisposition contentDispositionHeader,
                                                                String type,
                                                                DvObject dvObject) {
         UpdatedDataverseFeaturedItemDTO updatedDataverseFeaturedItemDTO = new UpdatedDataverseFeaturedItemDTO();
@@ -26,7 +23,6 @@ public class UpdatedDataverseFeaturedItemDTO extends AbstractDataverseFeaturedIt
 
         if (imageFileInputStream != null) {
             updatedDataverseFeaturedItemDTO.imageFileInputStream = imageFileInputStream;
-            updatedDataverseFeaturedItemDTO.imageFileName = FileUtil.decodeFileName(contentDispositionHeader.getFileName());
         }
 
         return updatedDataverseFeaturedItemDTO;

@@ -14,7 +14,7 @@ import org.junit.jupiter.api.Test;
  * Tests JSON-LD export with incomplete HTML tags in file descriptions.
  *
  * Incomplete HTML tags like "<CSP" or "<img" cause JsonParsingException
- * due to MarkupChecker.stripAllTags() processing JSON-LD as HTML.
+ * due to MarkupChecker.plainTextWithAllTagsStripped() processing JSON-LD as HTML.
  */
 public class JsonLDExportIT {
 

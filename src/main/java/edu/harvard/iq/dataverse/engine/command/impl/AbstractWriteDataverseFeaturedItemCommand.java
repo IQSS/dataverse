@@ -55,10 +55,12 @@ abstract class AbstractWriteDataverseFeaturedItemCommand extends AbstractCommand
         }
     }
 
-    protected void setFileImageIfAvailableOrNull(DataverseFeaturedItem featuredItem, String imageFileName, InputStream imageFileInputStream, CommandContext ctxt) throws CommandException {
-        if (imageFileName != null && imageFileInputStream != null) {
+    protected void setFileImageIfAvailableOrNull(DataverseFeaturedItem featuredItem, InputStream imageFileInputStream, CommandContext ctxt) throws CommandException {
+        if (imageFileInputStream != null) {
             try {
-                ctxt.dataverseFeaturedItems().saveDataverseFeaturedItemImageFile(imageFileInputStream, imageFileName, dataverse.getId());
+                String imageFileName = ctxt.dataverseFeaturedItems().saveDataverseFeaturedItemImageFile(
+                        imageFileInputStream, featuredItem.getId(), dataverse.getId());
+                featuredItem.setImageFileName(imageFileName);
             } catch (DataverseFeaturedItemServiceBean.InvalidImageFileException e) {
                 throw new InvalidCommandArgumentsException(
                         e.getMessage(),
@@ -73,7 +75,6 @@ abstract class AbstractWriteDataverseFeaturedItemCommand extends AbstractCommand
                         this
                 );
             }
-            featuredItem.setImageFileName(imageFileName);
         } else {
             featuredItem.setImageFileName(null);
         }

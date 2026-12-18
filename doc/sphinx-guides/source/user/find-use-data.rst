@@ -89,9 +89,7 @@ Under the search bar, you'll see file search facets you can use to filter the da
 Tree View
 ---------
 
-Files can be organized in one or more folders (directories) within a dataset. If the folder structure is defined, the Dataset Page will present an option for switching between the traditional table view, and the tree-like view showing folder and file hierarchy, as in the example below: 
-
-|image-file-tree-view|
+Files can be organized in one or more folders (directories) within a dataset. If the folder structure is defined, the Dataset Page will present an option for switching between the traditional table view, and the tree-like view showing folder and file hierarchy.
 
 Cite Data
 ---------
@@ -160,8 +158,6 @@ If the data depositor has made available DP metadata for one or more files in th
   
 For more information about how data depositors can enable access using the OpenDP tool, visit the :doc:`/user/dataset-management` section of the User Guide.
 
-.. |image-file-tree-view| image:: ./img/file-tree-view.png
-   :class: img-responsive
 .. |image-file-search-facets| image:: ./img/file-search-facets.png
    :class: img-responsive
 

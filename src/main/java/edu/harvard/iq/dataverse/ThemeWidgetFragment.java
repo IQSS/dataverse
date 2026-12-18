@@ -13,20 +13,17 @@ import edu.harvard.iq.dataverse.util.FileUtil;
 import edu.harvard.iq.dataverse.util.JsfHelper;
 import edu.harvard.iq.dataverse.util.SystemConfig;
 
-import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-
-import javax.imageio.ImageIO;
 
 import jakarta.annotation.PreDestroy;
 import jakarta.ejb.EJB;
@@ -40,7 +37,6 @@ import jakarta.inject.Inject;
 import jakarta.inject.Named;
 
 import org.apache.commons.lang3.StringUtils;
-import org.primefaces.PrimeFaces;
 
 import org.primefaces.event.FileUploadEvent;
 import org.primefaces.model.file.UploadedFile;
@@ -117,16 +113,18 @@ public class ThemeWidgetFragment implements java.io.Serializable {
         }
     }
     
-    @PreDestroy
     /**
-     *  Cleanup by deleting temp directory and uploaded files  
+     * Cleanup by deleting the temporary directory and uploaded files.
      */
+    @PreDestroy
     public void cleanupTempDirectory() {
         try {
-           
             if (tempDir != null) {
-                for (File f : tempDir.listFiles()) {
-                    Files.deleteIfExists(f.toPath());
+                File[] files = tempDir.listFiles();
+                if (files != null) {
+                    for (File file : files) {
+                        Files.deleteIfExists(file.toPath());
+                    }
                 }
                 Files.deleteIfExists(tempDir.toPath());
             }
@@ -195,13 +193,16 @@ public class ThemeWidgetFragment implements java.io.Serializable {
         }
 
     }
-    
+
     public void validateUrl(FacesContext context, UIComponent component, Object value) throws ValidatorException {
         try {
             if (!StringUtils.isEmpty((String) value)) {
-                URL test = new URL((String) value);
+                URL url = new URI((String) value).toURL();
+                if (url.getProtocol().isEmpty()) {
+                    throw new MalformedURLException("URL must have a protocol");
+                }
             }
-        } catch (MalformedURLException e) {
+        } catch (MalformedURLException | URISyntaxException e) {
             FacesMessage msg
                     = new FacesMessage(BundleUtil.getStringFromBundle("theme.urlValidate"),
                     BundleUtil.getStringFromBundle("theme.urlValidate.msg"));
@@ -234,30 +235,12 @@ public class ThemeWidgetFragment implements java.io.Serializable {
 
     public void handleImageThumbnailFileUpload(FileUploadEvent event) {
         logger.finer("entering handleImageFooterFileUpload");
-        if (this.tempDir == null) {
-            createTempDir();
-            logger.finer("created tempDir");
-        }
         final UploadedFile uFile = event.getFile();
-        if(!FileUtil.isUploadedFileAnImage(uFile, getMaxSize())) {
-                FacesMessage msg = new FacesMessage(FacesMessage.SEVERITY_ERROR, "Only image files are allowed.", "Only image files under " + getMaxSize() + " bytes are allowed.");
-            FacesContext.getCurrentInstance().addMessage(null, msg);
+        this.uploadedFileThumbnail = saveUploadedImage(uFile, "main");
+        if (this.uploadedFileThumbnail == null) {
             return;
         }
-        try {
-            this.uploadedFileThumbnail = new File(tempDir, uFile.getFileName());
-            if (!this.uploadedFileThumbnail.exists()) {
-                this.uploadedFileThumbnail.createNewFile();
-            }
-            logger.finer("created file");
-            Files.copy(uFile.getInputStream(), this.uploadedFileThumbnail.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            logger.finer("copied inputstream to file");
-            this.editDv.getDataverseTheme().setLogoThumbnail(uFile.getFileName());
-        } catch (IOException e) {
-            logger.finer("caught IOException");
-            logger.throwing("ThemeWidgetFragment", "handleImageFileUpload", e);
-            throw new RuntimeException("Error uploading logo file", e); // improve error handling
-        }
+        this.editDv.getDataverseTheme().setLogoThumbnail(this.uploadedFileThumbnail.getName());
         logger.finer("end handleImageFooterFileUpload");
     }
 
@@ -265,66 +248,26 @@ public class ThemeWidgetFragment implements java.io.Serializable {
      * This method is for footer image.
      * Copy uploaded file to temp area, until we are ready to save
      * Copy filename into Dataverse logo 
-     * @param event 
+     * @param event The file upload event containing the footer image.
      */
     public void handleImageFooterFileUpload(FileUploadEvent event) {
         logger.finer("entering handleImageFooterFileUpload");
-        if (this.tempDir==null) {
-            createTempDir();
-            logger.finer("created tempDir");
-        }
-        UploadedFile uFile = event.getFile();
-        if (!FileUtil.isUploadedFileAnImage(uFile, getMaxSize())) {
-            FacesMessage msg = new FacesMessage(FacesMessage.SEVERITY_ERROR, "Only image files are allowed.", "Only image files under " + getMaxSize() + " bytes are allowed.");
-            FacesContext.getCurrentInstance().addMessage(null, msg);
+        this.uploadedFileFooter = saveUploadedImage(event.getFile(), "footer");
+        if (this.uploadedFileFooter == null) {
             return;
         }
-
-        try {
-            uploadedFileFooter = new File(tempDir, uFile.getFileName());
-            if (!uploadedFileFooter.exists()) {
-                uploadedFileFooter.createNewFile();
-            }
-            logger.finer("created file");
-            Files.copy(uFile.getInputStream(), uploadedFileFooter.toPath(), StandardCopyOption.REPLACE_EXISTING);
-            logger.finer("copied inputstream to file");
-            editDv.getDataverseTheme().setLogoFooter(uFile.getFileName());
-
-        } catch (IOException e) {
-            logger.finer("caught IOException");
-            logger.throwing("ThemeWidgetFragment", "handleImageFileUpload", e);
-            throw new RuntimeException("Error uploading logo file", e); // improve error handling
-        }
+        editDv.getDataverseTheme().setLogoFooter(uploadedFileFooter.getName());
         logger.finer("end handleImageFooterFileUpload");
     }
 
     public void handleImageFileUpload(FileUploadEvent event) {
         logger.finer("entering handleImageFileUpload");
-        if (this.tempDir==null) {
-            createTempDir();
-            logger.finer("created tempDir");
-        }
         UploadedFile uFile = event.getFile();
-        if (!FileUtil.isUploadedFileAnImage(uFile, getMaxSize())) {
-            FacesMessage msg = new FacesMessage(FacesMessage.SEVERITY_ERROR, "Only image files are allowed.", "Only image files under " + getMaxSize() + " bytes are allowed.");
-            FacesContext.getCurrentInstance().addMessage(null, msg);
+        uploadedFile = saveUploadedImage(uFile, "header");
+        if (uploadedFile == null) {
             return;
         }
-        try {
-            uploadedFile = new File(tempDir, uFile.getFileName());
-            if (!uploadedFile.exists()) {
-                uploadedFile.createNewFile();
-            }
-            logger.finer("created file");
-            Files.copy(uFile.getInputStream(), uploadedFile.toPath(),StandardCopyOption.REPLACE_EXISTING);
-            logger.finer("copied inputstream to file");
-            editDv.getDataverseTheme().setLogo(uFile.getFileName());
-
-        } catch (IOException e) {
-            logger.finer("caught IOException");
-            logger.throwing("ThemeWidgetFragment", "handleImageFileUpload", e);
-            throw new RuntimeException("Error uploading logo file", e); // improve error handling
-        }
+        editDv.getDataverseTheme().setLogo(uploadedFile.getName());
         // If needed, set the default values for the logo
         if (editDv.getDataverseTheme().getLogoFormat()==null) {
             editDv.getDataverseTheme().setLogoFormat(DataverseTheme.ImageFormat.SQUARE);
@@ -348,8 +291,7 @@ public class ThemeWidgetFragment implements java.io.Serializable {
     }
 
     public boolean getInheritCustomization() {
-        boolean inherit= editDv==null ? true : !editDv.getThemeRoot();
-         return inherit;
+        return editDv == null || !editDv.getThemeRoot();
     }
     
     public void setInheritCustomization(boolean inherit) {
@@ -360,12 +302,6 @@ public class ThemeWidgetFragment implements java.io.Serializable {
             }
         }
     }
-    public void resetForm() {
-        //RequestContext context = RequestContext.getCurrentInstance();
-        //context.reset(":dataverseForm:themeWidgetsTabView");
-        PrimeFaces.current().resetInputs(":dataverseForm:themeWidgetsTabView");
-    }
-    
     public String cancel() {
          return "dataverse.xhtml?faces-redirect=true&alias="+editDv.getAlias();  // go to dataverse page 
     }
@@ -398,6 +334,13 @@ public class ThemeWidgetFragment implements java.io.Serializable {
             editedLogoFooter = editDv.getDataverseTheme().getLogoFooter();
             editedLogoThumbnail = editDv.getDataverseTheme().getLogoThumbnail();
         }
+        if (hasUnsafeLogoFileNames(currentLogo, editedLogo)
+                || hasUnsafeLogoFileNames(currentLogoFooter, editedLogoFooter)
+                || hasUnsafeLogoFileNames(currentLogoThumbnail, editedLogoThumbnail)) {
+            FacesContext.getCurrentInstance().addMessage(null, new FacesMessage(FacesMessage.SEVERITY_ERROR,
+                    "Invalid image file name.", "Invalid image file name."));
+            return null;
+        }
         updateFile(this.uploadedFile, currentLogo, editedLogo, logoDir);
         updateFile(this.uploadedFileFooter, currentLogoFooter, editedLogoFooter, logoDir);
         updateFile(this.uploadedFileThumbnail, currentLogoThumbnail, editedLogoThumbnail, logoDir);
@@ -422,24 +365,59 @@ public class ThemeWidgetFragment implements java.io.Serializable {
      */
     private void updateFile(File uploadedLogoFile, String currentLogo, String editedLogo, Path logoDir) {
         try {
+            Path currentLogoPath = StringUtils.isNotBlank(currentLogo)
+                    ? FileUtil.resolveSafeChildPath(logoDir, currentLogo) : null;
+            Path editedLogoPath = StringUtils.isNotBlank(editedLogo)
+                    ? FileUtil.resolveSafeChildPath(logoDir, editedLogo) : null;
+            if (StringUtils.isNotBlank(editedLogo) && !FileUtil.hasAllowedImageFileExtension(editedLogo)) {
+                throw new IllegalArgumentException("Invalid logo file name");
+            }
             if (!Files.isDirectory(logoDir)) {
                 Files.createDirectory(logoDir);
             }
             if (StringUtils.isBlank(editedLogo)) {
                 // If edited logo field is empty, and a logoFile currently exists, delete it
-                if (StringUtils.isNotBlank(currentLogo)) {
-                    Files.deleteIfExists(Path.of(logoDir.toString(), currentLogo));
+                if (currentLogoPath != null) {
+                    Files.deleteIfExists(currentLogoPath);
                 }
             } else if (uploadedLogoFile != null) {
                 // If edited logo file isn't empty, and uploaded File exists, delete currentFile and copy uploaded file from temp dir to logos dir
-                if (StringUtils.isNotBlank(currentLogo)) {
-                    Files.deleteIfExists(Path.of(logoDir.toString(), currentLogo));
+                if (editedLogoPath == null) {
+                    throw new IllegalArgumentException("Invalid logo file name");
                 }
-                final Path newFile = Path.of(logoDir.toString(), editedLogo);
-                Files.copy(uploadedLogoFile.toPath(), newFile, StandardCopyOption.REPLACE_EXISTING);
+                if (currentLogoPath != null) {
+                    Files.deleteIfExists(currentLogoPath);
+                }
+                Files.copy(uploadedLogoFile.toPath(), editedLogoPath, StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (IOException e) {
             throw new RuntimeException("Error saving logo file", e); // improve error handling
+        }
+    }
+
+    private boolean hasUnsafeLogoFileNames(String currentLogo, String editedLogo) {
+        return (StringUtils.isNotBlank(currentLogo) && !FileUtil.isSafeFileName(currentLogo))
+                || (StringUtils.isNotBlank(editedLogo) && (!FileUtil.isSafeFileName(editedLogo)
+                || !FileUtil.hasAllowedImageFileExtension(editedLogo)));
+    }
+
+    private File saveUploadedImage(UploadedFile uploadedFile, String fileNamePrefix) {
+        if (uploadedFile == null || uploadedFile.getSize() < 0 || uploadedFile.getSize() > getMaxSize()) {
+            FacesContext.getCurrentInstance().addMessage(null, new FacesMessage(FacesMessage.SEVERITY_ERROR,
+                    "Only image files are allowed.", "Only image files under " + getMaxSize() + " bytes are allowed."));
+            return null;
+        }
+        if (tempDir == null || !tempDir.isDirectory()) {
+            createTempDir();
+        }
+        try {
+            return FileUtil.saveImageAsRandomPngFile(uploadedFile.getInputStream(), tempDir.toPath(), fileNamePrefix,
+                    getMaxSize()).toFile();
+        } catch (IOException e) {
+            logger.log(Level.WARNING, "Error processing uploaded logo image", e);
+            FacesContext.getCurrentInstance().addMessage(null, new FacesMessage(FacesMessage.SEVERITY_ERROR,
+                    "Only image files are allowed.", "Only PNG and JPEG image files under " + getMaxSize() + " bytes are allowed."));
+            return null;
         }
     }
 
@@ -465,6 +443,3 @@ public class ThemeWidgetFragment implements java.io.Serializable {
         return maxSize;
     }
  }
-
-
-

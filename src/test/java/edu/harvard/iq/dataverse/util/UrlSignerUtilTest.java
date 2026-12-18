@@ -52,6 +52,36 @@ public class UrlSignerUtilTest {
     }
 
     @Test
+    public void testParametersAfterTokenDoNotAffectValidation() {
+        final String url = "http://localhost:8080/api/test1";
+        final String user = "Alice";
+        final String key = "abracadabara open sesame";
+
+        String signedGetUrl = UrlSignerUtil.signUrl(url, 1000, user, "GET", key);
+        String withOverrides = signedGetUrl + "&until=2999-01-01T00:00:00&method=DELETE";
+        assertTrue(UrlSignerUtil.isValidUrl(withOverrides, user, "GET", key));
+        assertFalse(UrlSignerUtil.isValidUrl(withOverrides, user, "DELETE", key));
+
+        String expiredGetUrl = UrlSignerUtil.signUrl(url, -5, user, "GET", key);
+        String expiredWithOverrides = expiredGetUrl + "&until=2999-01-01T00:00:00&method=DELETE";
+        assertFalse(UrlSignerUtil.isValidUrl(expiredWithOverrides, user, "DELETE", key));
+    }
+
+    @Test
+    public void testTokenParameterRegexUsesExactQueryParameterBoundary() {
+        final String baseUrl = "http://localhost:8080/api/test1?next=value?token=not-a-token&xtoken=also-not-a-token";
+        final String user = "Alice";
+        final String key = "abracadabara open sesame";
+
+        String signedUrl = UrlSignerUtil.signUrl(baseUrl, 1000, user, "GET", key);
+
+        assertTrue(UrlSignerUtil.isValidUrl(signedUrl, user, "GET", key));
+        assertTrue(UrlSignerUtil.isTokenLastQueryParameter(signedUrl));
+        assertFalse(UrlSignerUtil.isTokenLastQueryParameter(signedUrl + "&versionState=:draft"));
+        assertFalse(UrlSignerUtil.isTokenLastQueryParameter("http://localhost:8080/api/test1?xtoken=value"));
+    }
+
+    @Test
     public void testSignAndValidateWithParams() {
         final String url1 = "http://localhost:8080/api/test1?p1=true&p2=test";
         final String url3 = "localhost:8080/api/test1?p1=true&p2&p3=1";

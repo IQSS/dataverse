@@ -41,16 +41,20 @@ import edu.harvard.iq.dataverse.util.*;
 
 import static edu.harvard.iq.dataverse.util.JsfHelper.JH;
 import java.io.File;
+import java.io.FilterInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.StringReader;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Logger;
 
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
@@ -66,11 +70,9 @@ import jakarta.inject.Named;
 import edu.harvard.iq.dataverse.util.file.CreateDataFileResult;
 import org.primefaces.event.FileUploadEvent;
 import org.primefaces.model.file.UploadedFile;
-import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonObjectBuilder;
 import jakarta.json.JsonArray;
-import jakarta.json.JsonReader;
 import org.apache.commons.io.IOUtils;
 import java.util.Arrays;
 import java.util.Collection;
@@ -85,10 +87,15 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.mutable.MutableBoolean;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.config.ConnectionConfig;
+import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
 import org.apache.hc.core5.http.ClassicHttpResponse;
 import org.apache.hc.core5.http.HttpEntity;
+import org.apache.hc.core5.util.Timeout;
 import org.primefaces.PrimeFaces;
 
 /**
@@ -560,7 +567,7 @@ public class EditDatafilesPage implements java.io.Serializable {
         return systemConfig.isStorageQuotasEnforced() && uploadSessionQuota != null && uploadSessionQuota.getRemainingQuotaInBytes() == 0;
     }
     public boolean isFileUploadCountExceeded() {
-        boolean ignoreLimit = this.session.getUser().isSuperuser();
+        boolean ignoreLimit = permissionService.isSuperuserOn(session.getUser(), dataset);
         return !ignoreLimit && !isFileReplaceOperation() && fileUploadsAvailable != null && fileUploadsAvailable == 0;
     }
 
@@ -1124,7 +1131,7 @@ public class EditDatafilesPage implements java.io.Serializable {
                     }
                 }
             }
-            boolean ignoreUploadFileLimits = this.session.getUser() != null ? this.session.getUser().isSuperuser() : false;
+            boolean ignoreUploadFileLimits = permissionService.isSuperuserOn(session.getUser(), dataset);
             // Try to save the NEW files permanently: 
             List<DataFile> filesAdded = ingestService.saveAndAddFilesToDataset(workingVersion, newFiles, null, true, ignoreUploadFileLimits);
             if (filesAdded.size() < nNewFiles) {
@@ -1406,34 +1413,128 @@ public class EditDatafilesPage implements java.io.Serializable {
      * @param fileLink
      * @return
      */
-    private InputStream getDropBoxInputStream(String fileLink) {
-        if (fileLink == null) {
+    static URI validateDropBoxUri(String fileLink) {
+        if (fileLink == null || fileLink.isBlank()) {
+            throw new IllegalArgumentException("Dropbox link must not be empty");
+        }
+
+        final URI uri;
+        try {
+            uri = new URI(fileLink.trim());
+        } catch (URISyntaxException ex) {
+            throw new IllegalArgumentException("Invalid Dropbox URI", ex);
+        }
+
+        if (!"https".equalsIgnoreCase(uri.getScheme())) {
+            throw new IllegalArgumentException("Dropbox link must use HTTPS");
+        }
+        if (uri.getRawUserInfo() != null) {
+            throw new IllegalArgumentException("Dropbox link must not contain userinfo");
+        }
+        if (uri.getPort() != -1 && uri.getPort() != 443) {
+            throw new IllegalArgumentException("Dropbox link must use port 443");
+        }
+
+        String host = uri.getHost();
+        if (host == null || host.isEmpty()) {
+            throw new IllegalArgumentException("Dropbox link must specify a valid host");
+        }
+        String normalizedHost = host.toLowerCase(Locale.ROOT);
+        boolean allowedHost = isHostOrSubdomainOf(normalizedHost, "dropbox.com")
+                || isHostOrSubdomainOf(normalizedHost, "dropboxusercontent.com");
+        if (!allowedHost) {
+            throw new IllegalArgumentException("Host is not an allowed Dropbox download domain");
+        }
+        return uri;
+    }
+
+    private static boolean isHostOrSubdomainOf(String host, String domain) {
+        String subdomainSuffix = "." + domain;
+        return domain.equals(host) || (host.endsWith(subdomainSuffix)
+                && host.length() > subdomainSuffix.length() && !host.contains(".."));
+    }
+
+    InputStream getDropBoxInputStream(String fileLink) {
+        final URI validatedUri;
+        try {
+            validatedUri = validateDropBoxUri(fileLink);
+        } catch (IllegalArgumentException ex) {
+            logger.log(Level.WARNING, "Rejected invalid Dropbox URL: {0}", ex.getMessage());
             return null;
         }
 
+        ConnectionConfig connectionConfig = ConnectionConfig.custom()
+                .setConnectTimeout(Timeout.ofSeconds(30))
+                .build();
+        PoolingHttpClientConnectionManager connectionManager = PoolingHttpClientConnectionManagerBuilder.create()
+                .setDefaultConnectionConfig(connectionConfig)
+                .build();
+        RequestConfig requestConfig = RequestConfig.custom()
+                .setRedirectsEnabled(false)
+                .setConnectionRequestTimeout(Timeout.ofSeconds(30))
+                .setResponseTimeout(Timeout.ofSeconds(60))
+                .build();
+
+        CloseableHttpClient httpClient = HttpClients.custom()
+                .setConnectionManager(connectionManager)
+                .setDefaultRequestConfig(requestConfig)
+                .disableRedirectHandling()
+                .build();
+        ClassicHttpResponse response = null;
+        boolean streamReturned = false;
         try {
-            CloseableHttpClient httpClient = HttpClients.createDefault();
-            HttpGet httpGet = new HttpGet(fileLink);
-            
-            // Use the non-deprecated execute method with ClassicHttpResponse
-            ClassicHttpResponse response = httpClient.executeOpen(null, httpGet, null);
-            
+            HttpGet httpGet = new HttpGet(validatedUri);
+            response = httpClient.executeOpen(null, httpGet, null);
             int status = response.getCode();
-            
             if (status == 200) {
                 HttpEntity entity = response.getEntity();
                 if (entity != null) {
-                    // Return the content as a stream directly
-                    return entity.getContent();
+                    InputStream content = entity.getContent();
+                    if (content != null) {
+                        ClassicHttpResponse responseToClose = response;
+                        streamReturned = true;
+                        return new FilterInputStream(content) {
+                            private final AtomicBoolean closed = new AtomicBoolean();
+
+                            @Override
+                            public void close() throws IOException {
+                                if (closed.compareAndSet(false, true)) {
+                                    try {
+                                        super.close();
+                                    } finally {
+                                        try {
+                                            responseToClose.close();
+                                        } finally {
+                                            httpClient.close();
+                                        }
+                                    }
+                                }
+                            }
+                        };
+                    }
                 }
             }
-            
-            logger.log(Level.WARNING, "Failed to get DropBox InputStream for file: {0}. Status code: {1}", new Object[]{fileLink, status});
-            response.close();
+
+            logger.log(Level.WARNING, "Failed to get Dropbox InputStream for host {0}. Status code: {1}",
+                    new Object[]{validatedUri.getHost(), status});
             return null;
-        } catch (IOException ex) {
-            logger.log(Level.WARNING, "Failed to access DropBox url: {0}!", fileLink);
+        } catch (IOException | RuntimeException ex) {
+            logger.log(Level.WARNING, "Failed to access Dropbox host {0}: {1}",
+                    new Object[]{validatedUri.getHost(), ex.getMessage()});
             return null;
+        } finally {
+            if (!streamReturned) {
+                if (response != null) {
+                    try {
+                        response.close();
+                    } catch (IOException ignored) {
+                    }
+                }
+                try {
+                    httpClient.close();
+                } catch (IOException ignored) {
+                }
+            }
         }
     } // end: getDropBoxInputStream
 
@@ -1505,8 +1606,16 @@ public class EditDatafilesPage implements java.io.Serializable {
             // Is this a FileReplaceOperation?  If so, then diverge!
             // -----------------------------------------------------------
             if (this.isFileReplaceOperation()) {
-                this.handleReplaceFileUpload(event, dropBoxStream, fileName, FileUtil.MIME_TYPE_UNDETERMINED_DEFAULT, null, event);
-                this.setFileMetadataSelectedForTagsPopup(fileReplacePageHelper.getNewFileMetadatasBeforeSave().get(0));
+                try {
+                    this.handleReplaceFileUpload(event, dropBoxStream, fileName, FileUtil.MIME_TYPE_UNDETERMINED_DEFAULT, null, event);
+                    this.setFileMetadataSelectedForTagsPopup(fileReplacePageHelper.getNewFileMetadatasBeforeSave().get(0));
+                } finally {
+                    try {
+                        dropBoxStream.close();
+                    } catch (IOException ex) {
+                        logger.log(Level.WARNING, "Failed to close the Dropbox stream for file: {0}", fileName);
+                    }
+                }
                 return;
             }
             // -----------------------------------------------------------
@@ -1523,7 +1632,8 @@ public class EditDatafilesPage implements java.io.Serializable {
                 // zip file.
                 //datafiles = ingestService.createDataFiles(workingVersion, dropBoxStream, fileName, "application/octet-stream");
                 //CreateDataFileResult createDataFilesResult = FileUtil.createDataFiles(workingVersion, dropBoxStream, fileName, "application/octet-stream", null, null, systemConfig);
-                Command<CreateDataFileResult> cmd = new CreateNewDataFilesCommand(dvRequestService.getDataverseRequest(), workingVersion, dropBoxStream, fileName, "application/octet-stream", null, uploadSessionQuota, null);
+                Dataverse parentDataverse = mode == FileEditMode.CREATE ? workingVersion.getDataset().getOwner() : null;
+                Command<CreateDataFileResult> cmd = new CreateNewDataFilesCommand(dvRequestService.getDataverseRequest(), workingVersion, dropBoxStream, fileName, "application/octet-stream", null, uploadSessionQuota, null, null, null, parentDataverse);
                 CreateDataFileResult createDataFilesResult = commandEngine.submit(cmd);
                 datafiles = createDataFilesResult.getDataFiles();
                 Optional.ofNullable(editDataFilesPageHelper.getHtmlErrorMessage(createDataFilesResult)).ifPresent(errorMessage -> errorMessages.add(errorMessage));

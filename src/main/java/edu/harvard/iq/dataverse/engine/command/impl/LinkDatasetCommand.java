@@ -15,7 +15,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
-import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import java.io.IOException;
 import java.sql.Timestamp;
@@ -45,13 +45,13 @@ public class LinkDatasetCommand extends AbstractCommand<DatasetLinkingDataverse>
     public DatasetLinkingDataverse execute(CommandContext ctxt) throws CommandException {
 
         if (linkedDataset.getOwner().equals(linkingDataverse)) {           
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.link.not.to.owner"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.link.not.to.owner"), this);
         }
         if (linkedDataset.getOwner().getOwners().contains(linkingDataverse)) {
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.link.not.to.parent.dataverse"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.link.not.to.parent.dataverse"), this);
         }
         if (ctxt.dsLinking().alreadyLinked(linkingDataverse, linkedDataset)) {
-            throw new IllegalCommandException(BundleUtil.getStringFromBundle("dataset.link.not.already.linked"), this);
+            throw new UserFacingIllegalCommandException(BundleUtil.getStringFromBundle("dataset.link.not.already.linked"), this);
         }
        
         DatasetLinkingDataverse datasetLinkingDataverse = new DatasetLinkingDataverse();
