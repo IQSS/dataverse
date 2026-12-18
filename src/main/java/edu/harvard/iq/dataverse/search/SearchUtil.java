@@ -20,6 +20,9 @@ public class SearchUtil {
         if (query == null) {
             return null;
         }
+        if (containsSolrLocalParameters(query)) {
+            throw new IllegalArgumentException("Solr local parameters are not allowed in search queries.");
+        }
         String[] colonParts = query.split(":");
         if (colonParts.length > 0) {
             String first = colonParts[0];
@@ -43,6 +46,72 @@ public class SearchUtil {
             }
         }
         return query;
+    }
+
+    public static String sanitizeFilterQuery(String filterQuery) {
+        if (filterQuery != null && containsSolrLocalParameters(filterQuery)) {
+            throw new IllegalArgumentException("Solr local parameters are not allowed in filter queries.");
+        }
+        return filterQuery;
+    }
+
+    /**
+     * Checks for Solr local-parameter syntax after repeatedly resolving backslash
+     * escapes. Nested query syntax such as {@code _query_} can expose another
+     * escape layer after the first one is resolved. This creates a detection-only
+     * view; the caller continues to use the original query when it is accepted.
+     */
+    private static boolean containsSolrLocalParameters(String query) {
+        String normalizedQuery = query;
+        while (true) {
+            if (normalizedQuery.contains("{!")) {
+                return true;
+            }
+            String unescapedQuery = unescapeSolrQueryEscapes(normalizedQuery);
+            if (unescapedQuery.equals(normalizedQuery)) {
+                return false;
+            }
+            normalizedQuery = unescapedQuery;
+        }
+    }
+
+    private static String unescapeSolrQueryEscapes(String query) {
+        StringBuilder unescapedQuery = new StringBuilder(query.length());
+        for (int i = 0; i < query.length(); i++) {
+            char current = query.charAt(i);
+            if (current == '\\' && i + 1 < query.length()) {
+                int unicodeStart = i + 1;
+                if (query.charAt(unicodeStart) == 'u') {
+                    // Resolve Solr-style Unicode escapes (including repeated 'u') so an escaped '{' or '!' is visible to the check.
+                    int hexStart = unicodeStart + 1;
+                    while (hexStart < query.length() && query.charAt(hexStart) == 'u') {
+                        hexStart++;
+                    }
+                    if (hexStart + 4 <= query.length()) {
+                        int unicodeValue = 0;
+                        boolean validUnicodeEscape = true;
+                        for (int hexIndex = hexStart; hexIndex < hexStart + 4; hexIndex++) {
+                            int digit = Character.digit(query.charAt(hexIndex), 16);
+                            if (digit < 0) {
+                                validUnicodeEscape = false;
+                                break;
+                            }
+                            unicodeValue = unicodeValue * 16 + digit;
+                        }
+                        if (validUnicodeEscape) {
+                            unescapedQuery.append((char) unicodeValue);
+                            i = hexStart + 3;
+                            continue;
+                        }
+                    }
+                }
+                // Resolve backslash quoting too, so an escaped exclamation mark after a brace is visible to the check.
+                unescapedQuery.append(query.charAt(++i));
+            } else {
+                unescapedQuery.append(current);
+            }
+        }
+        return unescapedQuery.toString();
     }
 
     public static SolrInputDocument createSolrDoc(DvObjectSolrDoc dvObjectSolrDoc) {
