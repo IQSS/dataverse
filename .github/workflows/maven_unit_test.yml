@@ -149,6 +149,7 @@ jobs:
         needs: unittest
         if: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
         permissions:
+            packages: read
             contents: read
             checks: write
             pull-requests: write
