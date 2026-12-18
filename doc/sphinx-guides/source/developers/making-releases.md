@@ -7,7 +7,7 @@
 ## Introduction
 
 ```{note}
-This document is about releasing the main Dataverse app (<https://github.com/IQSS/dataverse>). See {doc}`making-library-releases` for how to release our various libraries. Other projects have their own release documentation.
+This document is about releasing the main Dataverse app (<https://github.com/IQSS/dataverse>). See {doc}`making-library-releases` for how to release our various libraries. Other projects have their own release documentation, such as the [Dataverse frontend](https://github.com/IQSS/dataverse-frontend/blob/develop/docs/making-releases.md).
 ```
 
 ```{note}
@@ -15,6 +15,8 @@ Below you'll see branches like "develop" and "master" mentioned. For more on our
 ```
 
 Dataverse releases are time-based as opposed to being feature-based. That is, we announce an approximate release date in advance (e.g. for [6.8](https://groups.google.com/g/dataverse-community/c/Y0G9mw4raLU/m/om8vjjVAAQAJ)) and try to hit that deadline. If features we're working on aren't ready yet, the train will leave the station without them. We release quarterly.
+
+Occasionally, we make unplanned releases when something can't wait for the next scheduled release, such as a fix for a security issue or a serious bug. These are usually hotfix releases (see below).
 
 We also announce "last call" dates for both community pull requests and those made by core developers. If you are part of the community and have made a pull request, you have until this date to ask the team to add the upcoming milestone to your pull request. The same goes for core developers. This is not a guarantee that these pull requests will be reviewed, tested, QA'ed and merged before {ref}`code freeze <declare-code-freeze>`, but we'll try.
 
