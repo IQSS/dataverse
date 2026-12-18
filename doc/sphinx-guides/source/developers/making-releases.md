@@ -377,6 +377,14 @@ Consider updating [the thread](https://groups.google.com/g/dataverse-community/c
 
 See also {ref}`schemaspy`.
 
+## Add the Release to the Dataverse Roadmap
+
+```{note}
+This step is currently a no-op. We're keeping it here in case the roadmap starts listing releases.
+```
+
+If <https://www.iq.harvard.edu/roadmap-dataverse-project> shows a list of releases, add it there.
+
 ## Announce the Release
 
 <span class="label label-success pull-left">Dedicated Issue</span>&nbsp;
