@@ -688,7 +688,17 @@ public class AuthenticationServiceBean {
     }
 
     public AuthenticatedUser updateAuthenticatedUser(AuthenticatedUser user, AuthenticatedUserDisplayInfo userDisplayInfo) {
-        user.applyDisplayInfo(userDisplayInfo);
+        return updateAuthenticatedUser(user, userDisplayInfo, false);
+    }
+
+    /**
+     * @param clearEmptyFields if {@code true}, an empty affiliation or position
+     *        in {@code userDisplayInfo} clears the stored value. Used when users
+     *        edit their own account.
+     * @see AuthenticatedUser#applyDisplayInfo(AuthenticatedUserDisplayInfo, boolean)
+     */
+    public AuthenticatedUser updateAuthenticatedUser(AuthenticatedUser user, AuthenticatedUserDisplayInfo userDisplayInfo, boolean clearEmptyFields) {
+        user.applyDisplayInfo(userDisplayInfo, clearEmptyFields);
         user.updateEmailConfirmedToNow();
         actionLogSvc.log(new ActionLogRecord(ActionLogRecord.ActionType.Auth, "updateUser")
                 .setInfo(user.getIdentifier()));

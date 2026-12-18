@@ -74,6 +74,25 @@ public class AuthenticatedUserTest {
     }
 
     @Test
+    public void testApplyDisplayInfoKeepsAffiliationAndPositionWhenEmpty() {
+        AuthenticatedUserDisplayInfo inf = new AuthenticatedUserDisplayInfo("Homer", "Simpson", "Homer.Simpson@someU.edu", "", null);
+        testUser.applyDisplayInfo(inf);
+        assertEquals("UnitTester", testUser.getAffiliation());
+        assertEquals("In-Memory user", testUser.getPosition());
+    }
+
+    @Test
+    public void testApplyDisplayInfoClearsEmptyAffiliationAndPosition() {
+        AuthenticatedUserDisplayInfo inf = testUser.getDisplayInfo();
+        inf.setAffiliation("");
+        inf.setPosition("");
+        testUser.applyDisplayInfo(inf, true);
+        assertNull(testUser.getAffiliation());
+        assertNull(testUser.getPosition());
+        assertEquals("Homer.Simpson@someU.edu", testUser.getEmail());
+    }
+
+    @Test
     public void testGetDisplayInfo() {
         System.out.println("getDisplayInfo");
         AuthenticatedUserDisplayInfo expResult = new AuthenticatedUserDisplayInfo("Homer", "Simpson", "Homer.Simpson@someU.edu", "UnitTester", "In-Memory user");
