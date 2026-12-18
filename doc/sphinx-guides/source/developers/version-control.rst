@@ -163,18 +163,6 @@ Now that you've made your pull request, your goal is to make sure it appears in 
 
 Look at :ref:`getting-help-developers` for various ways to reach out to developers who have enough access to the GitHub repo to move your issue and pull request to the "Code Review" column.
 
-Delete the Branch After Merging
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-Once a pull request has been merged, delete its branch. Whoever merges the pull request is expected to click the "Delete branch" button that GitHub shows on the pull request. This keeps the list of branches short and makes it clear what is still in progress.
-
-The exceptions are:
-
-- Hotfix branches. Don't delete them until they have also been merged into the "develop" branch. See :doc:`making-releases`.
-- Long-lived branches such as "develop" and "master". Never delete these.
-
-If a branch is deleted by mistake, it can be restored with the "Restore branch" button on the pull request or from the repository's branches page.
-
 Summary of Git commands
 ~~~~~~~~~~~~~~~~~~~~~~~
 
