@@ -2,6 +2,7 @@ package edu.harvard.iq.dataverse.api;
 
 import edu.harvard.iq.dataverse.Guestbook;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
+import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.json.JsonParseException;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import io.restassured.RestAssured;
@@ -24,6 +25,7 @@ import java.util.logging.Logger;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.CoreMatchers.*;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static jakarta.ws.rs.core.Response.Status.NOT_FOUND;
 import static jakarta.ws.rs.core.Response.Status.OK;
@@ -354,6 +356,16 @@ public class LocallyFairIT {
         // 3. Check Export - Anonymous User
         UtilIT.exportDataset(datasetPid, "dataverse_json", null)
                 .then().assertThat().statusCode(Status.NOT_FOUND.getStatusCode());
+
+        Response feedbackResponse = UtilIT.sendFeedback(JsonUtil.createObjectBuilder()
+                .add("identifier", datasetPid)
+                .add("subject", "Feedback")
+                .add("body", "Anonymous feedback")
+                .add("fromEmail", "outsider@example.net"), null);
+        feedbackResponse.then().assertThat()
+                .statusCode(Status.NOT_FOUND.getStatusCode())
+                .body("message", equalTo(BundleUtil.getStringFromBundle("sendfeedback.request.error.targetNotFound")));
+        assertFalse(feedbackResponse.body().asString().contains(datasetPid));
     }
 
     @Test

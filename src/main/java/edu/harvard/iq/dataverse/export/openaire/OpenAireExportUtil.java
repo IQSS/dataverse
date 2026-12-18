@@ -28,14 +28,18 @@ import edu.harvard.iq.dataverse.pidproviders.AbstractPidProvider;
 import edu.harvard.iq.dataverse.util.PersonOrOrgUtil;
 import edu.harvard.iq.dataverse.pidproviders.PidUtil;
 import edu.harvard.iq.dataverse.pidproviders.doi.AbstractDOIProvider;
+import edu.harvard.iq.dataverse.pidproviders.doi.XmlMetadataTemplate;
 import edu.harvard.iq.dataverse.pidproviders.handle.HandlePidProvider;
 import edu.harvard.iq.dataverse.util.AffiliationResolverUtil;
+import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import org.apache.commons.text.StringEscapeUtils;
 import org.ocpsoft.common.util.Strings;
@@ -752,10 +756,9 @@ public class OpenAireExportUtil {
         //12298 change logic here (change org if tied to false) to match Datacite
         JsonObject contributorObj = PersonOrOrgUtil.getPersonOrOrganization(contributorName,
                 false, false);
+
         if (contributorObj.getBoolean("isPerson")) {
-            if (contributorObj.containsKey("givenName")) {
-                contributor_map.put("nameType", "Personal");
-            }
+            contributor_map.put("nameType", "Personal");
         } else {
             contributor_map.put("nameType", "Organizational");
         }
@@ -822,7 +825,7 @@ public class OpenAireExportUtil {
 
         String dateOfVersion = datasetVersionDTO.getReleaseTime();
         //12294 set date type depending whether the version is republished
-         String   dateType = (datasetVersionDTO.getMinorVersionNumber() != null && datasetVersionDTO.getMinorVersionNumber() > 0 || (datasetVersionDTO.getVersionNumber() != null && datasetVersionDTO.getVersionNumber() > 1)) ? "Updated" : "Available";
+         String   dateType = (datasetVersionDTO.getMinorVersionNumber() != null && datasetVersionDTO.getMinorVersionNumber() > 0 || (datasetVersionDTO.getVersionNumber() != null && datasetVersionDTO.getVersionNumber() > 1)) ? "Updated" : "Issued";
 
         if (StringUtils.isNotBlank(dateOfVersion)) {
             date_check = writeOpenTag(xmlw, "dates", date_check);
@@ -1074,6 +1077,10 @@ public class OpenAireExportUtil {
                                     relationType = next.getSinglePrimitive();
                                 }
                             }
+                            
+                            if (StringUtils.isBlank(relatedIdentifier) && !StringUtils.isBlank(relatedURL) ) {
+                                relatedIdentifier = relatedURL;
+                            }
 
                             if (StringUtils.isNotBlank(relatedIdentifierType)) {
                                 relatedIdentifier_check = writeOpenTag(xmlw, "relatedIdentifiers", relatedIdentifier_check);
@@ -1092,8 +1099,8 @@ public class OpenAireExportUtil {
                                 relatedIdentifier_map.put("relationType", relationType);
                                 //12309 update handling of PURL type identifiers 
                                 // by differentiating with "url"
-                                if (StringUtils.containsOnly(relatedIdentifierType, "url")) {
-                                    writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, relatedURL, language);
+                                if (StringUtils.containsOnly(relatedIdentifierType, "URL")) {
+                                    writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, relatedIdentifier, language);
                                 } else {
                                     if (StringUtils.contains(relatedIdentifier, "http")) {
                                         String site = relatedIdentifier.substring(0, relatedIdentifier.indexOf("/") + 2);
@@ -1104,6 +1111,49 @@ public class OpenAireExportUtil {
                                         relatedIdentifier_map.put("SchemeURI", site);
                                     }
                                     writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, relatedIdentifier, language);
+                                }
+                            } else if(relatedIdentifier != null) {
+                                //12307 guess at type
+                                // See if it is a GlobalID we know
+                                Map<String, String> relatedIdentifier_map = new HashMap();
+                                try {
+                                    GlobalId pid = PidUtil.parseAsGlobalID(relatedIdentifier);
+                                    relatedIdentifier = pid.asRawIdentifier();
+                                    relatedIdentifierType = XmlMetadataTemplate.getCanonicalPublicationType(pid.getProtocol());
+                                    relatedIdentifier_map.put(relatedIdentifierTypeKey, relatedIdentifierType); 
+                                } catch (IllegalArgumentException e) {
+                                    System.out.print("IllegalArgumentException: " + e.getMessage());
+                                }
+                                // For non-URL types, if a URL is given, split the string to get a schemeUri
+                                try {
+                                    URL relatedUrl = new URI(relatedIdentifier).toURL();
+                                    String protocol = relatedUrl.getProtocol();
+                                    String authority = relatedUrl.getAuthority();
+                                    String site = String.format("%s://%s", protocol, authority);
+                                    if (site != null){
+                                        relatedIdentifier = relatedIdentifier.substring(site.length());
+                                        relatedIdentifier_map.put("schemeURI", site);
+                                    } 
+                                    if (StringUtils.isNotBlank(relatedURL)){
+                                        relatedIdentifier  = relatedUrl.toString();
+                                    }
+                                    relatedIdentifierType = "URL";
+                                    relatedIdentifier_map.put(relatedIdentifierTypeKey, relatedIdentifierType);
+                                } catch (URISyntaxException | MalformedURLException | IllegalArgumentException e) {
+                                    // Just an identifier but without a pubIdType we won't include it
+                                    logger.warning("Related Identifier found without type: " + relatedIdentifier);
+                                    //Won't be sent since pubIdType is null - could also set relatedIdentifier to null
+
+                                }
+                                if (relationType == null) {
+                                    //12305 change to match DataCite
+                                    relationType = "IsSupplementTo";
+                                }
+                                relatedIdentifier_map.put("relationType", relationType);
+
+                                if (StringUtils.isNotBlank(relatedIdentifier) && StringUtils.isNotBlank(relatedIdentifierType)) {
+                                    relatedIdentifier_check = writeOpenTag(xmlw, "relatedIdentifiers", relatedIdentifier_check);
+                                    writeFullElement(xmlw, null, relatedIdentifierKey, relatedIdentifier_map, relatedIdentifier, language);              
                                 }
                             }
                         }
@@ -1255,8 +1305,8 @@ public class OpenAireExportUtil {
             String rightsURI =  datasetVersionDTO.getSiteUrl() + "/api/datasets/:persistentId/versions/" + datasetVersionDTO.getVersionNumber()
                                 + "." + datasetVersionDTO.getMinorVersionNumber() + "/customlicense?persistentId="
                                 + globalId.asString();
-            xmlw.writeAttribute("rightsURI", rightsURI);
-            xmlw.writeCharacters(datasetVersionDTO.getTermsOfUse());
+            xmlw.writeAttribute("rightsURI", rightsURI);           
+            xmlw.writeCharacters(BundleUtil.getStringFromBundle("license.custom.description"));
         }
         xmlw.writeEndElement(); // </rights>
         xmlw.writeEndElement(); // </rightsList>
