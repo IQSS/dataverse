@@ -92,6 +92,9 @@ public class PermissionServiceBean {
     @EJB
     GroupServiceBean groupService;
 
+    @EJB
+    GlobusServiceBean globusService;
+
     @Inject
     DataverseSession session;
 
