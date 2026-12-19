@@ -1,4 +1,4 @@
-name: Dataverse Tests
+name: Dataverse Tests plus SchemaSpy
 
 on:
   workflow_dispatch:
