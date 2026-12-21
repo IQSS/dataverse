@@ -24,12 +24,16 @@ public class ExplicitGroupDTO  {
      */
     
     public ExplicitGroup apply( ExplicitGroup eg) {
-        
-        eg.setDescription(description);
-        eg.setDisplayName(displayName);
-        if ( eg.getGroupAliasInOwner() == null ) {
+
+        if (eg.getGroupAliasInOwner() == null) {
+            if (!ExplicitGroup.isValidGroupAliasInOwner(aliasInOwner)) {
+                throw new IllegalArgumentException(ExplicitGroup.INVALID_GROUP_ALIAS_IN_OWNER_MESSAGE);
+            }
             eg.setGroupAliasInOwner(aliasInOwner);
         }
+
+        eg.setDescription(description);
+        eg.setDisplayName(displayName);
         
         return eg;
     }

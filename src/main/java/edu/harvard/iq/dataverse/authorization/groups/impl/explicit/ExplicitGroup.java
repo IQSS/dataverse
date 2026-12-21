@@ -32,6 +32,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 
 
 /**
@@ -73,6 +74,13 @@ import jakarta.validation.constraints.Pattern;
 @Table(indexes = {@Index(columnList="owner_id"),
                   @Index(columnList="groupaliasinowner")})
 public class ExplicitGroup implements Group, java.io.Serializable {
+
+    public static final int MAX_GROUP_ALIAS_IN_OWNER_LENGTH = 200;
+    public static final String INVALID_GROUP_ALIAS_IN_OWNER_MESSAGE =
+            "Group alias must be 1 to 200 characters and contain only ASCII letters, digits, underscores, and hyphens.";
+    private static final String GROUP_ALIAS_IN_OWNER_REGEXP = "[A-Za-z0-9_-]+";
+    private static final java.util.regex.Pattern GROUP_ALIAS_IN_OWNER_PATTERN =
+            java.util.regex.Pattern.compile(GROUP_ALIAS_IN_OWNER_REGEXP);
     
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -117,7 +125,8 @@ public class ExplicitGroup implements Group, java.io.Serializable {
     
     /** Given alias of the group, e.g by the user that created it. Unique in the owner. */
     @NotBlank
-    @Pattern(regexp = "[a-zA-Z0-9\\_\\-]*", message = "{dataverse.nameIllegalCharacters}")
+    @Pattern(regexp = GROUP_ALIAS_IN_OWNER_REGEXP, message = "{dataverse.nameIllegalCharacters}")
+    @Size(max = MAX_GROUP_ALIAS_IN_OWNER_LENGTH)
     private String groupAliasInOwner;
     
     /** Alias of the group. Calculated from the group's name and its owner id. Unique in the table. */
@@ -406,6 +415,11 @@ public class ExplicitGroup implements Group, java.io.Serializable {
 
     public String getGroupAliasInOwner() {
         return groupAliasInOwner;
+    }
+
+    public static boolean isValidGroupAliasInOwner(String alias) {
+        return alias != null && alias.length() <= MAX_GROUP_ALIAS_IN_OWNER_LENGTH
+                && GROUP_ALIAS_IN_OWNER_PATTERN.matcher(alias).matches();
     }
 
     public void setGroupAliasInOwner(String groupAliasInOwner) {
