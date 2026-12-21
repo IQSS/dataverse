@@ -2790,6 +2790,11 @@ public class DatasetPage implements java.io.Serializable {
         if (editMode.equals(EditMode.METADATA)) {
             datasetVersionUI = datasetVersionUI.initDatasetVersionUI(workingVersion, true);
             updateDatasetFieldInputLevels();
+            if (!isValid()) {
+                workingVersion.validate();
+                datasetVersionUI.resetInvalidFields();
+                FacesContext.getCurrentInstance().validationFailed();
+            }
             JH.addMessage(FacesMessage.SEVERITY_INFO, BundleUtil.getStringFromBundle("dataset.message.editMetadata.label"), BundleUtil.getStringFromBundle("dataset.message.editMetadata.message"));
             //FacesContext.getCurrentInstance().addMessage(null, new FacesMessage(FacesMessage.SEVERITY_INFO, "Edit Dataset Metadata", " - Add more metadata about your dataset to help others easily find it."));
         } else if (editMode.equals(EditMode.LICENSE)){
@@ -4053,6 +4058,7 @@ public class DatasetPage implements java.io.Serializable {
         
         //Clear cached info
         clearCachedPopupRequiredValues();
+        datasetVersionUI.resetInvalidFields();
         
         //Before dataset saved, write cached prov freeform to version
         if (systemConfig.isProvCollectionEnabled()) {
@@ -4900,7 +4906,7 @@ public class DatasetPage implements java.io.Serializable {
     }
 
     public String getDatasetSubmitForReviewCustomText(){
-        String datasetSubmitForReviewCustomText = settingsWrapper.getValueForKey(SettingsServiceBean.Key.DatasetSubmitForReviewPopupCustomText);
+        String datasetSubmitForReviewCustomText = settingsService.getValueForKey(SettingsServiceBean.Key.DatasetSubmitForReviewPopupCustomText, session.getLocaleCode(), settingsWrapper.getValueForKey(SettingsServiceBean.Key.DatasetSubmitForReviewPopupCustomText));
         if (datasetSubmitForReviewCustomText != null && !datasetSubmitForReviewCustomText.isEmpty()) {
             return datasetSubmitForReviewCustomText;
         }
@@ -6473,7 +6479,7 @@ public class DatasetPage implements java.io.Serializable {
     }
 
     public boolean isSubmitForReviewDisclaimerAcknowledged() {
-        return submitForReviewDisclaimerAcknowledged || !settingsWrapper.isHasSubmitForReviewDatasetDisclaimerText();
+        return submitForReviewDisclaimerAcknowledged || !settingsWrapper.isHasSubmitForReviewDatasetDisclaimerText(session.getLocaleCode());
     }
 
     public void setSubmitForReviewDisclaimerAcknowledged(boolean submitForReviewDisclaimerAcknowledged) {
