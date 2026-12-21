@@ -71,7 +71,7 @@ jobs:
                   -Ddocker.registry=ghcr.io -Ddocker.platforms=${{ env.PLATFORMS }}
                   -Ddocker.filter=dev_dataverse,dev_bootstrap
 
-            - uses: marocchino/sticky-pull-request-comment@v3
+            - uses: marocchino/sticky-pull-request-comment@v4
               with:
                   header: registry-push
                   hide_and_recreate: true
