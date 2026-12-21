@@ -51,6 +51,7 @@ public class DeleteDatasetVersionCommand extends AbstractVoidCommand {
             DatasetVersion doomedVersion = doomed.getLatestVersion();
             if (doomedVersion.isDraft()) {
                 Long versionId = doomedVersion.getId();
+                List<Long> fileTermsIds = FileTermsCleanup.forVersion(ctxt.em(), versionId);
 
                 // files
                 Iterator<FileMetadata> fmIt = doomedVersion.getFileMetadatas().iterator();
@@ -74,6 +75,7 @@ public class DeleteDatasetVersionCommand extends AbstractVoidCommand {
                     if (versionId.equals(dv.getId())) {
                         dvIt.remove();
                     }
+                    FileTermsCleanup.removeUnreferenced(ctxt.em(), fileTermsIds);
                 }
                 /**
                  * DeleteDatasetDraft, which is required by this command,

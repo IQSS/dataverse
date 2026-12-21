@@ -75,6 +75,7 @@ public class DestroyDatasetCommand extends AbstractVoidCommand {
                 this,  Collections.singleton(Permission.DeleteDatasetDraft), doomed);                
         }
         Dataset managedDoomed = ctxt.em().merge(doomed);
+        List<Long> fileTermsIds = FileTermsCleanup.forDataset(ctxt.em(), managedDoomed.getId());
         
         // If there is a dedicated thumbnail DataFile, it needs to be reset
         // explicitly, or we'll get a constraint violation when deleting:
@@ -166,6 +167,7 @@ public class DestroyDatasetCommand extends AbstractVoidCommand {
         
         // dataset
         ctxt.em().remove(managedDoomed);
+        FileTermsCleanup.removeUnreferenced(ctxt.em(), fileTermsIds);
 
 
     }
