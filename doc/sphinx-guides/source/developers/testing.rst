@@ -295,6 +295,13 @@ Once installed, you may run commands with ``mvn [options] [<goal(s)>] [<phase(s)
 
   ``mvn test -Dtest=FileMetadataIT -Ddataverse.test.baseurl='http://localhost:8080'``
 
++ ``DatasetsWithFileTermsIT`` exercises file-specific terms and checks the native JSON export. It requires the feature flag to be enabled and an existing collection where the test user can create and delete drafts. Configure the following environment variable in the IntelliJ Community Edition JUnit run configuration (or in the shell before running Maven):
+
+  - ``DATAVERSE_TEST_API_TOKEN``: API token of the test user.
+  The base URL defaults to ``http://localhost:8080``. To run against the development service, add ``-Ddataverse.test.baseurl=https://dev.dataverse.nl`` to the IntelliJ run configuration's VM options. Set ``-Ddataverse.test.dataverse.alias=your-collection`` if the user cannot create datasets in the root collection. The distinct-license test uses ``CC BY 4.0`` as the dataset default; change it with ``-Ddataverse.test.dataset.license='license name'`` if needed. This license and ``CC0 1.0`` must exist on the target installation. For a development instance with a self-signed HTTPS certificate, ``-Ddataverse.test.insecure=true`` disables certificate validation for these requests.
+
+  The test checks the feature flag through the admin API only when the base URL is localhost or a loopback address, and skips when it is disabled. Remote runs do not query admin endpoints; enable the flag on the remote instance before running. Each test deletes its own draft dataset afterward. Run this class explicitly; it is not part of the standard API test list.
+
 + Solr only makes new documents visible after its next soft commit, so the tests wait ``solr.autoSoftCommit.maxTime`` (1000 ms by default) after indexing. The Docker dev stack sets it to 100 ms; tell the tests to match it and they run faster:
 
   ``mvn test -Dtest=SearchIT -Ddataverse.test.solr.softcommit.millis=100``
