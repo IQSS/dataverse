@@ -9275,6 +9275,8 @@ The call is a POST with a JSON object as input with four keys:
 - "body" - the email body to send (Required)
 - "fromEmail" - the email to list in the reply-to field. (Dataverse always sends mail from the system email, but does it "on behalf of" and with a reply-to for the specified user. Authenticated users will have the 'fromEmail' filled in from their profile if this field is not specified)
 
+For successful requests, the response data contains ``fromEmail``, ``subject``, and the generated ``body``. Recipient address fields are not included. When a target is specified, its visibility and permissions are checked before the feedback message is generated.
+
 A curl example using an ``ID``
 
 .. code-block:: bash

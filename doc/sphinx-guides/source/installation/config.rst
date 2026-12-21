@@ -66,6 +66,15 @@ For more information on configuring blocked API endpoints, see :ref:`dataverse.a
 .. note::
    It's also possible to prevent file uploads via API by adjusting the :ref:`:UploadMethods` database setting.
 
+.. _blocking-jsp-execution:
+
+Blocking JSP Execution
+++++++++++++++++++++++
+
+Payara maps ``*.jsp`` and ``*.jspx`` URLs to its JSP servlet by default, which would allow any such file placed in the deployed application to be executed. Dataverse does not use JSPs and blocks requests for these URLs in its own ``web.xml`` (they receive a 403 response), so no configuration is needed for this.
+
+If you previously followed the recommendation to comment out the JSP ``<servlet-mapping>`` in ``default-web.xml`` (under ``/usr/local/payara7/glassfish/domains/domain1/config``), you can leave that change in place. It also covers any other applications deployed in the same domain.
+
 Forcing HTTPS
 +++++++++++++
 
