@@ -27,11 +27,9 @@ import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-public class DatasetsWithFileTermsIT {
-    private static final Logger logger = Logger.getLogger(DatasetsWithFileTermsIT.class.getCanonicalName());
+public class FilesWithTermsOfUseOrLicenseIT {
+    private static final Logger logger = Logger.getLogger(FilesWithTermsOfUseOrLicenseIT.class.getCanonicalName());
 
-    private static final String DEFAULT_LICENSE = "CC0 1.0";
-    private static final String DESCRIPTION = "My description.";
     private static String baseUrl;
     private static String apiToken;
     private Long datasetId;
@@ -66,7 +64,8 @@ public class DatasetsWithFileTermsIT {
     @AfterEach
     public void cleanup() {
         if (datasetId != null) {
-            authenticatedRequest().delete("/api/datasets/%d".formatted(datasetId)).then().statusCode(200);
+            authenticatedRequest().delete("/api/datasets/%d".formatted(datasetId))
+                .then().statusCode(200);
         }
     }
 
@@ -78,8 +77,8 @@ public class DatasetsWithFileTermsIT {
     }
 
     @Test
-    void addFilesWithTermsOfUseOrLicense() {
-        createDataset(DEFAULT_LICENSE);
+    void addFilesOneByOne() {
+        createDataset("CC0 1.0");
 
         upload("example1.txt", "The quick brown fox\n", """
             { "license":
@@ -93,25 +92,26 @@ public class DatasetsWithFileTermsIT {
         upload("example3.txt", "in the fuzzy fog.",  """
             { "termsOfUse":"blabla"
             }""");
-        Response export = exportDataset();
-        export.then()
-            .body("datasetVersion.license.name", equalTo(DEFAULT_LICENSE))
+        exportDataset().then().statusCode(200)
+            .body("datasetVersion.license.name", equalTo("CC0 1.0"))
             .body("datasetVersion.files.size()", equalTo(3))
-            .body("datasetVersion.files[0]", not(hasKey("termsOfUse")))
-            .body("datasetVersion.files[0].license.uri", equalTo("http://creativecommons.org/licenses/by/4.0"))
-            .body("datasetVersion.files[1]", not(hasKey("termsOfUse")))
-            .body("datasetVersion.files[1].license.uri", equalTo("http://creativecommons.org/publicdomain/zero/1.0")) // NB: no row in the DB
-            .body("datasetVersion.files[2]", not(hasKey("license")))
-            .body("datasetVersion.files[2].termsOfUse", equalTo("blabla"))
+            .body("datasetVersion.files.find { it.label == 'example1.txt' }", not(hasKey("termsOfUse")))
+            .body("datasetVersion.files.find { it.label == 'example1.txt' }.license.uri",
+                equalTo("http://creativecommons.org/licenses/by/4.0"))
+            .body("datasetVersion.files.find { it.label == 'example2.txt' }", not(hasKey("termsOfUse")))
+            .body("datasetVersion.files.find { it.label == 'example2.txt' }.license.uri",
+                equalTo("http://creativecommons.org/publicdomain/zero/1.0"))
+            .body("datasetVersion.files.find { it.label == 'example3.txt' }", not(hasKey("license")))
+            .body("datasetVersion.files.find { it.label == 'example3.txt' }.termsOfUse", equalTo("blabla"))
             .body("datasetVersion.additionalLicenses.size()", equalTo(2))
-            .body("datasetVersion.additionalLicenses[0].license.uri", equalTo("http://creativecommons.org/licenses/by/4.0"))
-            .body("datasetVersion.additionalLicenses[1]", not(hasKey("license")))
-            .body("datasetVersion.additionalLicenses[1].name", equalTo("Custom Dataset Terms"));
+            .body("datasetVersion.additionalLicenses.find { it.license?.uri == 'http://creativecommons.org/licenses/by/4.0' }.license.uri",
+                equalTo("http://creativecommons.org/licenses/by/4.0"))
+            .body("datasetVersion.additionalLicenses.find { it.name == 'Custom Dataset Terms' }", not(hasKey("license")));
     }
 
     @Test
-    void addMultipleFilesWithTermsOfUseOrLicense() {
-        createDataset(DEFAULT_LICENSE);
+    void addMultipleFilesAtOnce() {
+        createDataset("CC0 1.0");
         JsonArrayBuilder files = JsonUtil.createArrayBuilder();
         files.add(directFile("example1.txt", "The quick brown fox\n")
                 .add("license", JsonUtil.createObjectBuilder().add("name", "CC BY 4.0")));
@@ -119,14 +119,14 @@ public class DatasetsWithFileTermsIT {
         files.add(directFile("example3.txt", "in the fuzzy fog.")
                 .add("termsOfUse", "blabla"));
 
-        Response response = authenticatedRequest()
+        authenticatedRequest()
                 .multiPart("jsonData", files.build().toString())
-                .post("/api/datasets/%d/addFiles".formatted(datasetId));
-        response.then().statusCode(200)
+                .post("/api/datasets/%d/addFiles".formatted(datasetId))
+                .then().statusCode(200)
                 .body("data.Result.'Total number of files'", equalTo(3))
                 .body("data.Result.'Number of files successfully added'", equalTo(3));
-        exportDataset().then()
-                .body("datasetVersion.license.name", equalTo(DEFAULT_LICENSE))
+        exportDataset().then().statusCode(200)
+                .body("datasetVersion.license.name", equalTo("CC0 1.0"))
                 .body("datasetVersion.files.size()", equalTo(3))
                 .body("datasetVersion.files.find { it.label == 'example1.txt' }", not(hasKey("termsOfUse")))
                 .body("datasetVersion.files.find { it.label == 'example1.txt' }.license.uri",
@@ -143,8 +143,8 @@ public class DatasetsWithFileTermsIT {
     }
 
     @Test
-    void replaceMultipleFilesWithTermsOfUseOrLicense() {
-        createDataset(DEFAULT_LICENSE);
+    void replaceMultipleFilesAtOnce() {
+        createDataset("CC0 1.0");
         long first = upload("example1.txt", "Original one\n", "{}");
         long second = upload("example2.txt", "Original two\n", "{}");
         long third = upload("example3.txt", "Original three\n", "{}");
@@ -159,14 +159,14 @@ public class DatasetsWithFileTermsIT {
                 .add("fileToReplaceId", third)
                 .add("termsOfUse", "blabla"));
 
-        Response response = authenticatedRequest()
+        authenticatedRequest()
                 .multiPart("jsonData", files.build().toString())
-                .post("/api/datasets/%d/replaceFiles".formatted(datasetId));
-        response.then().statusCode(200)
+                .post("/api/datasets/%d/replaceFiles".formatted(datasetId))
+                .then().statusCode(200)
                 .body("data.Result.'Total number of files'", equalTo(3))
                 .body("data.Result.'Number of files successfully replaced'", equalTo(3));
-        exportDataset().then()
-                .body("datasetVersion.license.name", equalTo(DEFAULT_LICENSE))
+        exportDataset().then().statusCode(200)
+                .body("datasetVersion.license.name", equalTo("CC0 1.0"))
                 .body("datasetVersion.files.size()", equalTo(3))
                 .body("datasetVersion.files.find { it.label == 'example1.txt' }", not(hasKey("termsOfUse")))
                 .body("datasetVersion.files.find { it.label == 'example1.txt' }.license.uri",
@@ -183,24 +183,26 @@ public class DatasetsWithFileTermsIT {
     }
 
     @Test
-    void updateMultipleFilesWithTermsOfUseOrLicense() {
-        createDataset(DEFAULT_LICENSE);
+    void updateMultipleFilesAtOnce() {
+        createDataset("CC0 1.0");
         long first = upload("example1.txt", "The quick brown fox\n", "{}");
         long second = upload("example2.txt", "jumps over the lazy dog\n", "{}");
         long third = upload("example3.txt", "in the fuzzy fog.", "{}");
 
-        JsonArrayBuilder files = JsonUtil.createArrayBuilder();
-        files.add(JsonUtil.createObjectBuilder().add("dataFileId", first)
-                .add("license", JsonUtil.createObjectBuilder().add("name", "CC BY 4.0")));
-        files.add(JsonUtil.createObjectBuilder().add("dataFileId", second));
-        files.add(JsonUtil.createObjectBuilder().add("dataFileId", third).add("termsOfUse", "blabla"));
+        String files = """
+                [
+                  {"dataFileId": %d, "license": {"name": "CC BY 4.0"}},
+                  {"dataFileId": %d},
+                  {"dataFileId": %d, "termsOfUse": "blabla"}
+                ]
+                """.formatted(first, second, third);
         authenticatedRequest()
                 .contentType(ContentType.JSON)
-                .body(files.build().toString())
+                .body(files)
                 .post("/api/datasets/%d/files/metadata".formatted(datasetId))
                 .then().statusCode(200);
-        exportDataset().then()
-                .body("datasetVersion.license.name", equalTo(DEFAULT_LICENSE))
+        exportDataset().then().statusCode(200)
+                .body("datasetVersion.license.name", equalTo("CC0 1.0"))
                 .body("datasetVersion.files.size()", equalTo(3))
                 .body("datasetVersion.files.find { it.label == 'example1.txt' }", not(hasKey("termsOfUse")))
                 .body("datasetVersion.files.find { it.label == 'example1.txt' }.license.uri",
@@ -214,6 +216,73 @@ public class DatasetsWithFileTermsIT {
                 .body("datasetVersion.additionalLicenses.find { it.license?.uri == 'http://creativecommons.org/licenses/by/4.0' }.license.uri",
                         equalTo("http://creativecommons.org/licenses/by/4.0"))
                 .body("datasetVersion.additionalLicenses.find { it.name == 'Custom Dataset Terms' }", not(hasKey("license")));
+    }
+
+    @Test
+    void replaceSingleFile() {
+        createDataset("CC0 1.0");
+        upload("example1.txt", "The quick brown fox\n", """
+                {
+                  "license": {
+                    "name": "CC BY 4.0"
+                  }
+                }
+                """);
+        upload("example3.txt", "in the fuzzy fog.", """
+                {
+                  "termsOfUse": "blabla"
+                }
+                """);
+        long fileId = upload("example2.txt", "jumps over the lazy dog\n", "{}");
+
+            for (String metadata : unsupportedFileTerms()) {
+                authenticatedRequest()
+                        .multiPart("file", "example2.txt", "Replacement content\n".getBytes(StandardCharsets.UTF_8), "text/plain")
+                        .multiPart("jsonData", metadata)
+                        .post("/api/files/%d/replace".formatted(fileId))
+                        .then().statusCode(400)
+                        .body("message", equalTo("The 'termsOfUse', 'licenseName', and 'licenseUri' attributes are not supported in the Files API. Use Datasets API"));
+            }
+    }
+
+    @Test
+    void updateSingleFileMetadata() {
+        createDataset("CC0 1.0");
+        upload("example1.txt", "The quick brown fox\n", "{\"license\":{\"name\":\"CC BY 4.0\"}}");
+        upload("example3.txt", "in the fuzzy fog.", "{\"termsOfUse\":\"blabla\"}");
+        long fileId = upload("example2.txt", "jumps over the lazy dog\n", "{}");
+
+            for (String metadata : unsupportedFileTerms()) {
+                authenticatedRequest()
+                        .multiPart("jsonData", metadata)
+                        .post("/api/files/%d/metadata".formatted(fileId))
+                        .then().statusCode(400)
+                        .body("message", equalTo("The 'termsOfUse', 'licenseName', and 'licenseUri' attributes are not supported in the Files API. Use Datasets API"));
+            }
+    }
+
+    private String[] unsupportedFileTerms() {
+        return new String[] {
+                """
+                {
+                  "license": {
+                    "name": "CC BY 4.0"
+                  }
+                }
+                """,
+                """
+                {
+                  "license": {
+                    "uri": "http://creativecommons.org/licenses/by/4.0"
+                  }
+                }
+                """,
+                """
+                {
+                  "termsOfUse": "blabla"
+                }
+                """
+        };
     }
 
     private JsonObjectBuilder directFile(String filename, String content) {
@@ -240,8 +309,10 @@ public class DatasetsWithFileTermsIT {
                 .add("storageIdentifier", storageIdentifier)
                 .add("fileName", filename)
                 .add("mimeType", "text/plain")
-                .add("checksum", JsonUtil.createObjectBuilder().add("@type", "SHA-1")
-                        .add("@value", DigestUtils.sha1Hex(bytes)));
+                .add("checksum", JsonUtil.createObjectBuilder()
+                    .add("@type", "SHA-1")
+                    .add("@value", DigestUtils.sha1Hex(bytes))
+                );
     }
 
     private void createDataset(String datasetLicense) {
@@ -288,7 +359,8 @@ public class DatasetsWithFileTermsIT {
                 .queryParam("version", ":draft")
                 .queryParam("persistentId", persistentId)
                 .get("/api/datasets/export");
-        response.then().statusCode(200).body("datasetVersion.versionState", equalTo("DRAFT"));
+        response.then().statusCode(200)
+                .body("datasetVersion.versionState", equalTo("DRAFT"));
         return response;
     }
 
