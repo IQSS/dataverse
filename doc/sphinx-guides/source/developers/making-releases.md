@@ -253,7 +253,7 @@ Make sure the guides directory appears in the expected location such as <https:/
 (run-build-create-war)=
 ## Run a Build to Create the War File
 
-Go to <https://github.com/IQSS/dataverse/actions/workflows/generate_war_file.yml> click "run workflow". For a regular release, change the branch to "master". For a hotfix release, use whatever branch name is used for the hotfix. Leave the custom label blank and click "run workflow". This will create an action that should result in a zip file. Inside that zip is another zip that contains the war file. Download it.
+Go to <https://github.com/IQSS/dataverse/actions/workflows/generate_war_file.yml> click "run workflow". Change the branch to "master". Leave the custom label blank and click "run workflow". This will create an action that should result in a zip file. Inside that zip is another zip that contains the war file. Download it.
 
 The build number will appear in `/api/info/version` (along with the commit mentioned above) from a running installation (e.g. `{"version":"6.10.1","build":"master-300d5b5"}`).
 
