@@ -1,5 +1,6 @@
 #shellcheck shell=sh
 #shellcheck disable=SC2154
+#shellcheck source-path=SCRIPTDIR/..
 
 # Run from tests/shell: shellspec spec/setup_all_spec.sh
 # Add HTTP cases in support/setup_http_mock.sh, then assert resulting request

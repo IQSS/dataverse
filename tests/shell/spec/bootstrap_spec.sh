@@ -1,5 +1,8 @@
 #shellcheck shell=sh
 #shellcheck disable=SC2154
+# ShellSpec runs Mock bodies separately; their exits do not terminate this spec.
+#shellcheck disable=SC2317
+#shellcheck source-path=SCRIPTDIR/..
 
 # Run from tests/shell: shellspec spec/bootstrap_spec.sh
 # These execute bootstrap plus the actual dev/demo personas and setup uploader.

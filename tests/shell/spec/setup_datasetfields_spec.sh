@@ -1,5 +1,8 @@
 #shellcheck shell=sh
 #shellcheck disable=SC2154
+# ShellSpec invokes helpers indirectly and runs Mock bodies in separate scripts.
+# The per-example subshell intentionally exports its variables only to the mock.
+#shellcheck disable=SC2030,SC2031,SC2317,SC2329
 
 # Run from tests/shell: shellspec spec/setup_datasetfields_spec.sh
 # Add a response case in the curl boundary below, then assert the uploader's
