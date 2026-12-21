@@ -686,6 +686,11 @@ public class Datasets extends AbstractApiBean {
             DatasetMetrics metrics = datasetMetricsService.getMetrics(ds); // metrics is never null
             Long preMDC = date != null ? guestbookResponseService.getDownloadCountByDatasetId(ds.getId(), date) : null;
             job.add("MDC", JsonPrinter.json(metrics, preMDC, date));
+            // For backwards compatibility
+            job.add("downloadCount", metrics.getDownloadsTotal() + (preMDC != null ? preMDC : 0));
+            if (date != null) {
+                job.add("MDCStartDate", date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd")));
+            }
         }
 
         return Response.ok(job.build())
