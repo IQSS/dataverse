@@ -3948,6 +3948,83 @@ public class FilesIT {
     }
 
     @Test
+    public void testDownloadThumbnailFileWithGuestbookResponse() throws IOException, JsonParseException {
+        msgt("testDownloadThumbnailFileWithGuestbookResponse");
+        // Create superuser
+        Response createUserResponse = UtilIT.createRandomUser();
+        assertEquals(200, createUserResponse.getStatusCode());
+        String ownerApiToken = UtilIT.getApiTokenFromResponse(createUserResponse);
+        String superusername = UtilIT.getUsernameFromResponse(createUserResponse);
+        UtilIT.makeSuperUser(superusername).then().assertThat().statusCode(200);
+        // Create user with no permission
+        createUserResponse = UtilIT.createRandomUser();
+        assertEquals(200, createUserResponse.getStatusCode());
+        String apiToken = UtilIT.getApiTokenFromResponse(createUserResponse);
+
+        // Create Dataverse
+        String dataverseAlias = createDataverseGetAlias(ownerApiToken);
+
+        // Create Dataset
+        Response createDatasetResponse = UtilIT.createRandomDatasetViaNativeApi(dataverseAlias, ownerApiToken);
+        createDatasetResponse.then().assertThat().statusCode(CREATED.getStatusCode());
+        Integer datasetId = JsonPath.from(createDatasetResponse.body().asString()).getInt("data.id");
+        String persistentId = JsonPath.from(createDatasetResponse.body().asString()).getString("data.persistentId");
+        String directoryLabel = "data/store/" + persistentId.substring(4);
+        Response getDatasetMetadata = UtilIT.nativeGet(datasetId, ownerApiToken);
+        getDatasetMetadata.then().assertThat().statusCode(200);
+
+        // Create a Guestbook and add it to the Dataset
+        UtilIT.createRandomGuestbook(dataverseAlias, persistentId, ownerApiToken);
+
+        // Upload files
+        JsonObjectBuilder json1 = JsonUtil.createObjectBuilder().add("description", "my description1").add("directoryLabel", directoryLabel).add("categories", JsonUtil.createArrayBuilder().add("Data"));
+        Response uploadResponse = UtilIT.uploadFileViaNative(datasetId.toString(), "src/main/webapp/resources/images/dataverseproject.png", json1.build(), ownerApiToken);
+        uploadResponse.prettyPrint();
+        uploadResponse.then().assertThat().statusCode(OK.getStatusCode());
+        Integer fileId1 = JsonPath.from(uploadResponse.body().asString()).getInt("data.files[0].dataFile.id");
+        JsonObjectBuilder json2 = JsonUtil.createObjectBuilder().add("description", "my description2").add("directoryLabel", directoryLabel).add("categories", JsonUtil.createArrayBuilder().add("Data"));
+        uploadResponse = UtilIT.uploadFileViaNative(datasetId.toString(), "scripts/search/data/dv-birds1.tsv", json2.build(), ownerApiToken);
+        uploadResponse.prettyPrint();
+        uploadResponse.then().assertThat().statusCode(OK.getStatusCode());
+        Integer fileId2 = JsonPath.from(uploadResponse.body().asString()).getInt("data.files[0].dataFile.id");
+        UtilIT.sleepForLock(datasetId, null, ownerApiToken, UtilIT.MAXIMUM_INGEST_LOCK_DURATION);
+
+        Response thumbnailResponse = UtilIT.useThumbnailFromDataFile(persistentId, fileId1, ownerApiToken);
+        thumbnailResponse.prettyPrint();
+        thumbnailResponse.then().assertThat().statusCode(OK.getStatusCode());
+
+        // Publish
+        Response publishResponse = UtilIT.publishDataverseViaNativeApi(dataverseAlias, ownerApiToken);
+        publishResponse.prettyPrint();
+        publishResponse = UtilIT.publishDatasetViaNativeApi(datasetId, "major", ownerApiToken);
+        publishResponse.prettyPrint();
+
+        // Download thumbnail
+
+        // Good response since the 1 file requested is the actual thumbnail
+        // test with &imageThumb
+        Response downloadResponse = UtilIT.downloadFile(fileId1, null, "original", "", apiToken);
+        downloadResponse.then().assertThat().statusCode(OK.getStatusCode());
+        // test with &imageThumb=true
+        downloadResponse = UtilIT.downloadFile(fileId1, null, "original", "true", apiToken);
+        downloadResponse.then().assertThat().statusCode(OK.getStatusCode());
+
+        // test without &imageThumb should require guestbook response
+        downloadResponse = UtilIT.downloadFile(fileId1, null, "original", null, apiToken);
+        downloadResponse.then().assertThat().statusCode(BAD_REQUEST.getStatusCode());
+
+        // Bad request because there are 2 files being requested and only one is the thumbnail
+        downloadResponse = UtilIT.downloadFiles(new Integer[]{fileId1, fileId2}, "original", "", apiToken);
+        downloadResponse.prettyPrint();
+        downloadResponse.then().assertThat().statusCode(BAD_REQUEST.getStatusCode());
+
+        // Bad request because file2 is not a thumbnail
+        downloadResponse = UtilIT.downloadFile(fileId2, null, "original", "", apiToken);
+        downloadResponse.prettyPrint();
+        downloadResponse.then().assertThat().statusCode(BAD_REQUEST.getStatusCode());
+    }
+
+    @Test
     public void testDownloadFileWithGuestbookResponse() throws IOException, JsonParseException {
         msgt("testDownloadFileWithGuestbookResponse");
         // Create superuser
