@@ -39,7 +39,7 @@ public class FilesWithTermsOfUseOrLicenseIT {
     public static void setUp() {
         baseUrl = UtilIT.getRestAssuredBaseUri();
         if (isLocalHost()) {
-            Response flag = request().get("/api/admin/featureFlags/%s".formatted(FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.getScopedKey()));
+            Response flag = request().get("/api/admin/featureFlags/%s".formatted(FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE));
             flag.then().statusCode(200);
             Boolean enabled = flag.jsonPath().getBoolean("data.enabled");
             assumeTrue(enabled, "File-specific terms feature flag is not enabled");
@@ -50,7 +50,8 @@ public class FilesWithTermsOfUseOrLicenseIT {
             logger.info("curl http://localhost:8080/api/admin/featureFlags/%s must return enabled=true for the tests to pass"
                 .formatted(FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
             );
-            apiToken = requiredEnvironment("DATAVERSE_API_TOKEN");
+            apiToken = System.getenv("DATAVERSE_API_TOKEN");
+            assertTrue(apiToken != null && !apiToken.isBlank(), "Set the " + "DATAVERSE_API_TOKEN" + " environment variable.");
         }
     }
 
@@ -388,9 +389,4 @@ public class FilesWithTermsOfUseOrLicenseIT {
         return request().header(UtilIT.API_TOKEN_HTTP_HEADER, apiToken);
     }
 
-    private static String requiredEnvironment(String name) {
-        String value = System.getenv(name);
-        assertTrue(value != null && !value.isBlank(), "Set the " + name + " environment variable");
-        return value;
-    }
 }
