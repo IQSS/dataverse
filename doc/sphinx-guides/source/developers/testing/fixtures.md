@@ -145,7 +145,7 @@ This creates:
   - variable metadata only for the first few variables in each tabular file
 
 This helps exercise code paths that traverse files, file metadata, data tables, data variables, variable metadata.
-All of this happends without the need to pre-produce an enormous fixture as a JSON file.
+All of this happens without the need to pre-produce an enormous fixture as a JSON file.
 Its deterministic nature allows running the test anywhere without depending on seeded randomness, offering reliable and reproducible results.
 
 
