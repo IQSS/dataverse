@@ -8,6 +8,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
+import org.apache.commons.compress.archivers.zip.ScatterZipOutputStream;
 
 import com.google.gson.JsonParser;
 
@@ -55,17 +56,21 @@ public class BagGeneratorInfoFileTest {
         
         // Initialize BagGenerator with test data
         bagGenerator = new BagGenerator(oremapObject, "", AbstractSubmitToArchiveCommand.getJsonLDTerms(mockOreMap));
-        setPrivateField(bagGenerator, "aggregation", (com.google.gson.JsonObject) JsonParser
-                .parseString(oremapObject.getJsonObject(JsonLDTerm.ore("describes").getLabel()).toString()));
+        com.google.gson.JsonObject bagOREMap = JsonParser.parseString(oremapObject.toString()).getAsJsonObject();
+        int erasedFileCount = BagGenerator.countErasedFiles(bagOREMap);
+        setPrivateField(bagGenerator, "aggregation", bagOREMap.getAsJsonObject(JsonLDTerm.ore("describes").getLabel()));
+        setPrivateField(bagGenerator, "erasedFileCount", (long) erasedFileCount);
         setPrivateField(bagGenerator, "totalDataSize", 1024000L);
         setPrivateField(bagGenerator, "dataCount", 10L);
     }
 
     @Test
     public void testGenerateInfoFileWithErasedFiles() throws Exception {
-        testAggregationBuilder.add(JsonLDTerm.erasedFiles.getLabel(), JsonUtil.createArrayBuilder()
-                .add(JsonUtil.createObjectBuilder().add("@id", "doi:10.5072/FK2/TEST123/A"))
-                .add(JsonUtil.createObjectBuilder().add("@id", "doi:10.5072/FK2/TEST123/B")));
+        testAggregationBuilder.add(JsonLDTerm.ore("aggregates").getLabel(), JsonUtil.createArrayBuilder()
+                .add(JsonUtil.createObjectBuilder().add("@id", "doi:10.5072/FK2/TEST123/A")
+                        .add(JsonLDTerm.dateErased.getLabel(), "2026-01-02T03:04:05Z"))
+                .add(JsonUtil.createObjectBuilder().add("@id", "doi:10.5072/FK2/TEST123/B")
+                        .add(JsonLDTerm.dateErased.getLabel(), "2026-01-02T03:04:05Z")));
         initializeBagGenerator();
 
         assertTrue(invokeGenerateInfoFile().contains("Dataverse-Erased-Files: 2\r\n"));
@@ -76,6 +81,85 @@ public class BagGeneratorInfoFileTest {
         initializeBagGenerator();
 
         assertFalse(invokeGenerateInfoFile().contains("Dataverse-Erased-Files"));
+    }
+
+    @Test
+    public void testErasedFilesRemainInTheBagOREMap() {
+        String aggregatedFilesTerm = JsonLDTerm.ore("aggregates").getLabel();
+        String hasPartTerm = JsonLDTerm.schemaOrg("hasPart").getLabel();
+        String describesTerm = JsonLDTerm.ore("describes").getLabel();
+
+        com.google.gson.JsonObject physicalFile = new com.google.gson.JsonObject();
+        physicalFile.addProperty("@id", "file:physical");
+        physicalFile.addProperty(JsonLDTerm.schemaOrg("sameAs").getLabel(), "https://example.test/download");
+        com.google.gson.JsonObject erasedFile = new com.google.gson.JsonObject();
+        erasedFile.addProperty("@id", "file:erased");
+        erasedFile.addProperty(JsonLDTerm.dateErased.getLabel(), "2026-01-02T03:04:05Z");
+
+        com.google.gson.JsonArray aggregatedFiles = new com.google.gson.JsonArray();
+        aggregatedFiles.add(physicalFile);
+        aggregatedFiles.add(erasedFile);
+        com.google.gson.JsonArray fileIds = new com.google.gson.JsonArray();
+        fileIds.add("file:physical");
+        fileIds.add("file:erased");
+
+        com.google.gson.JsonObject aggregation = new com.google.gson.JsonObject();
+        aggregation.add(aggregatedFilesTerm, aggregatedFiles);
+        aggregation.add(hasPartTerm, fileIds);
+        aggregation.add(JsonLDTerm.erasedFiles.getLabel(), new com.google.gson.JsonArray());
+        com.google.gson.JsonObject oreMap = new com.google.gson.JsonObject();
+        oreMap.add(describesTerm, aggregation);
+
+        assertEquals(1, BagGenerator.countErasedFiles(oreMap));
+
+        com.google.gson.JsonObject bagAggregation = oreMap.getAsJsonObject(describesTerm);
+        assertEquals(2, bagAggregation.getAsJsonArray(aggregatedFilesTerm).size());
+        assertEquals("file:physical", bagAggregation.getAsJsonArray(aggregatedFilesTerm).get(0)
+                .getAsJsonObject().get("@id").getAsString());
+        assertTrue(bagAggregation.getAsJsonArray(aggregatedFilesTerm).get(1)
+                .getAsJsonObject().has(JsonLDTerm.dateErased.getLabel()));
+        assertEquals(2, bagAggregation.getAsJsonArray(hasPartTerm).size());
+        assertEquals("file:physical", bagAggregation.getAsJsonArray(hasPartTerm).get(0).getAsString());
+        assertEquals("file:erased", bagAggregation.getAsJsonArray(hasPartTerm).get(1).getAsString());
+    }
+
+    @Test
+    public void testErasedFilesAreNotCollectedForTheBagPayload() throws Exception {
+        String aggregatedFilesTerm = JsonLDTerm.ore("aggregates").getLabel();
+        String hasPartTerm = JsonLDTerm.schemaOrg("hasPart").getLabel();
+        String physicalId = "file:physical";
+        String erasedId = "file:erased";
+        testAggregationBuilder.add(hasPartTerm, JsonUtil.createArrayBuilder().add(physicalId).add(erasedId));
+        testAggregationBuilder.add(aggregatedFilesTerm, JsonUtil.createArrayBuilder()
+                .add(JsonUtil.createObjectBuilder().add("@id", physicalId)
+                        .add(JsonLDTerm.schemaOrg("name").getLabel(), "physical.txt")
+                        .add(JsonLDTerm.filesize.getLabel(), 10)
+                        .add(JsonLDTerm.schemaOrg("sameAs").getLabel(), "https://example.test/physical"))
+                .add(JsonUtil.createObjectBuilder().add("@id", erasedId)
+                        .add(JsonLDTerm.schemaOrg("name").getLabel(), "erased.txt")
+                        .add(JsonLDTerm.filesize.getLabel(), 20)
+                        .add(JsonLDTerm.dateErased.getLabel(), "2026-01-02T03:04:05Z")));
+        initializeBagGenerator();
+
+        com.google.gson.JsonObject aggregation = (com.google.gson.JsonObject) getPrivateField(bagGenerator, "aggregation");
+        com.google.gson.JsonArray aggregates = aggregation.getAsJsonArray(aggregatedFilesTerm);
+        setPrivateField(bagGenerator, "aggregates", aggregates);
+        setPrivateField(bagGenerator, "resourceIndex",
+                new java.util.ArrayList<>(java.util.List.of(aggregation.get("@id").getAsString(), physicalId, erasedId)));
+        setPrivateField(bagGenerator, "resourceUsed", new Boolean[3]);
+        setPrivateField(bagGenerator, "bagName", "test-bag");
+        setPrivateField(bagGenerator, "dirs", mock(ScatterZipOutputStream.class));
+
+        java.util.List<BagGenerator.FileEntry> files = new java.util.ArrayList<>();
+        Method collectAllFiles = BagGenerator.class.getDeclaredMethod("collectAllFiles",
+                com.google.gson.JsonObject.class, String.class, java.util.List.class, boolean.class);
+        collectAllFiles.setAccessible(true);
+        collectAllFiles.invoke(bagGenerator, aggregation, "data/", files, false);
+
+        assertEquals(1, files.size());
+        assertEquals(physicalId, files.get(0).jsonObject.get("@id").getAsString());
+        assertArrayEquals(new Boolean[] { true, null, true }, (Boolean[]) getPrivateField(bagGenerator, "resourceUsed"));
+        assertFalse(((java.util.Map<?, ?>) getPrivateField(bagGenerator, "pidMap")).containsKey(erasedId));
     }
 
     @Test
@@ -310,5 +394,11 @@ public class BagGeneratorInfoFileTest {
         Field field = BagGenerator.class.getDeclaredField(fieldName);
         field.setAccessible(true);
         field.set(target, value);
+    }
+
+    private Object getPrivateField(Object target, String fieldName) throws Exception {
+        Field field = BagGenerator.class.getDeclaredField(fieldName);
+        field.setAccessible(true);
+        return field.get(target);
     }
 }

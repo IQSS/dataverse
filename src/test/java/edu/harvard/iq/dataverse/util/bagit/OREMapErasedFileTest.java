@@ -2,6 +2,7 @@ package edu.harvard.iq.dataverse.util.bagit;
 
 import edu.harvard.iq.dataverse.DataFile;
 import edu.harvard.iq.dataverse.DataTable;
+import edu.harvard.iq.dataverse.DatasetVersion;
 import edu.harvard.iq.dataverse.FileErasure;
 import edu.harvard.iq.dataverse.FileMetadata;
 import edu.harvard.iq.dataverse.GlobalId;
@@ -19,11 +20,13 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OREMapErasedFileTest {
 
     private final DataFile dataFile = new DataFile();
     private final FileMetadata fileMetadata = new FileMetadata();
+    private final OREMap oreMap = new OREMap(null);
 
     @BeforeEach
     void setUp() {
@@ -39,11 +42,14 @@ class OREMapErasedFileTest {
         fileMetadata.setDataFile(dataFile);
         fileMetadata.setLabel("notes.txt");
         fileMetadata.setDirectoryLabel("data/sub");
+        DatasetVersion datasetVersion = new DatasetVersion();
+        datasetVersion.setId(1L);
+        fileMetadata.setDatasetVersion(datasetVersion);
     }
 
     @Test
     void identifies_the_file() {
-        JsonObject json = OREMap.describeErasedFile(fileMetadata);
+        JsonObject json = oreMap.describeFile(fileMetadata);
         assertEquals("doi:10.5072/FK2/ABC/XYZ", json.getString("@id"));
         assertEquals("notes.txt", json.getString(JsonLDTerm.schemaOrg("name").getLabel()));
         assertEquals("data/sub", json.getString(JsonLDTerm.directoryLabel.getLabel()));
@@ -66,7 +72,7 @@ class OREMapErasedFileTest {
         dataFile.setDataTables(new ArrayList<>(List.of(dataTable)));
         fileMetadata.setLabel("table.tab");
 
-        JsonObject json = OREMap.describeErasedFile(fileMetadata);
+        JsonObject json = oreMap.describeFile(fileMetadata);
         assertEquals("table.csv", json.getString(JsonLDTerm.schemaOrg("name").getLabel()));
         assertEquals("text/csv", json.getString(JsonLDTerm.schemaOrg("fileFormat").getLabel()));
         assertEquals(456, json.getInt(JsonLDTerm.filesize.getLabel()));
@@ -75,14 +81,22 @@ class OREMapErasedFileTest {
 
     @Test
     void does_not_refer_to_the_content() {
-        JsonObject json = OREMap.describeErasedFile(fileMetadata);
+        JsonObject json = oreMap.describeFile(fileMetadata);
         assertFalse(json.containsKey(JsonLDTerm.schemaOrg("sameAs").getLabel()));
-        assertFalse(json.containsKey("@type"));
+        assertEquals(JsonLDTerm.ore("AggregatedResource").getLabel(), json.getString("@type"));
+    }
+
+    @Test
+    void describes_an_erased_file_for_the_aggregated_resources_and_parts() {
+        JsonObject resource = oreMap.describeFile(fileMetadata);
+        assertEquals("doi:10.5072/FK2/ABC/XYZ", resource.getString("@id"));
+        assertFalse(resource.containsKey(JsonLDTerm.schemaOrg("sameAs").getLabel()));
+        assertEquals(JsonLDTerm.ore("AggregatedResource").getLabel(), resource.getString("@type"));
     }
 
     @Test
     void records_the_reason_and_the_user() {
-        JsonObject json = OREMap.describeErasedFile(fileMetadata);
+        JsonObject json = oreMap.describeFile(fileMetadata);
         assertEquals("some reason", json.getString(JsonLDTerm.DVCore("reason").getLabel()));
         JsonObject erasedBy = json.getJsonObject(JsonLDTerm.erasedBy.getLabel());
         assertEquals("Super User", erasedBy.getString(JsonLDTerm.schemaOrg("name").getLabel()));
@@ -93,7 +107,7 @@ class OREMapErasedFileTest {
     void reason_and_user_may_be_missing() {
         dataFile.getFileErasure().setReason(null);
         dataFile.getFileErasure().setErasedBy(null);
-        JsonObject json = OREMap.describeErasedFile(fileMetadata);
+        JsonObject json = oreMap.describeFile(fileMetadata);
         assertFalse(json.containsKey(JsonLDTerm.DVCore("reason").getLabel()));
         assertFalse(json.containsKey(JsonLDTerm.erasedBy.getLabel()));
     }
@@ -103,9 +117,41 @@ class OREMapErasedFileTest {
         fileMetadata.setDirectoryLabel(null);
         dataFile.setChecksumValue(null);
         dataFile.setContentType(null);
-        JsonObject json = OREMap.describeErasedFile(fileMetadata);
+        JsonObject json = oreMap.describeFile(fileMetadata);
         assertFalse(json.containsKey(JsonLDTerm.directoryLabel.getLabel()));
         assertFalse(json.containsKey(JsonLDTerm.checksum.getLabel()));
         assertFalse(json.containsKey(JsonLDTerm.schemaOrg("fileFormat").getLabel()));
+    }
+
+    @Test
+    void describes_non_erased_files_with_a_content_link() {
+        dataFile.setFileErasure(null);
+
+        JsonObject json = oreMap.describeFile(fileMetadata);
+
+        assertEquals("notes.txt", json.getString(JsonLDTerm.schemaOrg("name").getLabel()));
+        assertFalse(json.containsKey(JsonLDTerm.dateErased.getLabel()));
+        assertEquals(JsonLDTerm.ore("AggregatedResource").getLabel(), json.getString("@type"));
+        assertTrue(json.getString(JsonLDTerm.schemaOrg("sameAs").getLabel()).contains("/api/access/datafile/:persistentId"));
+    }
+
+    @Test
+    void describes_the_original_of_a_non_erased_ingested_file() {
+        DataTable dataTable = new DataTable();
+        dataTable.setOriginalFileName("table.csv");
+        dataTable.setOriginalFileSize(456L);
+        dataTable.setOriginalFileFormat("text/csv");
+        dataTable.setDataFile(dataFile);
+        dataFile.setDataTables(new ArrayList<>(List.of(dataTable)));
+        dataFile.setFileErasure(null);
+        fileMetadata.setLabel("table.tab");
+
+        JsonObject json = oreMap.describeFile(fileMetadata);
+
+        assertEquals("table.csv", json.getString(JsonLDTerm.schemaOrg("name").getLabel()));
+        assertEquals("table.tab", json.getString(JsonLDTerm.currentIngestedName.getLabel()));
+        assertEquals("text/csv", json.getString(JsonLDTerm.schemaOrg("fileFormat").getLabel()));
+        assertEquals(456, json.getInt(JsonLDTerm.filesize.getLabel()));
+        assertTrue(json.getString(JsonLDTerm.schemaOrg("sameAs").getLabel()).endsWith("&format=original"));
     }
 }

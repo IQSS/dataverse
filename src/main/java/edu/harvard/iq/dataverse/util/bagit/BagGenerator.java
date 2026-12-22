@@ -126,6 +126,7 @@ public class BagGenerator {
 
     private long dataCount = 0l;
     private long totalDataSize = 0l;
+    private long erasedFileCount = 0l;
     private long maxFileSize = 0l;
     private Set<String> mimetypes = new TreeSet<String>();
 
@@ -171,9 +172,8 @@ public class BagGenerator {
     private static final String EXTERNAL_IDENTIFIER = "External-Identifier: ";
     private static final String BAG_SIZE = "Bag-Size: ";
     private static final String PAYLOAD_OXUM = "Payload-Oxum: ";
+    private static final String ERASED_FILES = "Dataverse-Erased-Files: ";
     private static final String INTERNAL_SENDER_IDENTIFIER = "Internal-Sender-Identifier: ";
-    private static final String DATAVERSE_ERASED_FILES = "Dataverse-Erased-Files: ";
-    
     /** THIS NUMBER SHOULD CHANGE ANY TIME THE BAG CONTENTS ARE CHANGED */
     private static final String DATAVERSE_BAG_VERSION = "Dataverse-Bag-Version: 1.1";
 
@@ -286,8 +286,9 @@ public class BagGenerator {
         dirs = ScatterZipOutputStream.fileBased(tmp);
         // The oremapObject is javax.json.JsonObject and we need
         // com.google.gson.JsonObject for the aggregation object
-        aggregation = (JsonObject) JsonParser
-                .parseString(oremapObject.getJsonObject(JsonLDTerm.ore("describes").getLabel()).toString());
+        JsonObject bagOREMap = JsonParser.parseString(oremapObject.toString()).getAsJsonObject();
+        erasedFileCount = countErasedFiles(bagOREMap);
+        aggregation = bagOREMap.getAsJsonObject(JsonLDTerm.ore("describes").getLabel());
 
         String pidUrlString = aggregation.get("@id").getAsString();
         String pidString = PidUtil.parseAsGlobalID(pidUrlString).asString();
@@ -393,7 +394,7 @@ public class BagGenerator {
         // Serialize oremap itself
         // FixMe - add missing hash values if needed and update context
         // (read and cache files or read twice?)
-        createFileFromString("metadata/oai-ore.jsonld", oremapObject.toString());
+        createFileFromString("metadata/oai-ore.jsonld", bagOREMap.toString());
 
         createFileFromString("metadata/datacite.xml", dataciteXml);
 
@@ -446,6 +447,26 @@ public class BagGenerator {
         client.close();
         return true;
 
+    }
+
+    static int countErasedFiles(JsonObject oreMap) {
+        JsonObject aggregation = oreMap.getAsJsonObject(JsonLDTerm.ore("describes").getLabel());
+        if (aggregation == null) {
+            return 0;
+        }
+
+        int erasedFileCount = 0;
+        JsonElement aggregatedResourcesElement = aggregation.get(JsonLDTerm.ore("aggregates").getLabel());
+        if (aggregatedResourcesElement != null && aggregatedResourcesElement.isJsonArray()) {
+            for (JsonElement resourceElement : aggregatedResourcesElement.getAsJsonArray()) {
+                JsonObject resource = resourceElement.getAsJsonObject();
+                if (resource.has(JsonLDTerm.dateErased.getLabel())) {
+                    erasedFileCount++;
+                }
+            }
+        }
+
+        return erasedFileCount;
     }
 
     public boolean generateBag(String bagName, boolean temp) {
@@ -615,7 +636,9 @@ public class BagGenerator {
             // entries
             JsonObject child = aggregates.get(index - 1).getAsJsonObject();
             // Dataverse does not currently use containers - this is for other variants/future use
-            if (childIsContainer(child)) {
+            if (child.has(JsonLDTerm.dateErased.getLabel())) {
+                resourceUsed[index] = true;
+            } else if (childIsContainer(child)) {
                 // Recursively collect files from this container
                 collectAllFiles(child, currentPath, allFiles, true);
             } else {
@@ -1020,6 +1043,12 @@ public class BagGenerator {
         info.append(Long.toString(dataCount));
         info.append(CRLF);
 
+        if (erasedFileCount > 0) {
+            info.append(ERASED_FILES);
+            info.append(Long.toString(erasedFileCount));
+            info.append(CRLF);
+        }
+
         String catalog = orgName + " Catalog";
         if (aggregation.has(JsonLDTerm.schemaOrg("includedInDataCatalog").getLabel())) {
             catalog = aggregation.get(JsonLDTerm.schemaOrg("includedInDataCatalog").getLabel()).getAsString();
@@ -1027,15 +1056,6 @@ public class BagGenerator {
         info.append(multilineWrap(INTERNAL_SENDER_IDENTIFIER + catalog + ":"
                 + aggregation.get(JsonLDTerm.schemaOrg("name").getLabel()).getAsString()));
         info.append(CRLF);
-
-        // The number of files of this dataset version that are not in the bag, because they have been erased.
-        // They are described in the OREMap.
-        JsonElement erasedFiles = aggregation.get(JsonLDTerm.erasedFiles.getLabel());
-        if (erasedFiles != null && !erasedFiles.getAsJsonArray().isEmpty()) {
-            info.append(DATAVERSE_ERASED_FILES);
-            info.append(erasedFiles.getAsJsonArray().size());
-            info.append(CRLF);
-        }
 
         // Add a version number for our bag type - should be updated with any change to
         // the bag content/structure
