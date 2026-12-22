@@ -191,7 +191,9 @@ jobs:
   consumer-tests:
     name: SDK and SPA compatibility tests
     needs: [build, consumer-filter]
-    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name == 'workflow_dispatch' || needs.consumer-filter.outputs.run == 'true') }}
+    # The path filter only applies to pull requests. On pushes to develop and manual runs, run
+    # like the API and JSF tests do (#13060).
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name != 'pull_request' || needs.consumer-filter.outputs.run == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 65
     permissions:
@@ -202,19 +204,28 @@ jobs:
         with:
           persist-credentials: false
 
-      # Pin both consumer revisions so reruns of the same PR are comparable.
+      # Test against the consumers as they are now: develop of both. The step after records
+      # which commits ran, so a failure can be reproduced (#13060).
       - uses: actions/checkout@v4
         with:
           repository: IQSS/dataverse-client-javascript
-          ref: 5f2d92c39219683066fdac6edc3e7520be6f11c1
+          ref: develop
           path: sdk
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: IQSS/dataverse-frontend
-          ref: 2d401150fdf4f8a8e1de57999fb12d514a3d40d2
+          ref: develop
           path: spa
           persist-credentials: false
+      - name: Record SDK and SPA commits
+        shell: bash
+        run: |
+          {
+            echo "### SDK and SPA commits tested"
+            echo "- dataverse-client-javascript: \`$(git -C sdk rev-parse HEAD)\`"
+            echo "- dataverse-frontend: \`$(git -C spa rev-parse HEAD)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-node@v4
         with:
