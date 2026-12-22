@@ -12,6 +12,8 @@ import java.security.MessageDigest;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Simple class to sign/validate URLs.
@@ -41,6 +43,8 @@ public class UrlSignerUtil {
      */
     public static final List<String> reservedParameters = List.of(
             SIGNED_URL_UNTIL, SIGNED_URL_USER, SIGNED_URL_METHOD, SIGNED_URL_TOKEN, SIGNED_URL_KEY, SIGNED_URL_SIGNED);
+    private static final Pattern TOKEN_PARAMETER =
+            Pattern.compile("(?:^|&)" + Pattern.quote(SIGNED_URL_TOKEN) + "=");
     /**
      *
      * @param baseUrl - the URL to sign - must not contain any of the {@link #reservedParameters}
@@ -127,6 +131,24 @@ public class UrlSignerUtil {
     }
 
     /**
+     * Returns whether the first exact {@code token=} query parameter is the last query parameter.
+     * Query parameters after the token are not covered by the signature and must not be used by
+     * authenticated request handling.
+     */
+    public static boolean isTokenLastQueryParameter(String signedUrl) {
+        try {
+            String query = new URL(signedUrl).getQuery();
+            if (query == null) {
+                return false;
+            }
+            Matcher tokenMatcher = TOKEN_PARAMETER.matcher(query);
+            return tokenMatcher.find() && query.indexOf('&', tokenMatcher.end()) < 0;
+        } catch (MalformedURLException e) {
+            return false;
+        }
+    }
+
+    /**
      * This method will only return true if the URL and parameters except the
      * "token" are unchanged from the original/match the values sent to this method,
      * and the "token" parameter matches what this method recalculates using the
@@ -151,7 +173,24 @@ public class UrlSignerUtil {
         boolean valid = true;
         try {
             URL url = new URL(signedUrl);
-            List<NameValuePair> params = URLEncodedUtils.parse(url.getQuery(), StandardCharsets.UTF_8);
+            String query = url.getQuery();
+            int queryStart = signedUrl.indexOf('?');
+            if (query == null || queryStart < 0) {
+                throw new IllegalArgumentException("Signed URL does not contain a query");
+            }
+            // Match only at the start of the query or after '&', not inside a value or token-like name.
+            Matcher tokenMatcher = TOKEN_PARAMETER.matcher(query);
+            if (!tokenMatcher.find()) {
+                throw new IllegalArgumentException("Signed URL does not contain a token parameter");
+            }
+            int tokenEqualsIndex = tokenMatcher.end() - 1;
+            int tokenParameterEnd = query.indexOf('&', tokenMatcher.end());
+            if (tokenParameterEnd < 0) {
+                tokenParameterEnd = query.length();
+            }
+            // Only parse parameters before the "token"; any later parameters are outside the signed portion.
+            List<NameValuePair> params = URLEncodedUtils.parse(
+                    query.substring(0, tokenParameterEnd), StandardCharsets.UTF_8);
             String hash = null;
             String dateString = null;
             String allowedMethod = null;
@@ -175,11 +214,9 @@ public class UrlSignerUtil {
                 }
             }
 
-            int index = signedUrl.indexOf(((dateString==null && allowedMethod==null && allowedUser==null) ? "?":"&") + "token=");
-            // Assuming the token is last - doesn't have to be, but no reason for the URL
-            // params to be rearranged either, and this should only cause false negatives if
-            // it does happen
-            String urlToHash = signedUrl.substring(0, index + 7);
+            // The token ends the signed portion of the URL. Parameters after it are not signed
+            // and do not affect expiry, method, or user validation.
+            String urlToHash = signedUrl.substring(0, queryStart + 1 + tokenEqualsIndex + 1);
             logger.fine("String to hash: " + urlToHash + "<key>");
             String newHash = DigestUtils.sha512Hex(urlToHash + key);
             logger.fine("Calculated Hash: " + newHash);

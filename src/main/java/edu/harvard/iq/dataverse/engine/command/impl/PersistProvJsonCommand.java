@@ -9,6 +9,7 @@ import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.UserFacingIllegalCommandException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -39,7 +40,7 @@ public class PersistProvJsonCommand extends AbstractCommand<DataFile> {
         //First, save the name of the entity in the json so CPL can later connect the uploaded json
         if(null == entityName || "".equals(entityName)) {
             String error = "A valid entityName must be provided to connect the DataFile to the provenance data.";
-            throw new IllegalCommandException(error, this);
+            throw new UserFacingIllegalCommandException(error, this);
         }
 
         // Write to StorageIO.

@@ -1,6 +1,5 @@
 package edu.harvard.iq.dataverse.feedback;
 
-import jakarta.json.Json;
 import jakarta.json.JsonObjectBuilder;
 
 import edu.harvard.iq.dataverse.util.json.NullSafeJsonBuilder;
@@ -55,7 +54,8 @@ public class Feedback {
                 .add("body", body);
     }
 
-    public JsonObjectBuilder toLimitedJsonObjectBuilder() {
+    // Doesn't expose to and cc mail which may be hidden in the UI (depending on settings)
+    public JsonObjectBuilder toSanitizedJsonObjectBuilder() {
         return new NullSafeJsonBuilder()
                 .add("fromEmail", fromEmail)
                 .add("subject", subject)

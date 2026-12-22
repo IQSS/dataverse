@@ -407,9 +407,8 @@ public class XmlMetadataTemplate {
      * 7, Contributor (with optional given name, family name, name identifier and
      * affiliation sub-properties)
      *
-     * @see #writeEntityElements(javax.xml.stream.XMLStreamWriter,
-     *      java.lang.String, java.lang.String, ResolvedPersonOrOrg,
-     *      java.lang.String)
+     * @see #writeEntityElements(javax.xml.stream.XMLStreamWriter, java.lang.String,
+     *      java.lang.String, ResolvedPersonOrOrg, java.lang.String)
      *
      * @param xmlw
      *            The stream writer
@@ -449,7 +448,6 @@ public class XmlMetadataTemplate {
                     break;
                 case DatasetFieldConstant.dataCollector:
                     dataCollectors = dsf.getValues();
-                    break;
                 }
             }
         }
@@ -620,7 +618,9 @@ public class XmlMetadataTemplate {
 
         if (resolved.identifierValue() != null) {
             attributeMap.clear();
-            attributeMap.put("schemeURI", resolved.schemeUri());
+            if (StringUtils.isNotBlank(resolved.schemeUri())) {
+                attributeMap.put("schemeURI", resolved.schemeUri());
+            }
             attributeMap.put("nameIdentifierScheme", resolved.identifierType());
             XmlWriterUtil.writeFullElementWithAttributes(xmlw, "nameIdentifier", attributeMap, resolved.identifierValue());
         }
@@ -816,8 +816,7 @@ public class XmlMetadataTemplate {
 
         if (publicationDate != null) {
             datesWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "dates", datesWritten);
-
-            attributes.put("dateType", "Available");
+            attributes.put("dateType", dvObject instanceof Dataset ? "Issued" : "Available");
             XmlWriterUtil.writeFullElementWithAttributes(xmlw, "date", attributes, publicationDate);
         }
         if (isAnUpdate) {
@@ -954,7 +953,9 @@ public class XmlMetadataTemplate {
         Map<String, String> attributes = new HashMap<String, String>();
         String resourceType = "Dataset";
         String datasetTypeName = null;
-        if (dvObject instanceof Dataset dataset) {
+        if (dvObject instanceof DataFile) {
+            resourceType = "Other";
+        } else if (dvObject instanceof Dataset dataset) {
             datasetTypeName = dataset.getDatasetType().getName();
             resourceType = switch (datasetTypeName) {
             case DatasetType.DATASET_TYPE_DATASET -> "Dataset";
@@ -1241,7 +1242,7 @@ public class XmlMetadataTemplate {
 
     static HashMap<String, String> relatedIdentifierTypeMap = new HashMap<String, String>();
 
-    private static String getCanonicalPublicationType(String pubIdType) {
+    public static String getCanonicalPublicationType(String pubIdType) {
         if (relatedIdentifierTypeMap.isEmpty()) {
             relatedIdentifierTypeMap.put("ARK".toLowerCase(), "ARK");
             relatedIdentifierTypeMap.put("arXiv", "arXiv");
@@ -1274,13 +1275,7 @@ public class XmlMetadataTemplate {
     private void writeSize(XMLStreamWriter xmlw, DvObject dvObject) throws XMLStreamException {
         // sizes -> size
         boolean sizesWritten = false;
-        List<DataFile> dataFiles = new ArrayList<DataFile>();
-
-        if (dvObject instanceof Dataset dataset) {
-            dataFiles = dataset.getFiles();
-        } else if (dvObject instanceof DataFile df) {
-            dataFiles.add(df);
-        }
+        List<DataFile> dataFiles = getDataFiles(dvObject);
         if (dataFiles != null && !dataFiles.isEmpty()) {
             for (DataFile dataFile : dataFiles) {
                 Long size = dataFile.getFilesize();
@@ -1299,13 +1294,7 @@ public class XmlMetadataTemplate {
     private void writeFormats(XMLStreamWriter xmlw, DvObject dvObject) throws XMLStreamException {
 
         boolean formatsWritten = false;
-        List<DataFile> dataFiles = new ArrayList<DataFile>();
-
-        if (dvObject instanceof Dataset dataset) {
-            dataFiles = dataset.getFiles();
-        } else if (dvObject instanceof DataFile df) {
-            dataFiles.add(df);
-        }
+        List<DataFile> dataFiles = getDataFiles(dvObject);
         if (dataFiles != null && !dataFiles.isEmpty()) {
             for (DataFile dataFile : dataFiles) {
                 String format = dataFile.getContentType();
@@ -1325,6 +1314,28 @@ public class XmlMetadataTemplate {
             xmlw.writeEndElement();
         }
 
+    }
+
+    private List<DataFile> getDataFiles(DvObject dvObject) {
+        if (dvObject instanceof Dataset dataset) {
+            DatasetVersion latestVersion = dataset.getLatestVersionForCopy();
+            List<FileMetadata> fileMetadatas = latestVersion == null ? null : latestVersion.getFileMetadatas();
+            if (fileMetadatas != null) {
+                List<DataFile> dataFiles = new ArrayList<>();
+                for (FileMetadata fileMetadata : fileMetadatas) {
+                    if (fileMetadata.getDataFile() != null) {
+                        dataFiles.add(fileMetadata.getDataFile());
+                    }
+                }
+                return dataFiles;
+            }
+            List<DataFile> dataFiles = dataset.getFiles();
+            return dataFiles != null ? dataFiles : List.of();
+        }
+        if (dvObject instanceof DataFile dataFile) {
+            return List.of(dataFile);
+        }
+        return List.of();
     }
 
     private void writeVersion(XMLStreamWriter xmlw, DvObject dvObject) throws XMLStreamException {
@@ -1833,7 +1844,9 @@ public class XmlMetadataTemplate {
             throws XMLStreamException {
         if (resolvedFunder.identifierValue() != null) {
             Map<String, String> attributeMap = new HashMap<>();
-            attributeMap.put("schemeURI", resolvedFunder.schemeUri());
+            if (StringUtils.isNotBlank(resolvedFunder.schemeUri())) {
+                attributeMap.put("schemeURI", resolvedFunder.schemeUri());
+            }
             attributeMap.put("funderIdentifierType", resolvedFunder.identifierType());
             XmlWriterUtil.writeFullElementWithAttributes(xmlw, "funderIdentifier", attributeMap,
                     StringEscapeUtils.escapeXml10(resolvedFunder.identifierValue()));

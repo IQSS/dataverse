@@ -132,6 +132,9 @@ public class TemplatePage implements java.io.Serializable {
         if (templateId != null) { // edit or view existing for a template  
 
             template = templateService.find(templateId);
+            if (isTemplateNotOwnedByDataverse(template, dataverse)) {
+                return permissionsWrapper.notFound();
+            }
             template.setDataverse(dataverse);
             template.setMetadataValueBlocks(settingsWrapper.getSystemMetadataBlocks());
 
@@ -184,6 +187,10 @@ public class TemplatePage implements java.io.Serializable {
     }
 
     public String save(String redirectPage) {
+
+        if (isTemplateNotOwnedByDataverse(template, dataverse)) {
+            return permissionsWrapper.notFound();
+        }
         
         boolean create = false;
         Command<Void> cmd;
@@ -246,6 +253,9 @@ public class TemplatePage implements java.io.Serializable {
     public String deleteTemplate(Long templateId) {
         List <Dataverse> dataverseWDefaultTemplate = null;
         Template doomed = templateService.find(templateId);
+        if (isTemplateNotOwnedByDataverse(doomed, dataverse)) {
+            return permissionsWrapper.notFound();
+        }
         dataverse.getTemplates().remove(doomed);  
         dataverseWDefaultTemplate = templateService.findDataversesByDefaultTemplateId(doomed.getId());
         try {
@@ -256,6 +266,13 @@ public class TemplatePage implements java.io.Serializable {
             JH.addMessage(FacesMessage.SEVERITY_FATAL, failMessage);
         }
         return "/manage-templates.xhtml?dataverseId=" + dataverse.getId() + "&faces-redirect=true"; 
+    }
+
+    private boolean isTemplateNotOwnedByDataverse(Template candidate, Dataverse owner) {
+        if (candidate == null || candidate.getDataverse() == null || owner == null || owner.getId() == null) {
+            return true;
+        }
+        return !owner.getId().equals(candidate.getDataverse().getId());
     }
     
     //Get the cutstom instructions defined for a give fieldType

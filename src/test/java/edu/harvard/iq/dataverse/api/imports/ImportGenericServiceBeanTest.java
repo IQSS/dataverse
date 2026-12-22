@@ -13,7 +13,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.junit.jupiter.MockitoExtension;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 
@@ -22,6 +24,19 @@ public class ImportGenericServiceBeanTest {
 
     @InjectMocks
     private ImportGenericServiceBean importGenericService;
+
+    @Test
+    void testDatasetVersionDtoIdIsOptional() {
+        Gson gson = new Gson();
+        DatasetVersionDTO dto = new DatasetVersionDTO();
+
+        assertNull(dto.getId());
+        assertFalse(gson.toJson(dto).contains("\"id\""));
+
+        dto.setId(123L);
+        assertEquals(123L, dto.getId());
+        assertTrue(gson.toJson(dto).contains("\"id\":123"));
+    }
 
     @Test
     void testIdentifierHarvestableWithOtherID() throws IOException {

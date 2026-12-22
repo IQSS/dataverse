@@ -162,25 +162,29 @@ public class FileDownloadServiceBean implements java.io.Serializable {
 
             Timestamp timestamp = null;
             //Reset values
+            DatasetVersion datasetVersion = guestbookResponse == null
+                    ? null : guestbookResponse.getDatasetVersion();
 
             for (DataFile df : selectedDataFiles) {
                 //DataFile df = datafileService.findCheapAndEasy(new Long(idAsString));
                 if (df != null) {
-                    if (useCustomZipService) {
-                        if (zipServiceKey == null) {
-                            zipServiceKey = generateServiceKey();
-                        }
-                        if (timestamp == null) {
-                            timestamp = new Timestamp(new Date().getTime());
-                        }
-                        
+
+                    if (zipServiceKey == null) {
+                        zipServiceKey = generateServiceKey();
+                    }
+                    if (timestamp == null) {
+                        timestamp = new Timestamp(new Date().getTime());
+                    }
+
+
+                    if (datasetVersion != null) {
+                        addFileToCustomZipJob(zipServiceKey, df, timestamp, original,
+                                findFileMetadataForVersion(df, datasetVersion));
+                    } else {
                         addFileToCustomZipJob(zipServiceKey, df, timestamp, original);
                     }
                 }
             }
-
-        }
-        if (useCustomZipService) {
             redirectToCustomZipDownloadService(customZipDownloadUrl, zipServiceKey);
         } else {
             // Use the "normal" /api/access/datafiles/ API:
@@ -506,9 +510,10 @@ public class FileDownloadServiceBean implements java.io.Serializable {
     public void explore(GuestbookResponse guestbookResponse, FileMetadata fmd, ExternalTool externalTool) {
         ApiToken apiToken = null;
         User user = session.getUser();
+        Long guestbookResponseId = guestbookResponse != null ? guestbookResponse.getId() :  null;
         DatasetVersion version = fmd.getDatasetVersion();
         if (version.isDraft() || fmd.getDatasetVersion().isDeaccessioned() || (fmd.getDataFile().isRestricted())
-                || (FileUtil.isActivelyEmbargoed(fmd)) || (FileUtil.isRetentionExpired(fmd))) {
+                || (FileUtil.isActivelyEmbargoed(fmd)) || (FileUtil.isRetentionExpired(fmd)) || guestbookResponseId != null) {
             apiToken = authService.getValidApiTokenForUser(user);
         }
         DataFile dataFile = null;
@@ -520,7 +525,7 @@ public class FileDownloadServiceBean implements java.io.Serializable {
             }
         }
         String localeCode = session.getLocaleCode();
-        ExternalToolHandler externalToolHandler = new ExternalToolHandler(externalTool, dataFile, apiToken, fmd, localeCode);
+        ExternalToolHandler externalToolHandler = new ExternalToolHandler(externalTool, dataFile, apiToken, fmd, localeCode, guestbookResponseId);
         // Persist the name of the tool (i.e. "Data Explorer", etc.)
         guestbookResponse.setEventType(externalTool.getDisplayName());
         PrimeFaces.current().executeScript(externalToolHandler.getExploreScript());
@@ -741,6 +746,22 @@ public class FileDownloadServiceBean implements java.io.Serializable {
     }
     
     public void addFileToCustomZipJob(String key, DataFile dataFile, Timestamp timestamp, boolean orig) {
+        addFileToCustomZipJob(key, dataFile, timestamp, orig, dataFile.getFileMetadata());
+    }
+
+    static FileMetadata findFileMetadataForVersion(DataFile dataFile, DatasetVersion datasetVersion) {
+        if (dataFile == null || datasetVersion == null || dataFile.getFileMetadatas() == null) {
+            return null;
+        }
+        return dataFile.getFileMetadatas().stream()
+                .filter(fileMetadata -> fileMetadata != null
+                        && datasetVersion.equals(fileMetadata.getDatasetVersion()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    public void addFileToCustomZipJob(String key, DataFile dataFile, Timestamp timestamp, boolean orig,
+            FileMetadata fileMetadata) {
         String location = null; 
         String fileName = null; 
         
@@ -755,16 +776,16 @@ public class FileDownloadServiceBean implements java.io.Serializable {
             logger.info("Failed to open StorageIO for datafile " + dataFile.getId());
         }
         
-        if (dataFile.getFileMetadata() != null) {
+        if (fileMetadata != null) {
             if (orig && dataFile.isTabularData()) {
-                fileName = dataFile.getOriginalFileName();
+                fileName = dataFile.getOriginalFileName(fileMetadata);
             } else {
-                fileName = dataFile.getFileMetadata().getLabel();
+                fileName = fileMetadata.getLabel();
             }
         }
         
-        if (StringUtil.nonEmpty(dataFile.getFileMetadata().getDirectoryLabel())) {
-            fileName = dataFile.getFileMetadata().getDirectoryLabel() + "/" + fileName;
+        if (fileMetadata != null && StringUtil.nonEmpty(fileMetadata.getDirectoryLabel())) {
+            fileName = fileMetadata.getDirectoryLabel() + "/" + fileName;
         }
                 
         if (location != null && fileName != null) {

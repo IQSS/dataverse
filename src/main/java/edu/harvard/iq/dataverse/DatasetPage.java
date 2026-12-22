@@ -105,7 +105,6 @@ import jakarta.faces.event.ValueChangeEvent;
 import jakarta.faces.view.ViewScoped;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
-import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonObjectBuilder;
 import jakarta.persistence.OptimisticLockException;
@@ -518,7 +517,13 @@ public class DatasetPage implements java.io.Serializable {
         }
 
         if (!readOnly) {
-            DatasetThumbnail datasetThumbnail = dataset.getDatasetThumbnail(ImageThumbConverter.DEFAULT_DATASETLOGO_SIZE);
+            DatasetThumbnail datasetThumbnail = null;
+            // null id means we're creating a new dataset and there's no thumbnail yet (and we can't call permissionService.on())
+            if (dataset.getId() != null) {
+                boolean canViewUnpublished = permissionService.on(dataset).has(Permission.ViewUnpublishedDataset);
+                datasetThumbnail = dataset.getDatasetThumbnail(ImageThumbConverter.DEFAULT_DATASETLOGO_SIZE,
+                        canViewUnpublished);
+            }
             if (datasetThumbnail == null) {
                 thumbnailString = "";
                 return null;
@@ -716,7 +721,27 @@ public class DatasetPage implements java.io.Serializable {
     public void updateFileSearch(){
         logger.fine("updating file search list");
         this.fileMetadatasSearch = selectFileMetadatasForDisplay();
+        adjustFilePaginatorPage();
+    }
 
+    private void adjustFilePaginatorPage() {
+        int totalItems = fileMetadatasSearch.size();
+        int rows = rowsPerPage > 0 ? rowsPerPage : 10;
+        int totalPages = (totalItems + rows - 1) / rows;
+
+        if (filePaginatorPage >= totalPages && totalPages > 0) {
+            filePaginatorPage = totalPages - 1;
+        } else if (totalItems == 0) {
+            filePaginatorPage = 0;
+        }
+
+        FacesContext facesContext = FacesContext.getCurrentInstance();
+        if (facesContext != null && facesContext.getViewRoot() != null) {
+            org.primefaces.component.datatable.DataTable dt = (org.primefaces.component.datatable.DataTable) facesContext.getViewRoot().findComponent("datasetForm:tabView:filesTable");
+            if (dt != null) {
+                dt.setFirst(filePaginatorPage * rows);
+            }
+        }
     }
 
         private Long numberOfFilesToShow = (long) 25;
@@ -1521,16 +1546,13 @@ public class DatasetPage implements java.io.Serializable {
      * For use in the Dataset page
      * @return
      */
-    public boolean isSuperUser(){
+    public boolean isActAsSuperuserOnDataset(){
 
         if (!this.isSessionUserAuthenticated()){
             return false;
         }
 
-        if (this.session.getUser().isSuperuser()){
-            return true;
-        }
-        return false;
+        return permissionService.isSuperuserOn(session.getUser(), dataset);
     }
     /**
      * Check Dataset related permissions
@@ -2091,18 +2113,8 @@ public class DatasetPage implements java.io.Serializable {
                 
                 versionId = workingVersion.getId();
 
-                this.workingVersion = null;
-                this.dataset = null;
-
             } 
-            
-            // ... And now the "real" working version lookup: 
-            
-            if (versionId != null) {
-                this.workingVersion = datasetVersionService.find(versionId);
-                dataset = workingVersion.getDataset();
-            }
-            
+            // No ids supplied - send 404
             if (workingVersion == null) {
                 logger.warning("Failed to retrieve version");
                 return permissionsWrapper.notFound();
@@ -2778,6 +2790,11 @@ public class DatasetPage implements java.io.Serializable {
         if (editMode.equals(EditMode.METADATA)) {
             datasetVersionUI = datasetVersionUI.initDatasetVersionUI(workingVersion, true);
             updateDatasetFieldInputLevels();
+            if (!isValid()) {
+                workingVersion.validate();
+                datasetVersionUI.resetInvalidFields();
+                FacesContext.getCurrentInstance().validationFailed();
+            }
             JH.addMessage(FacesMessage.SEVERITY_INFO, BundleUtil.getStringFromBundle("dataset.message.editMetadata.label"), BundleUtil.getStringFromBundle("dataset.message.editMetadata.message"));
             //FacesContext.getCurrentInstance().addMessage(null, new FacesMessage(FacesMessage.SEVERITY_INFO, "Edit Dataset Metadata", " - Add more metadata about your dataset to help others easily find it."));
         } else if (editMode.equals(EditMode.LICENSE)){
@@ -3119,6 +3136,7 @@ public class DatasetPage implements java.io.Serializable {
         }
 
         fileMetadatasSearch = selectFileMetadatasForDisplay();
+        adjustFilePaginatorPage();
 
         displayCitation = dataset.getCitation(true, workingVersion);
         stateChanged = false;
@@ -4040,6 +4058,7 @@ public class DatasetPage implements java.io.Serializable {
         
         //Clear cached info
         clearCachedPopupRequiredValues();
+        datasetVersionUI.resetInvalidFields();
         
         //Before dataset saved, write cached prov freeform to version
         if (systemConfig.isProvCollectionEnabled()) {
@@ -4171,7 +4190,7 @@ public class DatasetPage implements java.io.Serializable {
                     // have been created in the dataset.
                     dataset = datasetService.find(dataset.getId());
 
-                    boolean ignoreUploadFileLimits = this.session.getUser() != null ? this.session.getUser().isSuperuser() : false;
+                    boolean ignoreUploadFileLimits = isActAsSuperuserOnDataset();
                     List<DataFile> filesAdded = ingestService.saveAndAddFilesToDataset(dataset.getOrCreateEditVersion(), newFiles, null, true, ignoreUploadFileLimits);
                     if (filesAdded.size() < nNewFiles) {
                         // Not all files were saved
@@ -4887,7 +4906,7 @@ public class DatasetPage implements java.io.Serializable {
     }
 
     public String getDatasetSubmitForReviewCustomText(){
-        String datasetSubmitForReviewCustomText = settingsWrapper.getValueForKey(SettingsServiceBean.Key.DatasetSubmitForReviewPopupCustomText);
+        String datasetSubmitForReviewCustomText = settingsService.getValueForKey(SettingsServiceBean.Key.DatasetSubmitForReviewPopupCustomText, session.getLocaleCode(), settingsWrapper.getValueForKey(SettingsServiceBean.Key.DatasetSubmitForReviewPopupCustomText));
         if (datasetSubmitForReviewCustomText != null && !datasetSubmitForReviewCustomText.isEmpty()) {
             return datasetSubmitForReviewCustomText;
         }
@@ -5799,6 +5818,7 @@ public class DatasetPage implements java.io.Serializable {
 
     private boolean showLinkingPopup = false;
     private boolean showUnLinkingPopup = false;
+    private Boolean privateUrlAccess = null;
     private Boolean anonymizedAccess = null;
 
     //
@@ -5837,13 +5857,22 @@ public class DatasetPage implements java.io.Serializable {
 
     public boolean isAnonymizedAccess() {
         if (anonymizedAccess == null) {
-            if (session.getUser() instanceof PrivateUrlUser && workingVersion.isDraft()) {
+            if (isPrivateUrlAccess()) {
                 anonymizedAccess = ((PrivateUrlUser) session.getUser()).hasAnonymizedAccess();
             } else {
                 anonymizedAccess = false;
             }
         }
         return anonymizedAccess;
+    }
+
+    public boolean isPrivateUrlAccess() {
+        if(privateUrlAccess == null) {
+            privateUrlAccess = session.getUser() instanceof PrivateUrlUser && workingVersion.isDraft();
+        } else {
+            privateUrlAccess = false;
+        }
+        return privateUrlAccess;
     }
 
     public boolean isAnonymizedPrivateUrl() {
@@ -6189,7 +6218,7 @@ public class DatasetPage implements java.io.Serializable {
 
     public void selectAllFiles() {
         logger.fine("selectAllFiles called");
-        selectedFiles = workingVersion.getFileMetadatas();
+        selectedFiles = fileMetadatasSearch;
     }
 
     public void clearSelection() {
@@ -6450,7 +6479,7 @@ public class DatasetPage implements java.io.Serializable {
     }
 
     public boolean isSubmitForReviewDisclaimerAcknowledged() {
-        return submitForReviewDisclaimerAcknowledged || !settingsWrapper.isHasSubmitForReviewDatasetDisclaimerText();
+        return submitForReviewDisclaimerAcknowledged || !settingsWrapper.isHasSubmitForReviewDatasetDisclaimerText(session.getLocaleCode());
     }
 
     public void setSubmitForReviewDisclaimerAcknowledged(boolean submitForReviewDisclaimerAcknowledged) {
@@ -6640,7 +6669,7 @@ public class DatasetPage implements java.io.Serializable {
             }
             for (FileMetadata fmd : workingVersion.getFileMetadatas()) {
                 for (FileMetadata fm : embargoFMs) {
-                    if (fm.getDataFile().equals(fmd.getDataFile()) && (isSuperUser()||!fmd.getDataFile().isReleased())) {
+                    if (fm.getDataFile().equals(fmd.getDataFile()) && (isActAsSuperuserOnDataset()||!fmd.getDataFile().isReleased())) {
                         Embargo emb = fmd.getDataFile().getEmbargo();
                         if (emb != null) {
                             logger.fine("Before: " + emb.getDataFiles().size());
@@ -6835,7 +6864,7 @@ public class DatasetPage implements java.io.Serializable {
             }
             for (FileMetadata fmd : workingVersion.getFileMetadatas()) {
                 for (FileMetadata fm : retentionFMs) {
-                    if (fm.getDataFile().equals(fmd.getDataFile()) && (isSuperUser()||!fmd.getDataFile().isReleased())) {
+                    if (fm.getDataFile().equals(fmd.getDataFile()) && (isActAsSuperuserOnDataset()||!fmd.getDataFile().isReleased())) {
                         Retention ret = fmd.getDataFile().getRetention();
                         if (ret != null) {
                             logger.fine("Before: " + ret.getDataFiles().size());

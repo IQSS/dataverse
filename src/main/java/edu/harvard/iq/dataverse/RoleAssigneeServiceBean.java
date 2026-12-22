@@ -32,6 +32,7 @@ import jakarta.ejb.Stateless;
 import jakarta.inject.Named;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import jakarta.persistence.Query;
 import org.apache.commons.lang3.StringUtils;
 
 /**
@@ -139,22 +140,6 @@ public class RoleAssigneeServiceBean {
         return explicitUsers;
     }
 
-    private String getRoleIdListClause(List<Long> roleIdList) {
-        if (roleIdList == null) {
-            return "";
-        }
-        List<String> outputList = new ArrayList<>();
-
-        for (Long r : roleIdList) {
-            if (r != null) {
-                outputList.add(r.toString());
-            }
-        }
-        if (outputList.isEmpty()) {
-            return "";
-        }
-        return " AND r.role_id IN (" + StringUtils.join(outputList, ",") + ")";
-    }
 
     /**
      * Retrieves the list of {@link DataverseRole}s selectable for the given {@link DataverseRequest}.
@@ -202,19 +187,10 @@ public class RoleAssigneeServiceBean {
         roleAssigneeIdentifier = roleAssigneeIdentifier.replaceAll("\\s", "");   // remove spaces from string
         List<String> userGroups = getUserExplicitGroups(au);
         List<String> userRunTimeGroups = getUserRuntimeGroups(dataverseRequest);
-        String identifierClause = " WHERE r.assigneeIdentifier= '" + roleAssigneeIdentifier + "'";
-        if (userGroups != null || userRunTimeGroups != null) {
+        Query query = createRoleAssignmentQuery("SELECT distinct r.role_id", roleAssigneeIdentifier,
+                userGroups, userRunTimeGroups, null, null, null, false);
 
-            identifierClause = getGroupIdentifierClause(roleAssigneeIdentifier, userGroups, userRunTimeGroups);
-        }
-
-        String qstr = "SELECT distinct r.role_id";
-        qstr += " FROM RoleAssignment r";
-        qstr += identifierClause;
-        qstr += ";";
-        msg("qstr: " + qstr);
-
-        for (Object o : em.createNativeQuery(qstr).getResultList()) {
+        for (Object o : query.getResultList()) {
             retList.add(dataverseRoleService.find((Long) o));
         }
         return retList;
@@ -239,18 +215,8 @@ public class RoleAssigneeServiceBean {
         roleAssigneeIdentifier = roleAssigneeIdentifier.replaceAll("\\s", "");   // remove spaces from string
         List<String> userExplicitGroups = getUserExplicitGroups(au);
         List<String> userRunTimeGroups = getUserRuntimeGroups(filterParams.getDataverseRequest());
-        String identifierClause = " WHERE r.assigneeIdentifier= '" + roleAssigneeIdentifier + "'";
-        if (userExplicitGroups != null || userRunTimeGroups != null) {
-            identifierClause = getGroupIdentifierClause(roleAssigneeIdentifier, userExplicitGroups, userRunTimeGroups);
-        }
-
-        String qstr = "SELECT r.definitionpoint_id, r.role_id";
-        qstr += " FROM RoleAssignment r";
-        qstr += identifierClause;
-        qstr += getRoleIdListClause(roleIdList);
-        qstr += ";";
-        msg("qstr: " + qstr);
-        return em.createNativeQuery(qstr).getResultList();
+        return createRoleAssignmentQuery("SELECT r.definitionpoint_id, r.role_id", roleAssigneeIdentifier,
+                userExplicitGroups, userRunTimeGroups, roleIdList, null, null, false).getResultList();
 
     }
 
@@ -266,61 +232,83 @@ public class RoleAssigneeServiceBean {
         roleAssigneeIdentifier = roleAssigneeIdentifier.replaceAll("\\s", "");   // remove spaces from string
         List<String> userGroups = getUserExplicitGroups(au);
         List<String> userRunTimeGroups = getUserRuntimeGroups(dataverseRequest);
-        String identifierClause = " WHERE r.assigneeIdentifier= '" + roleAssigneeIdentifier + "'";
-        if (userGroups != null || userRunTimeGroups != null) {
-            identifierClause = getGroupIdentifierClause(roleAssigneeIdentifier, userGroups, userRunTimeGroups);
-        }
-
-        String qstr = "SELECT r.role_id";
-        qstr += " FROM RoleAssignment r";
-        qstr += identifierClause;
-        qstr += getRoleIdListClause(roleIdList);
-        qstr += " and r.definitionpoint_id = " + defPointId;
-        qstr += ";";
-        msg("qstr: " + qstr);
-
-        return em.createNativeQuery(qstr).getResultList();
+        return createRoleAssignmentQuery("SELECT r.role_id", roleAssigneeIdentifier,
+                userGroups, userRunTimeGroups, roleIdList, null, defPointId, true).getResultList();
 
     }
 
-    private String getGroupIdentifierClause(String roleAssigneeIdentifier, List<String> userExplicitGroups, List<String> userRunTimeGroups) {
+    private Query createRoleAssignmentQuery(String selectClause, String roleAssigneeIdentifier,
+            List<String> userExplicitGroups, List<String> userRunTimeGroups, List<Long> roleIdList,
+            List<Long> dvObjectIdList, Long definitionPointId, boolean filterByDefinitionPoint) {
+        StringBuilder queryString = new StringBuilder(selectClause).append(" FROM RoleAssignment r");
+        List<Object> parameters = new ArrayList<>();
 
         if (userExplicitGroups == null && userRunTimeGroups == null) {
-            return "";
-        }
-        List<String> outputExplicitList = new ArrayList<>();
-        String explicitString = "";
-
-        if (userExplicitGroups != null) {
-            for (String r : userExplicitGroups) {
-                if (r != null) {
-                    outputExplicitList.add(r);
+            queryString.append(" WHERE r.assigneeIdentifier = ?");
+            parameters.add(roleAssigneeIdentifier);
+        } else {
+            List<String> groupIdentifiers = new ArrayList<>();
+            groupIdentifiers.add(roleAssigneeIdentifier);
+            if (userExplicitGroups != null) {
+                for (String groupAlias : userExplicitGroups) {
+                    if (groupAlias != null) {
+                        groupIdentifiers.add("&explicit/" + groupAlias);
+                    }
                 }
             }
-
-            if (!outputExplicitList.isEmpty()) {
-                explicitString = ",'&explicit/" + StringUtils.join(outputExplicitList, "','&explicit/") + "'";
-            }
-
-        }
-
-        List<String> outputRuntimeList = new ArrayList<>();
-        String runTimeString = "";
-
-        if (userRunTimeGroups != null) {
-            for (String r : userRunTimeGroups) {
-                if (r != null) {
-                    outputRuntimeList.add(r);
+            if (userRunTimeGroups != null) {
+                for (String groupIdentifier : userRunTimeGroups) {
+                    if (groupIdentifier != null) {
+                        groupIdentifiers.add(groupIdentifier);
+                    }
                 }
             }
-
-            if (!outputRuntimeList.isEmpty()) {
-                runTimeString = ",'" + StringUtils.join(outputRuntimeList, "','") + "'";
-            }
-
+            queryString.append(" WHERE r.assigneeIdentifier IN (");
+            appendParameterPlaceholders(queryString, groupIdentifiers.size());
+            queryString.append(")");
+            parameters.addAll(groupIdentifiers);
         }
-        return " WHERE r.assigneeIdentifier in ( '" + roleAssigneeIdentifier + "'" + explicitString + runTimeString + ")";
 
+        appendInClause(queryString, "r.role_id", roleIdList, parameters);
+        appendInClause(queryString, "r.definitionpoint_id", dvObjectIdList, parameters);
+        if (filterByDefinitionPoint) {
+            queryString.append(" AND r.definitionpoint_id = ?");
+            parameters.add(definitionPointId);
+        }
+
+        Query query = em.createNativeQuery(queryString.toString());
+        for (int i = 0; i < parameters.size(); i++) {
+            query.setParameter(i + 1, parameters.get(i));
+        }
+        return query;
+    }
+
+    private void appendInClause(StringBuilder queryString, String column, List<?> values, List<Object> parameters) {
+        if (values == null) {
+            return;
+        }
+        List<Object> nonNullValues = new ArrayList<>();
+        for (Object value : values) {
+            if (value != null) {
+                nonNullValues.add(value);
+            }
+        }
+        if (nonNullValues.isEmpty()) {
+            return;
+        }
+        queryString.append(" AND ").append(column).append(" IN (");
+        appendParameterPlaceholders(queryString, nonNullValues.size());
+        queryString.append(")");
+        parameters.addAll(nonNullValues);
+    }
+
+    private void appendParameterPlaceholders(StringBuilder queryString, int count) {
+        for (int i = 0; i < count; i++) {
+            if (i > 0) {
+                queryString.append(", ");
+            }
+            queryString.append("?");
+        }
     }
 
     public List<Object[]> getRoleIdsFor(DataverseRequest dataverseRequest, List<Long> dvObjectIdList) {
@@ -336,37 +324,8 @@ public class RoleAssigneeServiceBean {
         roleAssigneeIdentifier = roleAssigneeIdentifier.replaceAll("\\s", "");   // remove spaces from string
         List<String> userGroups = getUserExplicitGroups(au);
         List<String> userRunTimeGroups = getUserRuntimeGroups(dataverseRequest);
-        String identifierClause = " WHERE r.assigneeIdentifier= '" + roleAssigneeIdentifier + "'";
-        if (userGroups != null || userRunTimeGroups != null) {
-            identifierClause = getGroupIdentifierClause(roleAssigneeIdentifier, userGroups, userRunTimeGroups);
-        }
-
-        String qstr = "SELECT r.definitionpoint_id, r.role_id";
-        qstr += " FROM RoleAssignment r";
-        qstr += identifierClause;
-        qstr += getDvObjectIdListClause(dvObjectIdList);
-        qstr += ";";
-        //msg("qstr: " + qstr);
-
-        return em.createNativeQuery(qstr).getResultList();
-
-    }
-
-    private String getDvObjectIdListClause(List<Long> dvObjectIdList) {
-        if (dvObjectIdList == null) {
-            return "";
-        }
-        List<String> outputList = new ArrayList<>();
-
-        for (Long r : dvObjectIdList) {
-            if (r != null) {
-                outputList.add(r.toString());
-            }
-        }
-        if (outputList.isEmpty()) {
-            return "";
-        }
-        return " AND r.definitionpoint_id IN (" + StringUtils.join(outputList, ",") + ")";
+        return createRoleAssignmentQuery("SELECT r.definitionpoint_id, r.role_id", roleAssigneeIdentifier,
+                userGroups, userRunTimeGroups, null, dvObjectIdList, null, false).getResultList();
     }
 
     /**
@@ -432,10 +391,27 @@ public class RoleAssigneeServiceBean {
     }
     
 
-    public List<String> findAssigneesWithPermissionOnDvObject(Long objectId, Permission permission) {
-        int bitpos = 63 - permission.ordinal();
-        return em.createNamedQuery("RoleAssignment.findAssigneesWithPermissionOnDvObject", String.class)
-                 .setParameter(1, bitpos)
+    /**
+     * Finds all role assignees who have any of the given permissions on the specified DvObject.
+     * Uses a single bitmask to check all permissions in one query.
+     *
+     * @param objectId the ID of the DvObject
+     * @param permissions the set of permissions to check
+     * @return list of assignee identifiers
+     */
+    public List<String> findAssigneesWithPermissionsOnDvObject(Long objectId, Set<Permission> permissions) {
+        if (permissions == null || permissions.isEmpty()) {
+            return new ArrayList<>();
+        }
+        
+        // Build a bitmask by OR-ing together the bit for each permission
+        long mask = 0;
+        for (Permission p : permissions) {
+            mask |= (1L << p.ordinal());
+        }
+        
+        return em.createNamedQuery("RoleAssignment.findAssigneesWithPermissionsOnDvObject", String.class)
+                 .setParameter(1, mask)
                  .setParameter(2, objectId)
                  .getResultList();
     }

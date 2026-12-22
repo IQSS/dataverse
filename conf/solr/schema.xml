@@ -303,7 +303,7 @@
     <field name="coverage.Polarization" type="text_en" multiValued="false" stored="true" indexed="true"/>
     <field name="coverage.Redshift.MaximumValue" type="pdouble" multiValued="true" stored="true" indexed="true"/>
     <field name="coverage.Redshift.MinimumValue" type="pdouble" multiValued="true" stored="true" indexed="true"/>
-    <field name="coverage.RedshiftValue" type="pdouble" multiValued="true" stored="true" indexed="true"/>
+    <field name="coverage.RedshiftValue" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="coverage.SkyFraction" type="pdouble" multiValued="false" stored="true" indexed="true"/>
     <field name="coverage.Spatial" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="coverage.Spectral.Bandpass" type="text_en" multiValued="true" stored="true" indexed="true"/>
@@ -342,7 +342,7 @@
     <field name="frequencyOfDataCollection" type="text_en" multiValued="false" stored="true" indexed="true"/>
     <field name="geographicAxisDimensionProperties" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="geographicBoundingBox" type="text_en" multiValued="true" stored="true" indexed="true"/>
-    <field name="geographicCellGeometry" type="text_en" multiValued="false" stored="true" indexed="true"/>
+    <field name="geographicCellGeometry" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="geographicCoverage" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="geographicDataLineageStatement" type="text_en" multiValued="false" stored="true" indexed="true"/>
     <field name="geographicDimensionNameType" type="text_en" multiValued="true" stored="true" indexed="true"/>
@@ -355,19 +355,21 @@
     <field name="geographicProtocol" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="geographicReferenceDate" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="geographicReferenceDateType" type="text_en" multiValued="true" stored="true" indexed="true"/>
-    <field name="geographicReferenceDateValue" type="date_range" multiValued="true" stored="true" indexed="true"/>        <field name="geographicReferenceSystemCode" type="text_en" multiValued="true" stored="true" indexed="true"/>
+    <field name="geographicReferenceDateValue" type="date_range" multiValued="true" stored="true" indexed="true"/>
+    <field name="geographicReferenceSystemCode" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="geographicReferenceSystemCodeSpace" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="geographicReferenceSystemInfo" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="geographicResolution" type="pdouble" multiValued="true" stored="true" indexed="true"/>
-    <field name="geographicResolutionUnitOfMeasure" type="text_en" multiValued="true" stored="true" indexed="true"/>      <field name="geographicResourceType" type="text_en" multiValued="false" stored="true" indexed="true"/>
-    <field name="geographicSpatialRepresentationType" type="text_en" multiValued="false" stored="true" indexed="true"/>
+    <field name="geographicResolutionUnitOfMeasure" type="text_en" multiValued="true" stored="true" indexed="true"/>
+    <field name="geographicResourceType" type="text_en" multiValued="true" stored="true" indexed="true"/>
+    <field name="geographicSpatialRepresentationType" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="geographicSpatialResolution" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="geographicSpatialResolutionType" type="text_en" multiValued="true" stored="true" indexed="true"/>
-    <field name="geographicSpatialResolutionValue" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="geographicSpatialResolutionUnitOfMeasure" type="text_en" multiValued="true" stored="true" indexed="true"/>
+    <field name="geographicSpatialResolutionValue" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="geographicUnit" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="geometricObjectCount" type="plong" multiValued="false" stored="true" indexed="true"/>
-    <field name="geometricObjectType" type="text_en" multiValued="false" stored="true" indexed="true"/>
+    <field name="geometricObjectType" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="grantNumber" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="grantNumberAgency" type="text_en" multiValued="true" stored="true" indexed="true"/>
     <field name="grantNumberValue" type="text_en" multiValued="true" stored="true" indexed="true"/>
@@ -645,8 +647,10 @@
     <copyField source="geographicResolutionUnitOfMeasure" dest="_text_" maxChars="3000"/>
     <copyField source="geographicResourceType" dest="_text_" maxChars="3000"/>
     <copyField source="geographicSpatialRepresentationType" dest="_text_" maxChars="3000"/>
-    <copyField source="geographicSpatialResolution" dest="_text_" maxChars="3000"/>                                       <copyField source="geographicSpatialResolutionType" dest="_text_" maxChars="3000"/>
-    <copyField source="geographicSpatialResolutionUnitOfMeasure" dest="_text_" maxChars="3000"/>                          <copyField source="geographicSpatialResolutionValue" dest="_text_" maxChars="3000"/>
+    <copyField source="geographicSpatialResolution" dest="_text_" maxChars="3000"/>
+    <copyField source="geographicSpatialResolutionType" dest="_text_" maxChars="3000"/>
+    <copyField source="geographicSpatialResolutionUnitOfMeasure" dest="_text_" maxChars="3000"/>
+    <copyField source="geographicSpatialResolutionValue" dest="_text_" maxChars="3000"/>
     <copyField source="geographicUnit" dest="_text_" maxChars="3000"/>
     <copyField source="geometricObjectCount" dest="_text_" maxChars="3000"/>
     <copyField source="geometricObjectType" dest="_text_" maxChars="3000"/>

@@ -9,6 +9,7 @@ import edu.harvard.iq.dataverse.engine.command.CommandContext;
 import edu.harvard.iq.dataverse.engine.command.DataverseRequest;
 import edu.harvard.iq.dataverse.engine.command.RequiredPermissions;
 import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
+import edu.harvard.iq.dataverse.engine.command.exception.InvalidCommandArgumentsException;
 
 /**
  * A command that creates an explicit group in the context of a {@link Dataverse}.
@@ -45,6 +46,10 @@ public class CreateExplicitGroupCommand extends AbstractCommand<ExplicitGroup>{
 
     @Override
     public ExplicitGroup execute(CommandContext ctxt) throws CommandException {
+        if (!ExplicitGroup.isValidGroupAliasInOwner(eg.getGroupAliasInOwner())) {
+            throw new InvalidCommandArgumentsException(ExplicitGroup.INVALID_GROUP_ALIAS_IN_OWNER_MESSAGE, this);
+        }
+
         // make sure alias in owner is unique
         eg.setOwner(dv);
         eg.updateAlias();
