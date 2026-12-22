@@ -285,9 +285,9 @@ jobs:
           artifact-name: docker-logs-api
 
   # =====================================================================
-  # JSF TESTS: one fresh stack per browser. Chromium runs first, then
-  # Firefox and WebKit in parallel, so at most three test runners are
-  # busy at once and all suites finish at about the same time.
+  # JSF TESTS: Chromium only, on a fresh stack. Firefox and WebKit were
+  # removed to cut CI load (#12968). The run-jsf-tests action and the suite
+  # still accept "firefox" and "webkit", so a job per browser can come back.
   # =====================================================================
   jsf-chromium:
     name: Dataverse JSF Tests (Chromium)
@@ -365,101 +365,13 @@ jobs:
         with:
           artifact-name: docker-logs-chromium
 
-  jsf-tests:
-    name: Dataverse JSF Tests (${{ matrix.label }})
-    needs: [build, jsf-chromium]
-    # Wait for Chromium, but run whatever its result: one browser's failure
-    # shouldn't hide the others.
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - browser: firefox
-            label: Firefox
-          - browser: webkit
-            label: WebKit
-
-    defaults:
-      run:
-        shell: bash
-
-    permissions:
-      contents: read
-
-    env:
-      LOGIN_ADAPTER:  "builtin"
-      DV_USERNAME:    "dataverseAdmin"
-      DV_PASSWORD:    "admin1"
-      DV_FULL_NAME:   "Dataverse Admin"
-      ROOT_DATAVERSE: "/dataverse/root"
-      LOCALLY_FAIR_ENABLED: "false"
-
-    steps:
-
-      # ---------------------------
-      # CHECKOUT + SETUP JAVA + MAVEN
-      # ---------------------------
-      - name: Checkout and Setup Maven
-        uses: IQSS/dataverse/.github/actions/setup-maven@develop
-        with:
-          pom-paths: |
-            pom.xml
-            modules/dataverse-jsf-tests/pom.xml
-
-      # ---------------------------
-      # START + CONFIGURE DATAVERSE
-      # ---------------------------
-      - name: Start Dataverse stack
-        id: stack
-        uses: ./.github/actions/start-dataverse-stack
-        with:
-          java-agents: ${{ env.JACOCO_AGENT }}
-
-      # ---------------------------
-      # RUN JSF TESTS
-      # ---------------------------
-      - name: Run JSF tests (${{ matrix.browser }})
-        uses: ./.github/actions/run-jsf-tests
-        with:
-          browser: ${{ matrix.browser }}
-
-      # ---------------------------
-      # DUMP CODE COVERAGE
-      # ---------------------------
-      # Only if the stack started: otherwise there is no agent to dump from, and the job
-      # should show the startup failure alone. Also runs after test failures.
-      - name: Dump JaCoCo coverage
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
-        run: mvn -B jacoco:dump -Djacoco.destFile=target/coverage-reports/jacoco-jsf-${{ matrix.browser }}.exec
-
-      - name: Upload JaCoCo coverage data
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: jacoco-exec-jsf-${{ matrix.browser }}
-          path: target/coverage-reports/jacoco-jsf-${{ matrix.browser }}.exec
-          retention-days: 14
-
-      # ---------------------------
-      # COLLECT + UPLOAD DOCKER LOGS (ALWAYS)
-      # ---------------------------
-      - name: Collect Docker logs
-        if: always()
-        uses: ./.github/actions/collect-docker-logs
-        with:
-          artifact-name: docker-logs-${{ matrix.browser }}
-
   # =====================================================================
-  # JSF TEST RESULTS: one dashboard for all three browsers
+  # JSF TEST RESULTS: dashboard for the JSF tests
   # =====================================================================
   jsf-results:
     name: JSF Test Results
-    needs: [build, jsf-chromium, jsf-tests]
-    # Whatever the browsers' results, as long as they ran.
+    needs: [build, jsf-chromium]
+    # Whatever the JSF tests' result, as long as they ran.
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -477,9 +389,8 @@ jobs:
           pattern: jsf-test-results-*
           path: jsf-results
 
-      # The browsers run the same tests, so each counts as one test with a run per browser.
-      # report_individual_runs reports a failure in one browser on its own, pointing at that
-      # browser's report (failsafe-reports/<browser>/).
+      # Reports are per browser (failsafe-reports/<browser>/). report_individual_runs keeps a
+      # failure pointing at its browser's report if more browsers are added back.
       - name: Publish JSF Test Results Dashboard
         uses: EnricoMi/publish-unit-test-result-action@da5b7be67623cd59bbbd1a0ce4f022050a55605f  # v2.26.0
         with:
@@ -491,7 +402,7 @@ jobs:
   # =====================================================================
   # SCHEMASPY: document the database schema on a fresh stack, from the
   # same build artifact. Starts once the API tests are done, so it runs
-  # alongside the JSF matrix, while that long job keeps the workflow busy.
+  # alongside the JSF tests, while that long job keeps the workflow busy.
   # =====================================================================
   schemaspy:
     name: SchemaSpy

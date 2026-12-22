@@ -1,9 +1,9 @@
 name: 'Deploy to Beta Testing'
 
 on:
-  push:
-    branches:
-      - develop
+  # Manual only: click "Run workflow" (on develop) to update beta. It used to run on every
+  # push to develop, which rebuilt the app and redeployed beta after each merge (#12968).
+  workflow_dispatch:
 
 concurrency:
   group: deploy-beta-testing
@@ -11,6 +11,8 @@ concurrency:
 
 jobs:
   build:
+    # Only develop goes to beta. Run from any other branch, both jobs are skipped.
+    if: ${{ github.ref == 'refs/heads/develop' }}
     runs-on: ubuntu-latest
 
     steps:

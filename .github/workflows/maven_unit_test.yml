@@ -2,11 +2,11 @@ name: Maven Tests
 
 on:
     push:
-        # Only run for development and feature branches. Don't waste CPU cycles testing
-        # master when the PR to update it from develop already ran these tests.
+        # Only run for develop, to test it after each merge. Feature branches are tested by their
+        # pull request; running on their pushes too would test every commit twice (#12968).
+        # Don't waste CPU cycles testing master when the PR to update it from develop already ran these tests.
         branches:
-            - '*'
-            - '!master'
+            - 'develop'
         paths: &test-paths
             - "**.java"
             - "**.sql"
@@ -32,6 +32,8 @@ on:
             - ".github/actions/collect-docker-logs/**"
     pull_request:
         paths: *test-paths
+    # Run the full suite on any branch by hand, e.g. a branch without a pull request yet.
+    workflow_dispatch:
 
 jobs:
     unittest:
@@ -142,12 +144,10 @@ jobs:
                   retention-days: 3
 
     # API and JSF tests against the running app, built from the unit-test job's classes so their
-    # server-side coverage matches. Runs alongside the integration tests. On pushes, only for develop:
-    # Maven Tests also runs on every other branch push, where these suites would be too costly.
+    # server-side coverage matches. Runs alongside the integration tests.
     dataverse-tests:
         name: Dataverse Tests
         needs: unittest
-        if: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/develop' }}
         permissions:
             contents: read
             checks: write
@@ -159,7 +159,7 @@ jobs:
     coverage-report:
         runs-on: ubuntu-latest
         needs: [integration-test, dataverse-tests]
-        # Also when Dataverse Tests was skipped (branch pushes) or failed: coverage then
+        # Also when Dataverse Tests failed: coverage then
         # covers whatever ran. Not when it was cancelled by a newer push: that run reports instead.
         if: ${{ !cancelled() && needs.integration-test.result == 'success' && needs.dataverse-tests.result != 'cancelled' }}
         name: Coverage Report Submission
@@ -290,5 +290,7 @@ jobs:
             packages: write
             pull-requests: write
         needs: integration-test
+        # Never from a manual run: container_app_push.yml would push a feature branch's image to Docker Hub.
+        if: ${{ github.event_name != 'workflow_dispatch' }}
         uses: ./.github/workflows/container_app_push.yml
         secrets: inherit
