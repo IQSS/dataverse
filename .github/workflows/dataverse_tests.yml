@@ -175,7 +175,7 @@ jobs:
     outputs:
       run: ${{ steps.filter.outputs.consumer }}
     steps:
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           predicate-quantifier: every
