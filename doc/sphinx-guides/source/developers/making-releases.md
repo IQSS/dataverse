@@ -112,7 +112,7 @@ The task at or near release time is to collect these snippets into a single file
 - Make a pull request. Here's an example: <https://github.com/IQSS/dataverse/pull/12671>
 - Note that we won't merge the release notes until after we have confirmed that the upgrade instructions are valid by performing a couple upgrades.
 
-For a hotfix, don't worry about release notes yet.
+For a hotfix, don't write the release notes in a separate branch. Instead, write them in the release branch (see {ref}`prepare-release-branch` below), right after bumping the version numbers. Otherwise, follow the guidance above, including collecting any release note snippets and writing upgrade instructions.
 
 ## Build Release Candidate
 
@@ -167,8 +167,9 @@ If the upgrade instructions are perfect, simply merge the release notes.
 
 If the upgrade instructions aren't quite right, work with the authors of the release notes until they are good enough, and then merge.
 
-For a hotfix, there are no release notes to merge yet.
+For a hotfix, there are no release notes to merge yet. They will be merged along with the release branch.
 
+(prepare-release-branch)=
 ## Prepare Release Branch
 
 <span class="label label-success pull-left">Dedicated Issue</span>&nbsp;
@@ -177,7 +178,7 @@ For a hotfix, there are no release notes to merge yet.
 
 For a regular release, branch from the "develop" branch and give the branch a name like "12520-bump-to-6.12" like we did at <https://github.com/IQSS/dataverse/pull/12710>.
 
-For a hotfix release, branch from the appropriate tag such as `v6.12` and give the branch a reasonable name.
+For a hotfix release, branch from the appropriate tag such as `v6.12` and give the branch a reasonable name. We will be making the pull request against the "master" branch.
 
 Make the following changes in the release branch.
 
