@@ -81,7 +81,11 @@ public class FilesWithTermsOfUseOrLicenseIT {
     void addFilesOneByOne() {
         createDataset("CC0 1.0");
 
-        upload("example1.txt", "The quick brown fox\n", """
+        upload("example1.txt", "The quick brown fox\n", "{}");
+        long example2Id = upload("example2.txt", "jumps over the lazy dog", """
+            { "termsOfUse":"blabla"
+            }""");
+        upload("example3.txt", "into the fuzzy fog.\n", """
             { "license":
               {
                 "name":"CC BY 4.0",
@@ -89,24 +93,28 @@ public class FilesWithTermsOfUseOrLicenseIT {
                 "iconUri":""
               }
             }""");
-        upload("example2.txt", "jumps over the lazy dog\n", "{}");
-        upload("example3.txt", "in the fuzzy fog.",  """
-            { "termsOfUse":"blabla"
-            }""");
+        authenticatedRequest()
+            .multiPart("file", "example4.txt", "another content\n".getBytes(StandardCharsets.UTF_8))
+            .multiPart("jsonData", """
+                    { "termsOfUse":"different terms"
+                    }""")
+            .post("/api/datasets/%d/add".formatted(datasetId))
+            .then().statusCode(400)
+            .body("message", equalTo("The dataset version has a file with different terms of use: " + example2Id));
         exportDataset().then().statusCode(200)
             .body("datasetVersion.license.name", equalTo("CC0 1.0"))
             .body("datasetVersion.files.size()", equalTo(3))
             .body("datasetVersion.files.find { it.label == 'example1.txt' }", not(hasKey("termsOfUse")))
             .body("datasetVersion.files.find { it.label == 'example1.txt' }.license.uri",
-                equalTo("http://creativecommons.org/licenses/by/4.0"))
-            .body("datasetVersion.files.find { it.label == 'example2.txt' }", not(hasKey("termsOfUse")))
-            .body("datasetVersion.files.find { it.label == 'example2.txt' }.license.uri",
                 equalTo("http://creativecommons.org/publicdomain/zero/1.0"))
-            .body("datasetVersion.files.find { it.label == 'example3.txt' }", not(hasKey("license")))
-            .body("datasetVersion.files.find { it.label == 'example3.txt' }.termsOfUse", equalTo("blabla"))
-            .body("datasetVersion.additionalLicenses.size()", equalTo(2))
-            .body("datasetVersion.additionalLicenses.find { it.license?.uri == 'http://creativecommons.org/licenses/by/4.0' }.license.uri",
+            .body("datasetVersion.files.find { it.label == 'example2.txt' }", not(hasKey("license")))
+            .body("datasetVersion.files.find { it.label == 'example2.txt' }.termsOfUse", equalTo("blabla"))
+            .body("datasetVersion.files.find { it.label == 'example3.txt' }", not(hasKey("termsOfUse")))
+            .body("datasetVersion.files.find { it.label == 'example3.txt' }.license.uri",
                 equalTo("http://creativecommons.org/licenses/by/4.0"))
+            .body("datasetVersion.additionalLicenses.size()", equalTo(2))
+            .body("datasetVersion.additionalLicenses.find { it.license?.uri == 'http://creativecommons.org/licenses/by/4.0' }.license.name", equalTo("CC BY 4.0"))
+            .body("datasetVersion.additionalLicenses.find { it.license?.uri == 'http://creativecommons.org/licenses/by/4.0' }.license.iconUri", equalTo("https://licensebuttons.net/l/by/4.0/88x31.png"))
             .body("datasetVersion.additionalLicenses.find { it.name == 'Custom Dataset Terms' }", not(hasKey("license")));
     }
 
