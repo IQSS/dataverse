@@ -4345,6 +4345,15 @@ By default, Dataverse updates an authenticated user's "last API use time" in the
 With this flag enabled, the timestamp is only updated if the currently recorded value is older than the interval set with :ref:`dataverse.api.last-api-use-interval` (one hour by default).
 This avoids a database update after every call from clients that make frequent API requests, at the cost of the recorded time being up to that interval out of date.
 
+.. _dataverse.feature.treat-sandbox-orcids-as-pids:
+
+dataverse.feature.treat-sandbox-orcids-as-pids
+++++++++++++++++++++++++++++++++++++++++++++++
+
+Treats ORCID identifiers hosted at ``https://sandbox.orcid.org`` as persistent identifiers when validating identifiers and exporting metadata. The default is ``false``. Enable this flag only when testing Dataverse with the ORCID sandbox configured for login, external vocabularies, etc.
+
+
+
 .. _:ApplicationServerSettings:
 
 Application Server Settings

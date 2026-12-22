@@ -39,13 +39,13 @@ import edu.harvard.iq.dataverse.pidproviders.AbstractPidProvider;
 import edu.harvard.iq.dataverse.pidproviders.PidUtil;
 import edu.harvard.iq.dataverse.pidproviders.handle.HandlePidProvider;
 import edu.harvard.iq.dataverse.pidproviders.perma.PermaLinkPidProvider;
-import edu.harvard.iq.dataverse.util.AffiliationResolverUtil;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.PersonOrOrgUtil;
 import edu.harvard.iq.dataverse.util.xml.XmlPrinter;
 import edu.harvard.iq.dataverse.util.xml.XmlWriterUtil;
 import jakarta.enterprise.inject.spi.CDI;
 import jakarta.json.JsonObject;
+import jakarta.json.JsonString;
 import jakarta.json.JsonValue;
 import jakarta.json.JsonValue.ValueType;
 
@@ -57,10 +57,10 @@ public class XmlMetadataTemplate {
     public static final String XML_SCHEMA_LOCATION = "http://datacite.org/schema/kernel-4 http://schema.datacite.org/meta/kernel-4.7/metadata.xsd";
     public static final String XML_XSI = "http://www.w3.org/2001/XMLSchema-instance";
     public static final String XML_SCHEMA_VERSION = "4.7";
-    public static String alternateIdentifierTypeKey = "alternateIdentifierType";
-    public static String alternateIdentifierKey = "alternateIdentifier";    
-    public static String relatedIdentifierKey = "relatedIdentifier";
-    public static String relatedIdentifierTypeKey = "relatedIdentifierType";
+    public static final String alternateIdentifierTypeKey = "alternateIdentifierType";
+    public static final String alternateIdentifierKey = "alternateIdentifier";
+    public static final String relatedIdentifierKey = "relatedIdentifier";
+    public static final String relatedIdentifierTypeKey = "relatedIdentifierType";
 
     private DoiMetadata doiMetadata;
 
@@ -253,28 +253,11 @@ public class XmlMetadataTemplate {
                 if (author.getAffiliation() != null && !author.getAffiliation().getValue().isEmpty()) {
                     affiliation = author.getAffiliation().getValue();
                 }
-                String nameIdentifier = null;
-                String nameIdentifierScheme = null;
-                if (StringUtils.isNotBlank(author.getIdValue()) && StringUtils.isNotBlank(author.getIdType())) {
-                    nameIdentifier = author.getIdValue();
-                    if (nameIdentifier != null) {
-                        // Normalizes to the URL form of the identifier, returns null if the identifier
-                        // is not valid given the type
-                        if (author.getIdentifierAsUrl() != null) {
-                            nameIdentifier = author.getIdentifierAsUrl();
-                            //12296 if it's DAI it's cool OK otherwise back to null 
-                        } else if (!author.getIdType().equals("DAI")) {
-                            nameIdentifier = null;
-                        }
-                    }
-                    nameIdentifierScheme = author.getIdType();
-                }
-
                 if (StringUtils.isNotBlank(creatorName)) {
-                    JsonObject creatorObj = PersonOrOrgUtil.getPersonOrOrganization(creatorName, false,
-                            StringUtils.containsIgnoreCase(nameIdentifierScheme, "orcid"));
+                    ResolvedPersonOrOrg creator = resolvePersonOrOrg(creatorName, author.getIdValue(),
+                            author.getIdType(), false);
                     nothingWritten = false;
-                    writeEntityElements(xmlw, "creator", null, creatorObj, affiliation, nameIdentifier, nameIdentifierScheme);
+                    writeEntityElements(xmlw, "creator", null, creator, affiliation);
                 }
 
                 
@@ -428,9 +411,8 @@ public class XmlMetadataTemplate {
      * 7, Contributor (with optional given name, family name, name identifier and
      * affiliation sub-properties)
      *
-     * @see #writeEntityElements(javax.xml.stream.XMLStreamWriter,
-     *      java.lang.String, java.lang.String, jakarta.json.JsonObject,
-     *      java.lang.String, java.lang.String, java.lang.String)
+     * @see #writeEntityElements(javax.xml.stream.XMLStreamWriter, java.lang.String,
+     *      java.lang.String, ResolvedPersonOrOrg, java.lang.String)
      *
      * @param xmlw
      *            The stream writer
@@ -444,6 +426,7 @@ public class XmlMetadataTemplate {
         List<DatasetFieldCompoundValue> compoundDistributors = new ArrayList<DatasetFieldCompoundValue>();
         List<DatasetFieldCompoundValue> compoundContacts = new ArrayList<DatasetFieldCompoundValue>();
         List<DatasetFieldCompoundValue> compoundContributors = new ArrayList<DatasetFieldCompoundValue>();
+        List<String> dataCollectors = new ArrayList<>();
         // Dataset Subject= Dataverse subject, keyword, and/or topic classification
         // fields
         // ToDo Include for files?
@@ -466,6 +449,9 @@ public class XmlMetadataTemplate {
                     break;
                 case DatasetFieldConstant.contributor:
                     compoundContributors = dsf.getDatasetFieldCompoundValues();
+                    break;
+                case DatasetFieldConstant.dataCollector:
+                    dataCollectors = dsf.getValues();
                 }
             }
         }
@@ -487,8 +473,8 @@ public class XmlMetadataTemplate {
             }
             if (StringUtils.isNotBlank(producer)) {
                 contributorsCreated = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "contributors", contributorsCreated);
-                JsonObject entityObject = PersonOrOrgUtil.getPersonOrOrganization(producer, false, false);
-                writeEntityElements(xmlw, "contributor", "Producer", entityObject, affiliation, null, null);
+                writeEntityElements(xmlw, "contributor", "Producer", resolvePersonOrOrg(producer,
+                        getCompoundIdentifier(producerFieldValue), getCompoundIdentifierType(producerFieldValue), false), affiliation);
             }
 
         }
@@ -510,8 +496,8 @@ public class XmlMetadataTemplate {
             }
             if (StringUtils.isNotBlank(distributor)) {
                 contributorsCreated = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "contributors", contributorsCreated);
-                JsonObject entityObject = PersonOrOrgUtil.getPersonOrOrganization(distributor, false, false);
-                writeEntityElements(xmlw, "contributor", "Distributor", entityObject, affiliation, null, null);
+                writeEntityElements(xmlw, "contributor", "Distributor", resolvePersonOrOrg(distributor,
+                        getCompoundIdentifier(distributorFieldValue), getCompoundIdentifierType(distributorFieldValue), false), affiliation);
             }
 
         }
@@ -532,8 +518,8 @@ public class XmlMetadataTemplate {
             }
             if (StringUtils.isNotBlank(contact)) {
                 contributorsCreated = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "contributors", contributorsCreated);
-                JsonObject entityObject = PersonOrOrgUtil.getPersonOrOrganization(contact, false, false);
-                writeEntityElements(xmlw, "contributor", "ContactPerson", entityObject, affiliation, null, null);
+                writeEntityElements(xmlw, "contributor", "ContactPerson", resolvePersonOrOrg(contact,
+                        getCompoundIdentifier(contactFieldValue), getCompoundIdentifierType(contactFieldValue), false), affiliation);
             }
 
         }
@@ -560,10 +546,18 @@ public class XmlMetadataTemplate {
             if (StringUtils.isNotBlank(contributor) && !StringUtils.equalsIgnoreCase("Funder", contributorType)) {
                 contributorType = getCanonicalContributorType(contributorType);
                 contributorsCreated = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "contributors", contributorsCreated);
-                JsonObject entityObject = PersonOrOrgUtil.getPersonOrOrganization(contributor, false, false);
-                writeEntityElements(xmlw, "contributor", contributorType, entityObject, null, null, null);
+                writeEntityElements(xmlw, "contributor", contributorType, resolvePersonOrOrg(contributor,
+                        getCompoundIdentifier(contributorFieldValue), getCompoundIdentifierType(contributorFieldValue), false), null);
             }
 
+        }
+
+        for (String dataCollector : dataCollectors) {
+            if (StringUtils.isNotBlank(dataCollector)) {
+                contributorsCreated = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "contributors", contributorsCreated);
+                writeEntityElements(xmlw, "contributor", "DataCollector",
+                        resolvePersonOrOrg(dataCollector, null, null, false), null);
+            }
         }
 
         if (contributorsCreated) {
@@ -583,7 +577,29 @@ public class XmlMetadataTemplate {
         return contributorType;
     }
 
-    private void writeEntityElements(XMLStreamWriter xmlw, String elementName, String type, JsonObject entityObject, String affiliation, String nameIdentifier, String nameIdentifierScheme) throws XMLStreamException {
+    private String getCompoundIdentifier(DatasetFieldCompoundValue compoundValue) {
+        for (DatasetField subField : compoundValue.getChildDatasetFields()) {
+            String fieldName = subField.getDatasetFieldType().getName();
+            if (fieldName.endsWith("Identifier") && StringUtils.isNotBlank(subField.getValue())) {
+                return subField.getValue();
+            }
+        }
+        return null;
+    }
+
+    private String getCompoundIdentifierType(DatasetFieldCompoundValue compoundValue) {
+        for (DatasetField subField : compoundValue.getChildDatasetFields()) {
+            String fieldName = subField.getDatasetFieldType().getName();
+            if (fieldName.endsWith("IdentifierScheme") && StringUtils.isNotBlank(subField.getValue())) {
+                return subField.getValue();
+            }
+        }
+        return null;
+    }
+
+    private void writeEntityElements(XMLStreamWriter xmlw, String elementName, String type,
+            ResolvedPersonOrOrg resolved, String affiliation) throws XMLStreamException {
+        JsonObject entityObject = PersonOrOrgUtil.getPersonOrOrganization(resolved.displayName(), false, resolved.isPerson());
         xmlw.writeStartElement(elementName);
         Map<String, String> attributeMap = new HashMap<String, String>();
         if (StringUtils.isNotBlank(type)) {
@@ -604,43 +620,114 @@ public class XmlMetadataTemplate {
             XmlWriterUtil.writeFullElement(xmlw, "familyName", StringEscapeUtils.escapeXml10(entityObject.getString("familyName")));
         }
 
-        if (nameIdentifier != null) {
+        if (resolved.identifierValue() != null) {
             attributeMap.clear();
-            URL url;
-            try {
-                url = new URL(nameIdentifier);
-                String protocol = url.getProtocol();
-                String authority = url.getAuthority();
-                String site = String.format("%s://%s", protocol, authority);
-                attributeMap.put("schemeURI", site);
-                attributeMap.put("nameIdentifierScheme", nameIdentifierScheme);
-                XmlWriterUtil.writeFullElementWithAttributes(xmlw, "nameIdentifier", attributeMap, nameIdentifier);
-            } catch (MalformedURLException e) {
-                //122956  show DAI 
-                //if the nameIdentifier attribute is not a valid url (DAI) just show without schemeURL
-                attributeMap.put("nameIdentifierScheme", nameIdentifierScheme);
-                XmlWriterUtil.writeFullElementWithAttributes(xmlw, "nameIdentifier", attributeMap, nameIdentifier);
-                logger.warning("DatasetAuthor.getIdentifierAsUrl returned a Malformed URL: " + nameIdentifier);
+            if (StringUtils.isNotBlank(resolved.schemeUri())) {
+                attributeMap.put("schemeURI", resolved.schemeUri());
             }
+            attributeMap.put("nameIdentifierScheme", resolved.identifierType());
+            XmlWriterUtil.writeFullElementWithAttributes(xmlw, "nameIdentifier", attributeMap, resolved.identifierValue());
         }
 
         if (StringUtils.isNotBlank(affiliation)) {
-            
-            RorAffiliationDetails details = AffiliationResolverUtil.resolveRorDetails(
-                    affiliation
-            );
-            
             attributeMap.clear();
-            attributeMap.putAll(details.getAttributes());
-            String orgName = details.getOrgName();
+            ResolvedPersonOrOrg resolvedAffiliation = resolvePersonOrOrg(affiliation, null, null, true);
+            if (resolvedAffiliation.identifierValue() != null
+                    && "ROR".equals(resolvedAffiliation.identifierType())) {
+                attributeMap.put("schemeURI", resolvedAffiliation.schemeUri());
+                attributeMap.put("affiliationIdentifierScheme", resolvedAffiliation.identifierType());
+                attributeMap.put("affiliationIdentifier", resolvedAffiliation.identifierValue());
+            }
 
-            XmlWriterUtil.writeFullElementWithAttributes(xmlw, "affiliation", attributeMap, StringEscapeUtils.escapeXml10(orgName));
+            XmlWriterUtil.writeFullElementWithAttributes(xmlw, "affiliation", attributeMap,
+                    StringEscapeUtils.escapeXml10(resolvedAffiliation.displayName()));
         }
         xmlw.writeEndElement();
     }
 
     private JsonObject getExternalVocabularyValue(String id) {
-        return CDI.current().select(DatasetFieldServiceBean.class).get().getExternalVocabularyValue(id);
+        try {
+            return CDI.current().select(DatasetFieldServiceBean.class).get().getExternalVocabularyValue(id);
+        } catch (IllegalStateException e) {
+            return null;
+        }
+    }
+
+    private record ResolvedPersonOrOrg(String displayName, String identifierValue, String identifierType,
+            String schemeUri, boolean isPerson) {
+    }
+
+    private ResolvedPersonOrOrg resolvePersonOrOrg(String rawValue, String explicitIdentifier, String explicitType,
+            boolean organizationIfTied) {
+        if (StringUtils.isBlank(rawValue)) {
+            return null;
+        }
+
+        String identifier = StringUtils.stripToNull(explicitIdentifier);
+        ExternalIdentifier externalIdentifier = findExternalIdentifier(explicitType, identifier);
+        if (externalIdentifier == null) {
+            externalIdentifier = findExternalIdentifier(null, rawValue);
+            if (externalIdentifier != null) {
+                identifier = rawValue;
+            }
+        }
+
+        if (externalIdentifier == null || !externalIdentifier.isValidIdentifier(identifier)) {
+            JsonObject entity = PersonOrOrgUtil.getPersonOrOrganization(rawValue, organizationIfTied, false);
+            return new ResolvedPersonOrOrg(rawValue, null, null, null, entity.getBoolean("isPerson"));
+        }
+
+        String canonicalIdentifier = externalIdentifier.format(identifier);
+        JsonObject retrieved = getExternalVocabularyValue(identifier);
+        String displayName = getRetrievedString(retrieved, "personName");
+        if (displayName == null) {
+            displayName = getRetrievedString(retrieved, "termName");
+        }
+        if (displayName == null) {
+            displayName = rawValue;
+        }
+        return new ResolvedPersonOrOrg(displayName, canonicalIdentifier, externalIdentifier.name(),
+                getSchemeUri(canonicalIdentifier), externalIdentifier == ExternalIdentifier.ORCID);
+    }
+
+    private ExternalIdentifier findExternalIdentifier(String type, String value) {
+        if (StringUtils.isNotBlank(type)) {
+            for (ExternalIdentifier candidate : ExternalIdentifier.values()) {
+                if (candidate.name().equalsIgnoreCase(type)
+                        && StringUtils.isNotBlank(value)
+                        && candidate.isValidIdentifier(value)) {
+                    return candidate;
+                }
+            }
+            return null;
+        }
+        if (StringUtils.isNotBlank(value)) {
+            for (ExternalIdentifier candidate : ExternalIdentifier.values()) {
+                if (candidate == ExternalIdentifier.ORCID || candidate == ExternalIdentifier.ROR) {
+                    if (candidate.isValidIdentifier(value)) {
+                        return candidate;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private String getRetrievedString(JsonObject retrieved, String key) {
+        if (retrieved == null || !retrieved.containsKey(key)) {
+            return null;
+        }
+        JsonValue value = retrieved.get(key);
+        return value.getValueType() == ValueType.STRING ? ((JsonString) value).getString() : null;
+    }
+
+    private String getSchemeUri(String identifier) {
+        try {
+            URL url = new URL(identifier);
+            return String.format("%s://%s", url.getProtocol(), url.getAuthority());
+        } catch (MalformedURLException e) {
+            return null;
+        }
     }
 
     /**
@@ -658,6 +745,7 @@ public class XmlMetadataTemplate {
         String dateOfProduction = null;
         String dateOfDeposit = null;
         Date releaseDate = null;
+        String publicationDate = null;
         boolean isAnUpdate=false;
         List<DatasetFieldCompoundValue> datesOfCollection = new ArrayList<DatasetFieldCompoundValue>();
         List<DatasetFieldCompoundValue> timePeriods = new ArrayList<DatasetFieldCompoundValue>();
@@ -670,6 +758,7 @@ public class XmlMetadataTemplate {
                 DatasetVersion dv = fmd.getDatasetVersion();
                 if (dv.isReleased()) {
                     initialVersion = dv;
+                    dateOfDistribution = Util.getDateFormat().format(dv.getReleaseTime());
                     break;
                 }
             }
@@ -872,7 +961,15 @@ public class XmlMetadataTemplate {
         Map<String, String> attributes = new HashMap<String, String>();
         String resourceType = "Dataset";
         String datasetTypeName = null;
-        if (dvObject instanceof Dataset dataset) {
+        if (dvObject instanceof DataFile) {
+            // For now, we are giving data files a resourceTypeGeneral of "Other"
+            // but longer term, we are working with DataCite on a more appropriate
+            // value. See the following:
+            // - https://github.com/IQSS/dataverse/issues/12476
+            // - https://github.com/IQSS/dataverse/issues/5086
+            // - https://github.com/datacite/datacite-suggestions/discussions/214 
+            resourceType = "Other";
+        } else if (dvObject instanceof Dataset dataset) {
             datasetTypeName = dataset.getDatasetType().getName();
             resourceType = switch (datasetTypeName) {
             case DatasetType.DATASET_TYPE_DATASET -> "Dataset";
@@ -885,14 +982,6 @@ public class XmlMetadataTemplate {
             case DatasetType.DATASET_TYPE_REVIEW -> "Other";
             default -> "Dataset";
             };
-        } else if (dvObject instanceof DataFile) {
-            // For now, we are giving data files a resourceTypeGeneral of "Other"
-            // but longer term, we are working with DataCite on a more appropriate
-            // value. See the following:
-            // - https://github.com/IQSS/dataverse/issues/12476
-            // - https://github.com/IQSS/dataverse/issues/5086
-            // - https://github.com/datacite/datacite-suggestions/discussions/214 
-            resourceType = "Other";
         }
         attributes.put("resourceTypeGeneral", resourceType);
         if (dvObject instanceof Dataset d) {
@@ -1027,7 +1116,6 @@ public class XmlMetadataTemplate {
                     String identifier = relatedPub.getIdNumber();
                     String url = relatedPub.getUrl();
                     String relationType = relatedPub.getRelationType();
-
                     if(StringUtils.isBlank(relationType)) {
                         relationType = "IsSupplementTo";
                     }
@@ -1081,12 +1169,12 @@ public class XmlMetadataTemplate {
                                 String protocol = relatedUrl.getProtocol();
                                 String authority = relatedUrl.getAuthority();
                                 String site = String.format("%s://%s", protocol, authority);
+                                relatedIdentifier = relatedIdentifier.substring(site.length());
                                 attributes.put("schemeURI", site);
                             } catch (URISyntaxException | MalformedURLException | IllegalArgumentException e) {
                                 // Just an identifier but without a pubIdType we won't include it
                                 logger.warning("Invalid Identifier of type URL: " + relatedIdentifier);
-                                //if type is url and the identifer is not a url then go back
-                                relatedIdentifier = relatedIdentifier;
+                                relatedIdentifier = null;
                             }
                             break;
                         case "CSTR":
@@ -1134,7 +1222,7 @@ public class XmlMetadataTemplate {
                         attributes.put(relatedIdentifierTypeKey, pubIdType);
                         attributes.put("relationType", relationType);
                         relatedIdentifiersWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "relatedIdentifiers", relatedIdentifiersWritten);
-                        XmlWriterUtil.writeFullElementWithAttributes(xmlw, "relatedIdentifier", attributes, relatedIdentifier);
+                        XmlWriterUtil.writeFullElementWithAttributes(xmlw, relatedIdentifierKey, attributes, relatedIdentifier);
                     }
                 }
             }
@@ -1148,9 +1236,9 @@ public class XmlMetadataTemplate {
                     if (pid != null) {
                         String pubIdType = getCanonicalPublicationType(pid.getProtocol());
                         if (pubIdType != null) {
-                            attributes.put("relatedIdentifierType", pubIdType);
+                            attributes.put(relatedIdentifierTypeKey, pubIdType);
                             relatedIdentifiersWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "relatedIdentifiers", relatedIdentifiersWritten);
-                            XmlWriterUtil.writeFullElementWithAttributes(xmlw, "relatedIdentifier", attributes, pid.asRawIdentifier());
+                            XmlWriterUtil.writeFullElementWithAttributes(xmlw, relatedIdentifierKey, attributes, pid.asRawIdentifier());
                         }
                     }
                 }
@@ -1163,9 +1251,9 @@ public class XmlMetadataTemplate {
 
                     attributes.clear();
                     attributes.put("relationType", "IsPartOf");
-                    attributes.put("relatedIdentifierType", pubIdType);
+                    attributes.put(relatedIdentifierTypeKey, pubIdType);
                     relatedIdentifiersWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "relatedIdentifiers", relatedIdentifiersWritten);
-                    XmlWriterUtil.writeFullElementWithAttributes(xmlw, "relatedIdentifier", attributes, pid.asRawIdentifier());
+                    XmlWriterUtil.writeFullElementWithAttributes(xmlw, relatedIdentifierKey, attributes, pid.asRawIdentifier());
                 }
             }
         }
@@ -1210,8 +1298,8 @@ public class XmlMetadataTemplate {
     private void writeSize(XMLStreamWriter xmlw, DvObject dvObject) throws XMLStreamException {
         // sizes -> size
         boolean sizesWritten = false;
-        List<DataFile> dataFiles = getDataFilesForMetadata(dvObject);
-        if (!dataFiles.isEmpty()) {
+        List<DataFile> dataFiles = getDataFiles(dvObject);
+        if (dataFiles != null && !dataFiles.isEmpty()) {
             for (DataFile dataFile : dataFiles) {
                 Long size = dataFile.getFilesize();
                 if (size != -1) {
@@ -1229,8 +1317,8 @@ public class XmlMetadataTemplate {
     private void writeFormats(XMLStreamWriter xmlw, DvObject dvObject) throws XMLStreamException {
 
         boolean formatsWritten = false;
-        List<DataFile> dataFiles = getDataFilesForMetadata(dvObject);
-        if (!dataFiles.isEmpty()) {
+        List<DataFile> dataFiles = getDataFiles(dvObject);
+        if (dataFiles != null && !dataFiles.isEmpty()) {
             for (DataFile dataFile : dataFiles) {
                 String format = dataFile.getContentType();
                 if (StringUtils.isNotBlank(format)) {
@@ -1251,19 +1339,26 @@ public class XmlMetadataTemplate {
 
     }
 
-    private List<DataFile> getDataFilesForMetadata(DvObject dvObject) {
-        List<DataFile> dataFiles = new ArrayList<>();
+    private List<DataFile> getDataFiles(DvObject dvObject) {
         if (dvObject instanceof Dataset dataset) {
-            List<FileMetadata> fileMetadatas = dataset.getLatestVersionForCopy().getFileMetadatas();
+            DatasetVersion latestVersion = dataset.getLatestVersionForCopy();
+            List<FileMetadata> fileMetadatas = latestVersion == null ? null : latestVersion.getFileMetadatas();
             if (fileMetadatas != null) {
+                List<DataFile> dataFiles = new ArrayList<>();
                 for (FileMetadata fileMetadata : fileMetadatas) {
-                    dataFiles.add(fileMetadata.getDataFile());
+                    if (fileMetadata.getDataFile() != null) {
+                        dataFiles.add(fileMetadata.getDataFile());
+                    }
                 }
+                return dataFiles;
             }
-        } else if (dvObject instanceof DataFile df) {
-            dataFiles.add(df);
+            List<DataFile> dataFiles = dataset.getFiles();
+            return dataFiles != null ? dataFiles : List.of();
         }
-        return dataFiles;
+        if (dvObject instanceof DataFile dataFile) {
+            return List.of(dataFile);
+        }
+        return List.of();
     }
 
     private void writeVersion(XMLStreamWriter xmlw, DvObject dvObject) throws XMLStreamException {
@@ -1607,9 +1702,12 @@ public class XmlMetadataTemplate {
                     xmlw.writeEndElement(); // </geoLocation>
                 }
             }
-            //Splitting into two for loops 
+            boolean boundingBoxFound = false;
+            boolean productionPlaceFound = false;
             for (DatasetField dsf : dv.getDatasetFields()) {
-                if (dsf.getDatasetFieldType().getName().equals(DatasetFieldConstant.geographicBoundingBox)) {
+                switch (dsf.getDatasetFieldType().getName()) {
+                case DatasetFieldConstant.geographicBoundingBox:
+                    boundingBoxFound = true;
                     for (DatasetFieldCompoundValue dsfcv : dsf.getDatasetFieldCompoundValues()) {
                         List<DatasetField> childDsfs = dsfcv.getChildDatasetFields();
                         String nLatitude = null;
@@ -1618,17 +1716,17 @@ public class XmlMetadataTemplate {
                         String wLongitude = null;
                         for (DatasetField childDsf : childDsfs) {
                             switch (childDsf.getDatasetFieldType().getName()) {
-                                case DatasetFieldConstant.northLatitude:
-                                    nLatitude = childDsf.getValue();
-                                    break;
-                                case DatasetFieldConstant.southLatitude:
-                                    sLatitude = childDsf.getValue();
-                                    break;
-                                case DatasetFieldConstant.eastLongitude:
-                                    eLongitude = childDsf.getValue();
-                                    break;
-                                case DatasetFieldConstant.westLongitude:
-                                    wLongitude = childDsf.getValue();
+                            case DatasetFieldConstant.northLatitude:
+                                nLatitude = childDsf.getValue();
+                                break;
+                            case DatasetFieldConstant.southLatitude:
+                                sLatitude = childDsf.getValue();
+                                break;
+                            case DatasetFieldConstant.eastLongitude:
+                                eLongitude = childDsf.getValue();
+                                break;
+                            case DatasetFieldConstant.westLongitude:
+                                wLongitude = childDsf.getValue();
 
                             }
                         }
@@ -1654,11 +1752,10 @@ public class XmlMetadataTemplate {
                             xmlw.writeEndElement(); // </geoLocation>
                         }
                     }
-                }
-            }
-
-            for (DatasetField dsf : dv.getDatasetFields()) {
-                if (dsf.getDatasetFieldType().getName().equals(DatasetFieldConstant.productionPlace)) {
+                    break;
+                case DatasetFieldConstant.productionPlace:
+                    productionPlaceFound = true;
+                    // geoLocationPlace
                     geoLocationsWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "geoLocations", geoLocationsWritten);
                     List<String> prodPlaces = dsf.getValues();
                     for (String prodPlace : prodPlaces) {
@@ -1666,6 +1763,10 @@ public class XmlMetadataTemplate {
                         XmlWriterUtil.writeFullElement(xmlw, "geoLocationPlace", prodPlace);
                         xmlw.writeEndElement(); // </geoLocation>
                     }
+                    break;
+                }
+                if (boundingBoxFound && productionPlaceFound) {
+                    break;
                 }
             }
             if (geoLocationsWritten) {
@@ -1706,8 +1807,12 @@ public class XmlMetadataTemplate {
                         if ("Funder".equals(contributorType)) {
                             if (!StringUtils.isBlank(contributorName)) {
                                 fundingReferenceWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "fundingReferences", fundingReferenceWritten);
+                                ResolvedPersonOrOrg resolvedFunder = resolvePersonOrOrg(contributorName,
+                                        getCompoundIdentifier(contributorValue), getCompoundIdentifierType(contributorValue), true);
                                 xmlw.writeStartElement("fundingReference"); // <fundingReference>
-                                XmlWriterUtil.writeFullElement(xmlw, "funderName", StringEscapeUtils.escapeXml10(contributorName));
+                                XmlWriterUtil.writeFullElement(xmlw, "funderName",
+                                        StringEscapeUtils.escapeXml10(resolvedFunder.displayName()));
+                                writeFunderIdentifier(xmlw, resolvedFunder);
                                 xmlw.writeEndElement(); // </fundingReference>
                             }
                         }
@@ -1721,7 +1826,10 @@ public class XmlMetadataTemplate {
                             // It would be nice to do something with grantNumberValue (the actual number)
                             // but schema.org doesn't support it.
                             if (subField.getDatasetFieldType().getName().equals(DatasetFieldConstant.grantNumberAgency)) {
-                                String grantAgency = subField.getDisplayValue();
+                                String grantAgency = subField.getValue();
+                                if (StringUtils.isBlank(grantAgency)) {
+                                    grantAgency = subField.getDisplayValue();
+                                }
                                 funder = grantAgency;
                             } else if (subField.getDatasetFieldType().getName().equals(DatasetFieldConstant.grantNumberValue)) {
                                 String grantNumberValue = subField.getDisplayValue();
@@ -1730,26 +1838,13 @@ public class XmlMetadataTemplate {
                         }
                         if (!StringUtils.isBlank(funder)) {
                             fundingReferenceWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "fundingReferences", fundingReferenceWritten);
-                            boolean isROR=false;
-                            String funderIdentifier = null;
-                            ExternalIdentifier externalIdentifier = ExternalIdentifier.ROR;
-                            if (externalIdentifier.isValidIdentifier(funder)) {
-                                isROR = true;
-                                JsonObject jo = getExternalVocabularyValue(funder);
-                                if (jo != null) {
-                                    funderIdentifier = funder;
-                                    funder = jo.getString("termName");
-                                }
-                            }
+                            ResolvedPersonOrOrg resolvedFunder = resolvePersonOrOrg(funder,
+                                    getCompoundIdentifier(grantObject), getCompoundIdentifierType(grantObject), true);
 
                             xmlw.writeStartElement("fundingReference"); // <fundingReference>
-                            XmlWriterUtil.writeFullElement(xmlw, "funderName", StringEscapeUtils.escapeXml10(funder));
-                            if (isROR) {
-                                Map<String, String> attributeMap = new HashMap<>();
-                                attributeMap.put("schemeURI", "https://ror.org");
-                                attributeMap.put("funderIdentifierType", "ROR");
-                                XmlWriterUtil.writeFullElementWithAttributes(xmlw, "funderIdentifier", attributeMap, StringEscapeUtils.escapeXml10(funderIdentifier));
-                            }
+                            XmlWriterUtil.writeFullElement(xmlw, "funderName",
+                                    StringEscapeUtils.escapeXml10(resolvedFunder.displayName()));
+                            writeFunderIdentifier(xmlw, resolvedFunder);
                             if (StringUtils.isNotBlank(awardNumber)) {
                                 XmlWriterUtil.writeFullElement(xmlw, "awardNumber", StringEscapeUtils.escapeXml10(awardNumber));
                             }
@@ -1764,6 +1859,19 @@ public class XmlMetadataTemplate {
                 xmlw.writeEndElement(); // </fundingReferences>
             }
 
+        }
+    }
+
+    private void writeFunderIdentifier(XMLStreamWriter xmlw, ResolvedPersonOrOrg resolvedFunder)
+            throws XMLStreamException {
+        if (resolvedFunder.identifierValue() != null) {
+            Map<String, String> attributeMap = new HashMap<>();
+            if (StringUtils.isNotBlank(resolvedFunder.schemeUri())) {
+                attributeMap.put("schemeURI", resolvedFunder.schemeUri());
+            }
+            attributeMap.put("funderIdentifierType", resolvedFunder.identifierType());
+            XmlWriterUtil.writeFullElementWithAttributes(xmlw, "funderIdentifier", attributeMap,
+                    StringEscapeUtils.escapeXml10(resolvedFunder.identifierValue()));
         }
     }
 }
