@@ -191,7 +191,9 @@ jobs:
   consumer-tests:
     name: SDK and SPA compatibility tests
     needs: [build, consumer-filter]
-    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name == 'workflow_dispatch' || needs.consumer-filter.outputs.run == 'true') }}
+    # The path filter only applies to pull requests. On pushes to develop and manual runs, run
+    # like the API and JSF tests do (#13060).
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name != 'pull_request' || needs.consumer-filter.outputs.run == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 65
     permissions:
