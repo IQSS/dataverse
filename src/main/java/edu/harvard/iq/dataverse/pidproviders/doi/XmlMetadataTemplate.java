@@ -1752,6 +1752,7 @@ public class XmlMetadataTemplate {
                             xmlw.writeEndElement(); // </geoLocation>
                         }
                     }
+                    break;
                 case DatasetFieldConstant.productionPlace:
                     productionPlaceFound = true;
                     // geoLocationPlace
