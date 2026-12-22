@@ -200,7 +200,7 @@ Test the changes in Docker. Note that you will have to build the base image manu
 
 If you are making a regular release, you can refer to <https://github.com/IQSS/dataverse/pull/12710> as an example of the changes described above. Make a pull request. Make sure tests are passing. Have someone approve it. Once we have collectively decided to go forward with the release, merge the pull request and delete the branch.
 
-If you are making a hotfix release, `<base.image.version>` should already be set to `${revision}`. If so, leave it alone. Go ahead and do the normal bumping of version numbers described above. Write release notes. Make the pull request against the "master" branch. Put it through review and QA, including merging. Do not delete the branch after merging because we will later merge it into the "develop" branch to pick up the hotfix. More on this later.
+If you are making a hotfix release, `<base.image.version>` should already be set to `${revision}`. If so, leave it alone. Go ahead and do the normal bumping of version numbers described above. Write release notes. Make the pull request against the "master" branch. Put it through review and QA, including merging. After merging, delete the branch. Later we'll pick up the hotfix in "develop" by merging "master" into it. More on this later.
 
 ## Merge "develop" into "master" (non-hotfix only)
 
@@ -395,17 +395,23 @@ If <https://www.iq.harvard.edu/roadmap-dataverse-project> shows a list of releas
 - Post a message at <https://groups.google.com/g/dataverse-community>
 - Post a message under #community at <https://dataverse.zulipchat.com>
 
-## For Hotfixes, Merge Hotfix Branch into "develop"
+## For Hotfixes, Merge "master" into "develop"
 
 Note: this only applies to hotfixes!
 
 We've merged the hotfix into the "master" branch but now we need the fixes (and version bump) in the "develop" branch.
 
-Make a new branch off the hotfix branch. You can call it something like "6.7.1-merge-hotfix-to-develop".
+Make a new branch off the "master" branch. You can call it something like "6.7.1-merge-to-develop".
+
+```
+git checkout master
+git pull
+git checkout -b 6.7.1-merge-to-develop
+```
 
 In that branch, do the {ref}`base_image_post_release` step you skipped above. Now is the time.
 
-Create a pull request against develop. Merge conflicts are possible and this pull request should go through review and QA like normal. After it has been merged, delete this branch and the hotfix branch that was merged into master.
+Create a pull request against "develop". Merge conflicts are possible and this pull request should go through review and QA like normal. For an example, see <https://github.com/IQSS/dataverse/pull/13049>. After it has been merged, delete the branch.
 
 ## For Hotfixes, Tell Developers to Merge "develop" into Their Branches and Rename SQL Scripts
 
