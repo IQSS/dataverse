@@ -80,6 +80,7 @@ As a developer, you also may be interested in these projects related to Datavers
 - dataverse-metrics - aggregate and visualize metrics for Dataverse installations around the world: https://github.com/IQSS/dataverse-metrics
 - Configuration management scripts - Ansible, Puppet, etc.: See :ref:`advanced` section in the Installation Guide.
 - :doc:`/developers/unf/index` (Java) -  a Universal Numerical Fingerprint: https://github.com/IQSS/UNF
+- `OpenDP <https://github.com/opendp/opendp>`_ (Rust and Python) - open source tools for Differential Privacy
 - `DataTags <https://github.com/IQSS/DataTags>`_ (Java and Scala) - tag datasets with privacy levels: https://github.com/IQSS/DataTags
 - `Matrix <https://github.com/rindataverse/matrix>`_ - a visualization showing the connectedness and collaboration between authors and their affiliations.
 - Third party apps - make use of Dataverse installation APIs: :doc:`/api/apps`
