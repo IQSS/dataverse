@@ -57,6 +57,10 @@ public class XmlMetadataTemplate {
     public static final String XML_SCHEMA_LOCATION = "http://datacite.org/schema/kernel-4 http://schema.datacite.org/meta/kernel-4.7/metadata.xsd";
     public static final String XML_XSI = "http://www.w3.org/2001/XMLSchema-instance";
     public static final String XML_SCHEMA_VERSION = "4.7";
+    public static final String alternateIdentifierTypeKey = "alternateIdentifierType";
+    public static final String alternateIdentifierKey = "alternateIdentifier";
+    public static final String relatedIdentifierKey = "relatedIdentifier";
+    public static final String relatedIdentifierTypeKey = "relatedIdentifierType";
 
     private DoiMetadata doiMetadata;
 
@@ -754,7 +758,7 @@ public class XmlMetadataTemplate {
                 DatasetVersion dv = fmd.getDatasetVersion();
                 if (dv.isReleased()) {
                     initialVersion = dv;
-                    publicationDate = Util.getDateFormat().format(dv.getReleaseTime());
+                    dateOfDistribution = Util.getDateFormat().format(dv.getReleaseTime());
                     break;
                 }
             }
@@ -773,8 +777,7 @@ public class XmlMetadataTemplate {
             if (versionNumber != null && !(versionNumber.equals(1L) && dv.getMinorVersionNumber().equals(0L))) {
                 isAnUpdate = true;
             }
-            releaseDate = dv.getReleaseTime();
-            publicationDate = d.getPublicationDateFormattedYYYYMMDD();
+            releaseDate = dv.getReleaseTime();            
             for (DatasetField dsf : dv.getDatasetFields()) {
                 switch (dsf.getDatasetFieldType().getName()) {
                 case DatasetFieldConstant.distributionDate:
@@ -794,8 +797,16 @@ public class XmlMetadataTemplate {
                     break;
                 }
             }
+            //per 12361 this should be the citation date if available
+            //modified by embargo date if applicable
+            if (d.getCitationDateFormattedYYYYMMDD() != null){
+                dateOfDistribution = d.getCitationDateFormattedYYYYMMDD();
+            }
+            
         }
         Map<String, String> attributes = new HashMap<String, String>();
+ 
+        //per 12361 this should be the citation date       
         if (StringUtils.isNotBlank(dateOfDistribution)) {
             datesWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "dates", datesWritten);
             attributes.put("dateType", "Issued");
@@ -814,11 +825,8 @@ public class XmlMetadataTemplate {
             XmlWriterUtil.writeFullElementWithAttributes(xmlw, "date", attributes, dateOfDeposit);
         }
 
-        if (publicationDate != null) {
-            datesWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "dates", datesWritten);
-            attributes.put("dateType", dvObject instanceof Dataset ? "Issued" : "Available");
-            XmlWriterUtil.writeFullElementWithAttributes(xmlw, "date", attributes, publicationDate);
-        }
+        // Per #12360 we no longer write the publication date with dateType "Available".
+        // Note that DataCite requires a dateType on every date (see #12987).
         if (isAnUpdate) {
             String date = Util.getDateFormat().format(releaseDate);
             datesWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "dates", datesWritten);
@@ -954,6 +962,12 @@ public class XmlMetadataTemplate {
         String resourceType = "Dataset";
         String datasetTypeName = null;
         if (dvObject instanceof DataFile) {
+            // For now, we are giving data files a resourceTypeGeneral of "Other"
+            // but longer term, we are working with DataCite on a more appropriate
+            // value. See the following:
+            // - https://github.com/IQSS/dataverse/issues/12476
+            // - https://github.com/IQSS/dataverse/issues/5086
+            // - https://github.com/datacite/datacite-suggestions/discussions/214 
             resourceType = "Other";
         } else if (dvObject instanceof Dataset dataset) {
             datasetTypeName = dataset.getDatasetType().getName();
@@ -1046,8 +1060,8 @@ public class XmlMetadataTemplate {
                     identifier = altPid.getAuthority() + altPid.getIdentifier();
                     break;
                 }
-                attributes.put("alternateIdentifierType", identifierType);
-                XmlWriterUtil.writeFullElementWithAttributes(xmlw, "alternateIdentifier", attributes, identifier);
+                attributes.put(alternateIdentifierTypeKey, identifierType);
+                XmlWriterUtil.writeFullElementWithAttributes(xmlw, alternateIdentifierKey, attributes, identifier);
 
             }
         }
@@ -1065,11 +1079,11 @@ public class XmlMetadataTemplate {
                     break;
                 }
             }
-            attributes.put("alternateIdentifierType", identifierType);
+            attributes.put(alternateIdentifierTypeKey, identifierType);
             if (!StringUtils.isBlank(identifier)) {
                 alternatesWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "alternateIdentifiers", alternatesWritten);
 
-                XmlWriterUtil.writeFullElementWithAttributes(xmlw, "alternateIdentifier", attributes, identifier);
+                XmlWriterUtil.writeFullElementWithAttributes(xmlw, alternateIdentifierKey, attributes, identifier);
             }
         }
         if (alternatesWritten) {
@@ -1163,6 +1177,12 @@ public class XmlMetadataTemplate {
                                 relatedIdentifier = null;
                             }
                             break;
+                        case "CSTR":
+                            //12306 export cstr as Related Publication - no validation of PID                         
+                            if (!(relatedIdentifier.toLowerCase().startsWith("cstr:") || relatedIdentifier.startsWith("http"))) {
+                                relatedIdentifier = "CSTR:" + relatedIdentifier;
+                            }                       
+                            break;    
                         case "none":
                             //Try to identify PIDs and URLs and send them as related identifiers
                             if (relatedIdentifier != null) {
@@ -1179,8 +1199,10 @@ public class XmlMetadataTemplate {
                                     String protocol = relatedUrl.getProtocol();
                                     String authority = relatedUrl.getAuthority();
                                     String site = String.format("%s://%s", protocol, authority);
-                                    relatedIdentifier = relatedIdentifier.substring(site.length());
-                                    attributes.put("schemeURI", site);
+                                    if (site != null) {
+                                        relatedIdentifier = relatedIdentifier.substring(site.length());
+                                        attributes.put("schemeURI", site);
+                                    }
                                     pubIdType = "URL";
                                 } catch (URISyntaxException | MalformedURLException | IllegalArgumentException e) {
                                     // Just an identifier but without a pubIdType we won't include it
@@ -1197,10 +1219,10 @@ public class XmlMetadataTemplate {
                     }
                     if (StringUtils.isNotBlank(relatedIdentifier) && StringUtils.isNotBlank(pubIdType)) {
                         // Still have a valid entry
-                        attributes.put("relatedIdentifierType", pubIdType);
+                        attributes.put(relatedIdentifierTypeKey, pubIdType);
                         attributes.put("relationType", relationType);
                         relatedIdentifiersWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "relatedIdentifiers", relatedIdentifiersWritten);
-                        XmlWriterUtil.writeFullElementWithAttributes(xmlw, "relatedIdentifier", attributes, relatedIdentifier);
+                        XmlWriterUtil.writeFullElementWithAttributes(xmlw, relatedIdentifierKey, attributes, relatedIdentifier);
                     }
                 }
             }
@@ -1214,9 +1236,9 @@ public class XmlMetadataTemplate {
                     if (pid != null) {
                         String pubIdType = getCanonicalPublicationType(pid.getProtocol());
                         if (pubIdType != null) {
-                            attributes.put("relatedIdentifierType", pubIdType);
+                            attributes.put(relatedIdentifierTypeKey, pubIdType);
                             relatedIdentifiersWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "relatedIdentifiers", relatedIdentifiersWritten);
-                            XmlWriterUtil.writeFullElementWithAttributes(xmlw, "relatedIdentifier", attributes, pid.asRawIdentifier());
+                            XmlWriterUtil.writeFullElementWithAttributes(xmlw, relatedIdentifierKey, attributes, pid.asRawIdentifier());
                         }
                     }
                 }
@@ -1229,9 +1251,9 @@ public class XmlMetadataTemplate {
 
                     attributes.clear();
                     attributes.put("relationType", "IsPartOf");
-                    attributes.put("relatedIdentifierType", pubIdType);
+                    attributes.put(relatedIdentifierTypeKey, pubIdType);
                     relatedIdentifiersWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "relatedIdentifiers", relatedIdentifiersWritten);
-                    XmlWriterUtil.writeFullElementWithAttributes(xmlw, "relatedIdentifier", attributes, pid.asRawIdentifier());
+                    XmlWriterUtil.writeFullElementWithAttributes(xmlw, relatedIdentifierKey, attributes, pid.asRawIdentifier());
                 }
             }
         }
@@ -1267,6 +1289,7 @@ public class XmlMetadataTemplate {
             // Add entry for Handle,Perma protocols so this can be used with GlobalId/getProtocol()
             relatedIdentifierTypeMap.put("hdl".toLowerCase(), "Handle");
             relatedIdentifierTypeMap.put("perma".toLowerCase(), "URL");
+            relatedIdentifierTypeMap.put("cstr".toLowerCase(), "CSTR");
             
         }
         return relatedIdentifierTypeMap.get(pubIdType);
@@ -1669,7 +1692,6 @@ public class XmlMetadataTemplate {
                 geoLocationsWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "geoLocations", geoLocationsWritten);
                 for (String[] place : places) {
                     xmlw.writeStartElement("geoLocation"); // <geoLocation>
-                    
                     ArrayList<String> placeList = new ArrayList<String>();
                     for (String placePart : place) {
                         if (!StringUtils.isBlank(placePart)) {
@@ -1679,7 +1701,6 @@ public class XmlMetadataTemplate {
                     XmlWriterUtil.writeFullElement(xmlw, "geoLocationPlace", Strings.join(placeList, ", "));
                     xmlw.writeEndElement(); // </geoLocation>
                 }
-                
             }
             boolean boundingBoxFound = false;
             boolean productionPlaceFound = false;
