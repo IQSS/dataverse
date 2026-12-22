@@ -165,6 +165,128 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  consumer-filter:
+    name: Check consumer-impacting paths
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.filter.outputs.consumer }}
+    steps:
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          predicate-quantifier: every
+          filters: |
+            consumer:
+              - '**'
+              - '!src/main/webapp/**'
+              - '!src/test/**'
+              - '!tests/**'
+              - '!doc/**'
+              - '!**/*.md'
+
+  consumer-tests:
+    name: SDK and SPA compatibility tests
+    needs: [build, consumer-filter]
+    # The path filter only applies to pull requests. On pushes to develop and manual runs, run
+    # like the API and JSF tests do (#13060).
+    if: ${{ !cancelled() && needs.build.result == 'success' && (github.event_name != 'pull_request' || needs.consumer-filter.outputs.run == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Test against the consumers as they are now: develop of both. The step after records
+      # which commits ran, so a failure can be reproduced (#13060).
+      - uses: actions/checkout@v4
+        with:
+          repository: IQSS/dataverse-client-javascript
+          ref: develop
+          path: sdk
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: IQSS/dataverse-frontend
+          ref: develop
+          path: spa
+          persist-credentials: false
+      - name: Record SDK and SPA commits
+        shell: bash
+        run: |
+          {
+            echo "### SDK and SPA commits tested"
+            echo "- dataverse-client-javascript: \`$(git -C sdk rev-parse HEAD)\`"
+            echo "- dataverse-frontend: \`$(git -C spa rev-parse HEAD)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+          scope: '@iqss'
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: dataverse-build
+          path: ${{ runner.temp }}/dataverse-build
+
+      - name: Load and verify PR images
+        id: images
+        shell: bash
+        run: |
+          set -euo pipefail
+          build="$RUNNER_TEMP/dataverse-build"
+          mkdir -p evidence
+          cp "$build/build-info.txt" evidence/
+          grep -Fxq "commit=$GITHUB_SHA" evidence/build-info.txt
+          zstd -dc "$build/images.tar.zst" | docker load
+          for item in dataverse:app configbaker:configbaker; do
+            id=$(docker image inspect --format '{{.Id}}' "gdcc/${item%:*}:unstable")
+            grep -Fxq "${item#*:}_image_id=$id" evidence/build-info.txt
+          done
+          printf 'sdk=%s\nspa=%s\n' "$(git -C sdk rev-parse HEAD)" "$(git -C spa rev-parse HEAD)" >> evidence/build-info.txt
+
+      - name: Run SDK integration tests
+        id: sdk
+        timeout-minutes: 18
+        shell: bash
+        run: bash scripts/ci/test-js-consumer.sh sdk 2>&1 | tee evidence/sdk.log
+
+      - name: Install SPA dependencies
+        id: install
+        if: ${{ !cancelled() && steps.images.outcome == 'success' }}
+        working-directory: spa
+        run: npm ci --legacy-peer-deps
+        env:
+          NODE_AUTH_TOKEN: ${{ github.token }}
+
+      - name: Run SPA E2E tests
+        id: spa
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 42
+        shell: bash
+        run: bash scripts/ci/test-js-consumer.sh spa 2>&1 | tee evidence/spa.log
+
+      - name: Upload consumer test artifacts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: js-consumer-pilot-${{ github.run_attempt }}
+          path: |
+            evidence/
+            spa/cypress/videos/
+            spa/cypress/screenshots/
+          compression-level: 1
+          retention-days: 7
+
   # =====================================================================
   # API TESTS: the REST Assured suite on its own fresh stack
   # =====================================================================
@@ -285,9 +407,9 @@ jobs:
           artifact-name: docker-logs-api
 
   # =====================================================================
-  # JSF TESTS: one fresh stack per browser. Chromium runs first, then
-  # Firefox and WebKit in parallel, so at most three test runners are
-  # busy at once and all suites finish at about the same time.
+  # JSF TESTS: Chromium only, on a fresh stack. Firefox and WebKit were
+  # removed to cut CI load (#12968). The run-jsf-tests action and the suite
+  # still accept "firefox" and "webkit", so a job per browser can come back.
   # =====================================================================
   jsf-chromium:
     name: Dataverse JSF Tests (Chromium)
@@ -365,101 +487,13 @@ jobs:
         with:
           artifact-name: docker-logs-chromium
 
-  jsf-tests:
-    name: Dataverse JSF Tests (${{ matrix.label }})
-    needs: [build, jsf-chromium]
-    # Wait for Chromium, but run whatever its result: one browser's failure
-    # shouldn't hide the others.
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - browser: firefox
-            label: Firefox
-          - browser: webkit
-            label: WebKit
-
-    defaults:
-      run:
-        shell: bash
-
-    permissions:
-      contents: read
-
-    env:
-      LOGIN_ADAPTER:  "builtin"
-      DV_USERNAME:    "dataverseAdmin"
-      DV_PASSWORD:    "admin1"
-      DV_FULL_NAME:   "Dataverse Admin"
-      ROOT_DATAVERSE: "/dataverse/root"
-      LOCALLY_FAIR_ENABLED: "false"
-
-    steps:
-
-      # ---------------------------
-      # CHECKOUT + SETUP JAVA + MAVEN
-      # ---------------------------
-      - name: Checkout and Setup Maven
-        uses: IQSS/dataverse/.github/actions/setup-maven@develop
-        with:
-          pom-paths: |
-            pom.xml
-            modules/dataverse-jsf-tests/pom.xml
-
-      # ---------------------------
-      # START + CONFIGURE DATAVERSE
-      # ---------------------------
-      - name: Start Dataverse stack
-        id: stack
-        uses: ./.github/actions/start-dataverse-stack
-        with:
-          java-agents: ${{ env.JACOCO_AGENT }}
-
-      # ---------------------------
-      # RUN JSF TESTS
-      # ---------------------------
-      - name: Run JSF tests (${{ matrix.browser }})
-        uses: ./.github/actions/run-jsf-tests
-        with:
-          browser: ${{ matrix.browser }}
-
-      # ---------------------------
-      # DUMP CODE COVERAGE
-      # ---------------------------
-      # Only if the stack started: otherwise there is no agent to dump from, and the job
-      # should show the startup failure alone. Also runs after test failures.
-      - name: Dump JaCoCo coverage
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
-        run: mvn -B jacoco:dump -Djacoco.destFile=target/coverage-reports/jacoco-jsf-${{ matrix.browser }}.exec
-
-      - name: Upload JaCoCo coverage data
-        if: ${{ !cancelled() && steps.stack.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: jacoco-exec-jsf-${{ matrix.browser }}
-          path: target/coverage-reports/jacoco-jsf-${{ matrix.browser }}.exec
-          retention-days: 14
-
-      # ---------------------------
-      # COLLECT + UPLOAD DOCKER LOGS (ALWAYS)
-      # ---------------------------
-      - name: Collect Docker logs
-        if: always()
-        uses: ./.github/actions/collect-docker-logs
-        with:
-          artifact-name: docker-logs-${{ matrix.browser }}
-
   # =====================================================================
-  # JSF TEST RESULTS: one dashboard for all three browsers
+  # JSF TEST RESULTS: dashboard for the JSF tests
   # =====================================================================
   jsf-results:
     name: JSF Test Results
-    needs: [build, jsf-chromium, jsf-tests]
-    # Whatever the browsers' results, as long as they ran.
+    needs: [build, jsf-chromium]
+    # Whatever the JSF tests' result, as long as they ran.
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -477,9 +511,8 @@ jobs:
           pattern: jsf-test-results-*
           path: jsf-results
 
-      # The browsers run the same tests, so each counts as one test with a run per browser.
-      # report_individual_runs reports a failure in one browser on its own, pointing at that
-      # browser's report (failsafe-reports/<browser>/).
+      # Reports are per browser (failsafe-reports/<browser>/). report_individual_runs keeps a
+      # failure pointing at its browser's report if more browsers are added back.
       - name: Publish JSF Test Results Dashboard
         uses: EnricoMi/publish-unit-test-result-action@da5b7be67623cd59bbbd1a0ce4f022050a55605f  # v2.26.0
         with:
@@ -491,7 +524,7 @@ jobs:
   # =====================================================================
   # SCHEMASPY: document the database schema on a fresh stack, from the
   # same build artifact. Starts once the API tests are done, so it runs
-  # alongside the JSF matrix, while that long job keeps the workflow busy.
+  # alongside the JSF tests, while that long job keeps the workflow busy.
   # =====================================================================
   schemaspy:
     name: SchemaSpy
