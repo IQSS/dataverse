@@ -200,19 +200,19 @@ jobs:
       contents: read
       packages: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       # Test against the consumers as they are now: develop of both. The step after records
       # which commits ran, so a failure can be reproduced (#13060).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: IQSS/dataverse-client-javascript
           ref: develop
           path: sdk
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: IQSS/dataverse-frontend
           ref: develop
