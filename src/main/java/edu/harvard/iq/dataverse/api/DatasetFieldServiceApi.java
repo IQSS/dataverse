@@ -20,7 +20,11 @@ import java.io.FileReader;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import jakarta.ejb.EJB;
@@ -262,6 +266,16 @@ public class DatasetFieldServiceApi extends AbstractApiBean {
         JsonArrayBuilder responseArr = JsonUtil.createArrayBuilder();
         String[] values = null;
         try {
+            // Check the whole file before anything is saved, so a rejected
+            // file doesn't leave a partially loaded block behind.
+            String compoundParentError = validateCompoundParentsNotControlledVocabulary(file);
+            if (compoundParentError != null) {
+                logger.warning(compoundParentError);
+                alr.setActionResult(ActionLogRecord.Result.BadRequest);
+                alr.setInfo(alr.getInfo() + "// " + compoundParentError);
+                return error(Status.BAD_REQUEST, compoundParentError);
+            }
+
             br = new BufferedReader(new FileReader("/" + file));
             while ((line = br.readLine()) != null) {
                 lineNumber++;
@@ -400,6 +414,64 @@ public class DatasetFieldServiceApi extends AbstractApiBean {
         }
 
         return columns;
+    }
+
+    /**
+     * A compound field (one that other fields name as their parent) holds its
+     * values in its child fields, so it can't allow a controlled vocabulary
+     * itself. If allowControlledVocabulary is TRUE on such a parent, its values
+     * are silently left out of exports and datasets that use it can't be
+     * created or edited through the native API, because the field is treated
+     * as controlled vocabulary instead of compound.
+     *
+     * @param file the TSV being loaded
+     * @return an error message naming the first offending field, or null if
+     * the file is fine
+     * @throws IOException if the file can't be read
+     */
+    String validateCompoundParentsNotControlledVocabulary(File file) throws IOException {
+        // Field name to the line it was defined on, in file order.
+        Map<String, Integer> controlledVocabularyFields = new LinkedHashMap<>();
+        Set<String> parentNames = new HashSet<>();
+        HeaderType header = null;
+        int lineNumber = 0;
+        try (BufferedReader reader = new BufferedReader(new FileReader("/" + file))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                lineNumber++;
+                String[] values = Arrays.stream(line.split("\t"))
+                        .map(String::trim)
+                        .toArray(String[]::new);
+                // A line of only tabs splits to nothing. Leave it for the main
+                // parsing loop to report.
+                if (values.length == 0) {
+                    continue;
+                }
+                if (values[0].startsWith("#")) {
+                    header = "#datasetField".equals(values[0]) ? HeaderType.DATASETFIELD : null;
+                    continue;
+                }
+                if (header != HeaderType.DATASETFIELD) {
+                    continue;
+                }
+                // Short rows are reported by the main parsing loop.
+                if (values.length > 9 && Boolean.parseBoolean(values[9])) {
+                    controlledVocabularyFields.put(values[1], lineNumber);
+                }
+                if (values.length > 14 && !values[14].isEmpty()) {
+                    parentNames.add(values[14]);
+                }
+            }
+        }
+        for (Map.Entry<String, Integer> field : controlledVocabularyFields.entrySet()) {
+            if (parentNames.contains(field.getKey())) {
+                return getGeneralErrorMessage(HeaderType.DATASETFIELD, field.getValue(),
+                        BundleUtil.getStringFromBundle(
+                                "api.admin.datasetfield.load.compoundParentControlledVocabulary",
+                                List.of(field.getKey())));
+            }
+        }
+        return null;
     }
 
     private String parseMetadataBlock(String[] values) {

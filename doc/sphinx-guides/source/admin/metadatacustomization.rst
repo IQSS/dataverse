@@ -170,6 +170,10 @@ Each of the three main sections own sets of properties:
 | allowControlledVocabulary | Specify whether the possible values of                 | TRUE (controlled) or FALSE (not                          |                       |
 |                           | this field are determined by values                    | controlled)                                              |                       |
 |                           | in the #controlledVocabulary section.                  |                                                          |                       |
+|                           | Must be FALSE for a field that has child fields        |                                                          |                       |
+|                           | (a compound field). Set it on the child fields         |                                                          |                       |
+|                           | instead. Loading a block that breaks this rule         |                                                          |                       |
+|                           | fails with an error.                                   |                                                          |                       |
 +---------------------------+--------------------------------------------------------+----------------------------------------------------------+-----------------------+
 | allowmultiples            | Specify whether this field is repeatable.              | TRUE (repeatable) or FALSE (not                          |                       |
 |                           |                                                        | repeatable)                                              |                       |

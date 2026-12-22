@@ -94,6 +94,50 @@ public class DatasetFieldServiceApiTest {
         );
     }
 
+    /**
+     * A compound parent (here "condition") with allowControlledVocabulary TRUE
+     * must be rejected before anything is saved. The service beans aren't
+     * wired into the api in setup(), so if the load got as far as saving a row
+     * it would fail with a 500 instead of the 400 asserted here.
+     */
+    @Test
+    public void testLoadDatasetFieldsRejectsControlledVocabularyCompoundParent() throws IOException {
+        Path tsv = writeCompoundBlockTsv(true);
+        try (Response response = api.loadDatasetFields(tsv.toFile())) {
+            assertEquals(400, response.getStatus());
+            String message = JsonUtil.getJsonObject(response.getEntity().toString()).getString("message");
+            assertEquals("Error parsing metadata block in DATASETFIELD part, line #4: 'condition' has child fields,"
+                    + " so its allowControlledVocabulary must be FALSE."
+                    + " Set allowControlledVocabulary to TRUE on its child fields instead.", message);
+        }
+    }
+
+    @Test
+    public void testValidateCompoundParentsAllowsControlledVocabularyOnChildren() throws IOException {
+        Path tsv = writeCompoundBlockTsv(false);
+        assertEquals(null, api.validateCompoundParentsNotControlledVocabulary(tsv.toFile()));
+    }
+
+    /**
+     * Writes a block with a compound field "condition" whose child
+     * "conditionType" is controlled vocabulary. The parent is on line 4.
+     */
+    private Path writeCompoundBlockTsv(boolean parentAllowsControlledVocabulary) throws IOException {
+        String parentCv = parentAllowsControlledVocabulary ? "TRUE" : "FALSE";
+        List<String> lines = List.of(
+                "#metadataBlock\tname\tdataverseAlias\tdisplayName\tblockURI",
+                "\tcompoundTest\t\tCompound Test\t",
+                "#datasetField\tname\ttitle\tdescription\twatermark\tfieldType\tdisplayOrder\tdisplayFormat\tadvancedSearchField\tallowControlledVocabulary\tallowmultiples\tfacetable\tdisplayoncreate\trequired\tparent\tmetadatablock_id\ttermURI",
+                "\tcondition\tCondition\tA condition\t\tnone\t0\t\tFALSE\t" + parentCv + "\tTRUE\tFALSE\tTRUE\tFALSE\t\tcompoundTest\t",
+                "\tconditionName\tName\tThe name\t\ttext\t1\t#VALUE\tTRUE\tFALSE\tFALSE\tTRUE\tTRUE\tFALSE\tcondition\tcompoundTest\t",
+                "\tconditionType\tType\tThe thesaurus\t\ttext\t2\t(#VALUE)\tTRUE\tTRUE\tFALSE\tTRUE\tTRUE\tFALSE\tcondition\tcompoundTest\t",
+                "#controlledVocabulary\tDatasetField\tValue\tidentifier\tdisplayOrder",
+                "\tconditionType\tMeSH\t\t0");
+        Path tsv = tempDir.resolve("compound-test.tsv");
+        Files.write(tsv, lines);
+        return tsv;
+    }
+
     @Test
     public void testGetArrayIndexOutOfBoundMessage() {
         DatasetFieldServiceApi api = new DatasetFieldServiceApi();
