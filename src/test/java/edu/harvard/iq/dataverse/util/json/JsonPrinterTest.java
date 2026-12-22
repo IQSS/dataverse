@@ -12,15 +12,19 @@ import edu.harvard.iq.dataverse.license.License;
 import edu.harvard.iq.dataverse.mocks.MockDatasetFieldSvc;
 import edu.harvard.iq.dataverse.pidproviders.doi.AbstractDOIProvider;
 import edu.harvard.iq.dataverse.privateurl.PrivateUrl;
+import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.branding.BrandingUtil;
 import edu.harvard.iq.dataverse.util.template.TemplateBuilder;
+import edu.harvard.iq.dataverse.util.testing.FeatureFlag;
+import edu.harvard.iq.dataverse.util.testing.LocalFeatureFlags;
 import jakarta.json.*;
 import org.assertj.core.util.Lists;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.net.URI;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -33,6 +37,7 @@ import org.mockito.Mockito;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+@LocalFeatureFlags
 public class JsonPrinterTest {
 
     MockDatasetFieldSvc datasetFieldTypeSvc = null;
@@ -194,6 +199,91 @@ public class JsonPrinterTest {
         assertEquals("Survey", jsonObject.getJsonObject("dataFile").getJsonArray("tabularTags").getString(0));
         assertEquals("2021-12-03", jsonObject.getJsonObject("dataFile").getJsonObject("embargo").getString("dateAvailable"));
         assertEquals("Some reason", jsonObject.getJsonObject("dataFile").getJsonObject("embargo").getString("reason"));
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
+    public void fileMetadataJson_should_include_file_specific_terms_when_feature_is_enabled() {
+        FileMetadata fileMetadata = createFileMetadataForTermsTest();
+        TermsOfUseOrLicense terms = new TermsOfUseOrLicense();
+        terms.setTermsOfUse("File-specific terms");
+        fileMetadata.setTermsOfUseOrLicense(terms);
+
+        JsonObject json = JsonPrinter.json(fileMetadata).build();
+
+        assertEquals("File-specific terms", json.getString("termsOfUse"));
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE, value = false)
+    public void fileMetadataJson_should_include_existing_file_specific_terms_when_feature_is_disabled() {
+        FileMetadata fileMetadata = createFileMetadataForTermsTest();
+        TermsOfUseOrLicense terms = new TermsOfUseOrLicense();
+        terms.setTermsOfUse("File-specific terms");
+        fileMetadata.setTermsOfUseOrLicense(terms);
+
+        JsonObject json = JsonPrinter.json(fileMetadata).build();
+
+        assertEquals("File-specific terms", json.getString("termsOfUse"));
+
+        FileMetadata licensedFileMetadata = createFileMetadataForTermsTest();
+        TermsOfUseOrLicense licensedTerms = new TermsOfUseOrLicense();
+        licensedTerms.setLicense(new License("File license", null,
+                URI.create("https://example.org/license"), null, false, 1L));
+        licensedFileMetadata.setTermsOfUseOrLicense(licensedTerms);
+
+        JsonObject licensedJson = JsonPrinter.json(licensedFileMetadata).build();
+
+        assertEquals("File license", licensedJson.getJsonObject("license").getString("name"));
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
+    public void fileMetadataJson_should_fall_back_to_dataset_terms_when_feature_is_enabled() {
+        FileMetadata fileMetadata = createFileMetadataForTermsTest();
+        TermsOfUseOrLicense terms = new TermsOfUseOrLicense();
+        terms.setTermsOfUse("Dataset default terms");
+        fileMetadata.getDatasetVersion().setDefaultTermsOfUseOrLicense(terms);
+
+        JsonObject json = JsonPrinter.json(fileMetadata).build();
+
+        assertEquals("Dataset default terms", json.getString("termsOfUse"));
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE, value = false)
+    public void fileMetadataJson_should_not_fall_back_to_dataset_terms_when_feature_is_disabled() {
+        FileMetadata fileMetadata = createFileMetadataForTermsTest();
+        TermsOfUseOrLicense terms = new TermsOfUseOrLicense();
+        terms.setTermsOfUse("Dataset default terms");
+        fileMetadata.getDatasetVersion().setDefaultTermsOfUseOrLicense(terms);
+
+        JsonObject json = JsonPrinter.json(fileMetadata).build();
+
+        assertFalse(json.containsKey("termsOfUse"));
+    }
+
+    private FileMetadata createFileMetadataForTermsTest() {
+        FileMetadata fileMetadata = new FileMetadata();
+        fileMetadata.setLabel("file.txt");
+        fileMetadata.setDescription("File description");
+        fileMetadata.setVersion(1L);
+        fileMetadata.setCategories(new ArrayList<>());
+
+        DatasetVersion datasetVersion = new DatasetVersion();
+        datasetVersion.setId(1L);
+        fileMetadata.setDatasetVersion(datasetVersion);
+
+        DataFile dataFile = new DataFile();
+        dataFile.setProtocol("doi");
+        dataFile.setIdentifier("ABC123");
+        dataFile.setAuthority("10.5072/FK2");
+        DataTable dataTable = new DataTable();
+        dataTable.setOriginalFileFormat("UNKNOWN");
+        dataFile.setDataTable(dataTable);
+        dataFile.getFileMetadatas().add(fileMetadata);
+        fileMetadata.setDataFile(dataFile);
+        return fileMetadata;
     }
 
     @Test
@@ -756,57 +846,69 @@ public class JsonPrinterTest {
     }
 
     @Test
-    public void testJsonTermsOfUseAndAccess() {
-        // Setup a test TermsOfUseAndAccess
-        TermsOfUseAndAccess termsOfUseAndAccess = new TermsOfUseAndAccess();
-        termsOfUseAndAccess.setId(1L);
-        termsOfUseAndAccess.setTermsOfUse("Test Terms of Use");
-        termsOfUseAndAccess.setTermsOfAccess("Test Terms of Access");
-        termsOfUseAndAccess.setConfidentialityDeclaration("Test Confidentiality Declaration");
-        termsOfUseAndAccess.setSpecialPermissions("Test Special Permissions");
-        termsOfUseAndAccess.setRestrictions("Test Restrictions");
-        termsOfUseAndAccess.setCitationRequirements("Test Citation Requirements");
-        termsOfUseAndAccess.setDepositorRequirements("Test Depositor Requirements");
-        termsOfUseAndAccess.setConditions("Test Conditions");
-        termsOfUseAndAccess.setDisclaimer("Test Disclaimer");
-        termsOfUseAndAccess.setDataAccessPlace("Test Data Access Place");
-        termsOfUseAndAccess.setOriginalArchive("Test Original Archive");
-        termsOfUseAndAccess.setAvailabilityStatus("Test Availability Status");
-        termsOfUseAndAccess.setSizeOfCollection("Test Size of Collection");
-        termsOfUseAndAccess.setStudyCompletion("Test Study Completion");
-        termsOfUseAndAccess.setContactForAccess("Test Contact for Access");
-        termsOfUseAndAccess.setFileAccessRequest(true);
+    public void testJsonTermsOfAccess() {
+        // Setup a test TermsOfAccess
+        TermsOfAccess termsOfAccess = new TermsOfAccess();
+        termsOfAccess.setTermsOfAccess("Test Terms of Access");
+        termsOfAccess.setDataAccessPlace("Test Data Access Place");
+        termsOfAccess.setOriginalArchive("Test Original Archive");
+        termsOfAccess.setAvailabilityStatus("Test Availability Status");
+        termsOfAccess.setSizeOfCollection("Test Size of Collection");
+        termsOfAccess.setStudyCompletion("Test Study Completion");
+        termsOfAccess.setContactForAccess("Test Contact for Access");
+        termsOfAccess.setFileAccessRequest(true);
 
-        JsonObjectBuilder job = JsonPrinter.jsonTermsOfUseAndAccess(termsOfUseAndAccess);
+        JsonObjectBuilder job = JsonPrinter.jsonTermsOfAccess(termsOfAccess);
         assertNotNull(job);
         JsonObject jsonObject = job.build();
 
         // Assert all fields are present and correct
-        assertEquals(termsOfUseAndAccess.getId().longValue(), jsonObject.getJsonNumber("id").longValue());
-        assertEquals(termsOfUseAndAccess.getTermsOfUse(), jsonObject.getString("termsOfUse"));
-        assertEquals(termsOfUseAndAccess.getTermsOfAccess(), jsonObject.getString("termsOfAccess"));
-        assertEquals(termsOfUseAndAccess.getConfidentialityDeclaration(), jsonObject.getString("confidentialityDeclaration"));
-        assertEquals(termsOfUseAndAccess.getSpecialPermissions(), jsonObject.getString("specialPermissions"));
-        assertEquals(termsOfUseAndAccess.getRestrictions(), jsonObject.getString("restrictions"));
-        assertEquals(termsOfUseAndAccess.getCitationRequirements(), jsonObject.getString("citationRequirements"));
-        assertEquals(termsOfUseAndAccess.getDepositorRequirements(), jsonObject.getString("depositorRequirements"));
-        assertEquals(termsOfUseAndAccess.getConditions(), jsonObject.getString("conditions"));
-        assertEquals(termsOfUseAndAccess.getDisclaimer(), jsonObject.getString("disclaimer"));
-        assertEquals(termsOfUseAndAccess.getDataAccessPlace(), jsonObject.getString("dataAccessPlace"));
-        assertEquals(termsOfUseAndAccess.getOriginalArchive(), jsonObject.getString("originalArchive"));
-        assertEquals(termsOfUseAndAccess.getAvailabilityStatus(), jsonObject.getString("availabilityStatus"));
-        assertEquals(termsOfUseAndAccess.getSizeOfCollection(), jsonObject.getString("sizeOfCollection"));
-        assertEquals(termsOfUseAndAccess.getStudyCompletion(), jsonObject.getString("studyCompletion"));
-        assertEquals(termsOfUseAndAccess.getContactForAccess(), jsonObject.getString("contactForAccess"));
-        assertEquals(termsOfUseAndAccess.isFileAccessRequest(), jsonObject.getBoolean("fileAccessRequest"));
+        assertEquals(termsOfAccess.getTermsOfAccess(), jsonObject.getString("termsOfAccess"));
+        assertEquals(termsOfAccess.getDataAccessPlace(), jsonObject.getString("dataAccessPlace"));
+        assertEquals(termsOfAccess.getOriginalArchive(), jsonObject.getString("originalArchive"));
+        assertEquals(termsOfAccess.getAvailabilityStatus(), jsonObject.getString("availabilityStatus"));
+        assertEquals(termsOfAccess.getSizeOfCollection(), jsonObject.getString("sizeOfCollection"));
+        assertEquals(termsOfAccess.getStudyCompletion(), jsonObject.getString("studyCompletion"));
+        assertEquals(termsOfAccess.getContactForAccess(), jsonObject.getString("contactForAccess"));
+        assertEquals(termsOfAccess.isFileAccessRequest(), jsonObject.getBoolean("fileAccessRequest"));
+    }
+
+    @Test
+    public void testJsonTermsOfUseOrLicense() {
+        // Setup a test TermsOfUseOrLicense
+        TermsOfUseOrLicense termsOfUseOrLicense = new TermsOfUseOrLicense();
+        termsOfUseOrLicense.setId(1L);
+        termsOfUseOrLicense.setTermsOfUse("Test Terms of Use");
+        termsOfUseOrLicense.setConfidentialityDeclaration("Test Confidentiality Declaration");
+        termsOfUseOrLicense.setSpecialPermissions("Test Special Permissions");
+        termsOfUseOrLicense.setRestrictions("Test Restrictions");
+        termsOfUseOrLicense.setCitationRequirements("Test Citation Requirements");
+        termsOfUseOrLicense.setDepositorRequirements("Test Depositor Requirements");
+        termsOfUseOrLicense.setConditions("Test Conditions");
+        termsOfUseOrLicense.setDisclaimer("Test Disclaimer");
+
+        JsonObjectBuilder job = JsonPrinter.jsonTermsOfUseOrLicense(termsOfUseOrLicense);
+        assertNotNull(job);
+        JsonObject jsonObject = job.build();
+
+        // Assert all fields are present and correct
+        assertEquals(termsOfUseOrLicense.getId().longValue(), jsonObject.getJsonNumber("id").longValue());
+        assertEquals(termsOfUseOrLicense.getTermsOfUse(), jsonObject.getString("termsOfUse"));
+        assertEquals(termsOfUseOrLicense.getConfidentialityDeclaration(), jsonObject.getString("confidentialityDeclaration"));
+        assertEquals(termsOfUseOrLicense.getSpecialPermissions(), jsonObject.getString("specialPermissions"));
+        assertEquals(termsOfUseOrLicense.getRestrictions(), jsonObject.getString("restrictions"));
+        assertEquals(termsOfUseOrLicense.getCitationRequirements(), jsonObject.getString("citationRequirements"));
+        assertEquals(termsOfUseOrLicense.getDepositorRequirements(), jsonObject.getString("depositorRequirements"));
+        assertEquals(termsOfUseOrLicense.getConditions(), jsonObject.getString("conditions"));
+        assertEquals(termsOfUseOrLicense.getDisclaimer(), jsonObject.getString("disclaimer"));
 
         // Assert license is null
         assertNull(jsonObject.getJsonObject("license"));
 
         // Test with a license
         long testLicenseId = 1L;
-        termsOfUseAndAccess.setLicense(createLicense(testLicenseId));
-        job = JsonPrinter.jsonTermsOfUseAndAccess(termsOfUseAndAccess);
+        termsOfUseOrLicense.setLicense(createLicense(testLicenseId));
+        job = JsonPrinter.jsonTermsOfUseOrLicense(termsOfUseOrLicense);
         assertNotNull(job);
         jsonObject = job.build();
         assertFalse(jsonObject.isNull("license"));
@@ -829,10 +931,14 @@ public class JsonPrinterTest {
         assertEquals(template.getCreateDate(), jsonObject.getString("createDate"));
         assertEquals(template.getDataverse().getAlias(), jsonObject.getString("dataverseAlias"));
 
-        // Verify termsOfUseAndAccess field by checking a sub-field
-        JsonObject termsJson = jsonObject.getJsonObject("termsOfUseAndAccess");
-        assertNotNull(termsJson);
-        assertEquals(template.getTermsOfUseAndAccess().getTermsOfUse(), termsJson.getString("termsOfUse"));
+        // Verify termsOfUseOrLicense field by checking a sub-field
+        JsonObject termsOUALJson = jsonObject.getJsonObject("defaultTermsOfUseOrLicense");
+        assertNotNull(termsOUALJson);
+        assertEquals(template.getDefaultTermsOfUseOrLicense().getTermsOfUse(), termsOUALJson.getString("termsOfUse"));
+
+        var termsOfAccessJson = jsonObject.getJsonObject("termsOfAccess");
+        assertNotNull(termsOfAccessJson);
+        assertEquals(template.getTermsOfAccess().getTermsOfAccess(), termsOfAccessJson.getString("termsOfAccess"));
 
         // Verify datasetFields field is an empty JSON object
         JsonObject datasetFieldsJson = jsonObject.getJsonObject("datasetFields");
@@ -896,7 +1002,8 @@ public class JsonPrinterTest {
         dsFields.add(titleField);
         dsVersion.setDatasetFields(dsFields);
         dsVersion.setVersionState(DatasetVersion.VersionState.RELEASED);
-        dsVersion.setTermsOfUseAndAccess(new TermsOfUseAndAccess());
+        dsVersion.setTermsOfAccess(new TermsOfAccess());
+        dsVersion.setDefaultTermsOfUseOrLicense(new TermsOfUseOrLicense());
         dataset.setId(id);
 
         dataset.setVersions(List.of(dsVersion));

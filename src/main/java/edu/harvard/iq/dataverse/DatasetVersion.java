@@ -4,8 +4,10 @@ import edu.harvard.iq.dataverse.DatasetFieldType.FieldType;
 import edu.harvard.iq.dataverse.branding.BrandingUtil;
 import edu.harvard.iq.dataverse.dataset.DatasetUtil;
 import edu.harvard.iq.dataverse.license.License;
+import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.settings.JvmSettings;
 import edu.harvard.iq.dataverse.util.*;
+import edu.harvard.iq.dataverse.util.json.JsonPrinter;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import edu.harvard.iq.dataverse.util.json.NullSafeJsonBuilder;
 import edu.harvard.iq.dataverse.workflows.WorkflowComment;
@@ -28,6 +30,8 @@ import java.util.*;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
+
+import static java.util.stream.Collectors.joining;
 
 /**
  *
@@ -138,9 +142,13 @@ public class DatasetVersion implements Serializable {
     private List<FileMetadata> fileMetadatas = new ArrayList();
     
     @OneToOne(cascade = {CascadeType.MERGE, CascadeType.PERSIST, CascadeType.REMOVE}, orphanRemoval=true)
-    @JoinColumn(name = "termsOfUseAndAccess_id")
-    private TermsOfUseAndAccess termsOfUseAndAccess;
+    @JoinColumn(name = "termsofaccess_id")
+    private TermsOfAccess termsOfAccess;
     
+    @OneToOne(cascade = {CascadeType.MERGE, CascadeType.PERSIST, CascadeType.REMOVE}, orphanRemoval=true)
+    @JoinColumn(name = "default_termsofuseorlicense_id")
+    private TermsOfUseOrLicense defaultTermsOfUseOrLicense;
+
     @OneToMany(mappedBy = "datasetVersion", orphanRemoval = true, cascade = {CascadeType.REMOVE, CascadeType.MERGE, CascadeType.PERSIST})
     private List<DatasetField> datasetFields = new ArrayList();
     
@@ -303,12 +311,20 @@ public class DatasetVersion implements Serializable {
         this.fileMetadatas = fileMetadatas;
     }
     
-    public TermsOfUseAndAccess getTermsOfUseAndAccess() {
-        return termsOfUseAndAccess;
+    public TermsOfAccess getTermsOfAccess() {
+        return termsOfAccess;
     }
 
-    public void setTermsOfUseAndAccess(TermsOfUseAndAccess termsOfUseAndAccess) {
-        this.termsOfUseAndAccess = termsOfUseAndAccess;
+    public void setTermsOfAccess(TermsOfAccess termsOfAccess) {
+        this.termsOfAccess = termsOfAccess;
+    }
+
+    public TermsOfUseOrLicense getDefaultTermsOfUseOrLicense() {
+        return defaultTermsOfUseOrLicense;
+    }
+
+    public void setDefaultTermsOfUseOrLicense(TermsOfUseOrLicense defaultTermsOfUseOrLicense) {
+        this.defaultTermsOfUseOrLicense = defaultTermsOfUseOrLicense;
     }
 
     public List<DatasetField> getDatasetFields() {
@@ -659,10 +675,15 @@ public class DatasetVersion implements Serializable {
         if (!template.getDatasetFields().isEmpty()) {
             this.setDatasetFields(this.copyDatasetFields(template.getDatasetFields()));
         }
-        if (template.getTermsOfUseAndAccess() != null) {
-            TermsOfUseAndAccess terms = template.getTermsOfUseAndAccess().copyTermsOfUseAndAccess();
+        if (template.getTermsOfAccess() != null) {
+            TermsOfAccess terms = template.getTermsOfAccess().copyTermsOfAccess();
             terms.setDatasetVersion(this);
-            this.setTermsOfUseAndAccess(terms);
+            this.setTermsOfAccess(terms);
+        }
+        if (template.getDefaultTermsOfUseOrLicense() != null) {
+            TermsOfUseOrLicense terms = template.getDefaultTermsOfUseOrLicense().copyTermsOfUseOrLicense();
+            terms.setDatasetVersion(this);
+            this.setDefaultTermsOfUseOrLicense(terms);
         }
     }
     
@@ -689,15 +710,25 @@ public class DatasetVersion implements Serializable {
                 fm.createCopyInVersion(dsv);
             }
             
-            if (this.getTermsOfUseAndAccess()!= null){
-                TermsOfUseAndAccess terms = this.getTermsOfUseAndAccess().copyTermsOfUseAndAccess();
+            if (this.getTermsOfAccess() != null){
+                TermsOfAccess terms = this.getTermsOfAccess().copyTermsOfAccess();
                 terms.setDatasetVersion(dsv);
-                dsv.setTermsOfUseAndAccess(terms);
+                dsv.setTermsOfAccess(terms);
             } else {
-                TermsOfUseAndAccess terms = new TermsOfUseAndAccess();
+                TermsOfAccess terms = new TermsOfAccess();
                 terms.setDatasetVersion(dsv);
-               // terms.setLicense(TermsOfUseAndAccess.License.CC0);
-                dsv.setTermsOfUseAndAccess(terms);
+                dsv.setTermsOfAccess(terms);
+            }
+
+            if (this.getDefaultTermsOfUseOrLicense() != null){
+                TermsOfUseOrLicense terms = this.getDefaultTermsOfUseOrLicense().copyTermsOfUseOrLicense();
+                terms.setDatasetVersion(dsv);
+                dsv.setDefaultTermsOfUseOrLicense(terms);
+            } else {
+                TermsOfUseOrLicense terms = new TermsOfUseOrLicense();
+                terms.setDatasetVersion(dsv);
+                // terms.setLicense(License.CC0);
+                dsv.setDefaultTermsOfUseOrLicense(terms);
             }
 
         dsv.setDataset(this.getDataset());
@@ -709,11 +740,14 @@ public class DatasetVersion implements Serializable {
         // from template or user entry
         this.setDatasetFields(new ArrayList<>());
         this.setDatasetFields(this.initDatasetFields());
-        TermsOfUseAndAccess terms = new TermsOfUseAndAccess();
-        terms.setDatasetVersion(this);
-        terms.setLicense(license);
-        terms.setFileAccessRequest(true);
-        this.setTermsOfUseAndAccess(terms);
+        TermsOfAccess termsOfAccess = new TermsOfAccess();
+        TermsOfUseOrLicense termsOfUseOrLicense = new TermsOfUseOrLicense();
+        termsOfAccess.setDatasetVersion(this);
+        termsOfUseOrLicense.setDatasetVersion(this);
+        termsOfUseOrLicense.setLicense(license);
+        termsOfAccess.setFileAccessRequest(true);
+        this.setTermsOfAccess(termsOfAccess);
+        this.setDefaultTermsOfUseOrLicense(termsOfUseOrLicense);
 
     }
 
@@ -1806,25 +1840,34 @@ public class DatasetVersion implements Serializable {
                 }
             }
         }
-        
-        
-        TermsOfUseAndAccess toua = this.termsOfUseAndAccess;
-        //Only need to test Terms of Use and Access if there are restricted files  
-        if (toua != null && this.isHasRestrictedFile()) {
-            Set<ConstraintViolation<TermsOfUseAndAccess>> constraintViolations = validator.validate(toua);
-            if (constraintViolations.size() > 0) {
-                ConstraintViolation<TermsOfUseAndAccess> violation = constraintViolations.iterator().next();
-                String message = BundleUtil.getStringFromBundle("dataset.message.toua.invalid");
-                logger.info(message);
-                this.termsOfUseAndAccess.setValidationMessage(message);
-                returnSet.add(violation);
+
+        if (this.termsOfAccess != null) {
+            var violations = validator.validate(this.termsOfAccess);
+            if (violations.size() > 0) {
+                returnSet.add(getViolation(violations, this.termsOfAccess.getValidationMessage()));
+            }
+        }
+        if (this.defaultTermsOfUseOrLicense != null) {
+            var violations = validator.validate(this.defaultTermsOfUseOrLicense);
+            if (violations.size() > 0) {
+                returnSet.add(getViolation(violations, this.defaultTermsOfUseOrLicense.getValidationMessage()));
             }
         }
 
-        
         return returnSet;
     }
-    
+
+    private <T> ConstraintViolation<T> getViolation(Set<ConstraintViolation<T>> violations, String msg) {
+        String validationMessage = violations.stream()
+            .map(cv -> cv.getMessage() + " (Invalid value:" + cv.getInvalidValue() + ")")
+            .collect(joining(", ", "Validation Failed: ", "."));
+        logger.info(validationMessage);
+        return violations.stream()
+            .filter(v -> Objects.equals(v.getMessage(), msg))
+            .findFirst()
+            .orElseGet(() -> violations.iterator().next());
+    }
+
     public List<WorkflowComment> getWorkflowComments() {
         return workflowComments;
     }
@@ -2044,8 +2087,7 @@ public class DatasetVersion implements Serializable {
          * We used to include "https://schema.org/version/3.3" in the output for
          * "schemaVersion".
          */
-        TermsOfUseAndAccess terms = this.getTermsOfUseAndAccess();
-        if (terms != null) {
+        if (this.getDefaultTermsOfUseOrLicense() != null) {
             job.add("license",DatasetUtil.getLicenseURI(this));
         }
         
@@ -2116,6 +2158,12 @@ public class DatasetVersion implements Serializable {
                 fileArray.add(fileObject);
             }
             job.add("distribution", fileArray);
+        }
+        // No dependency on the feature flag here.
+        // file-level licenses could be present in the database if the feature is disabled at reboot, after it has been enabled before.
+        JsonArrayBuilder additionalLicenses = JsonPrinter.jsonAdditionalLicenses(getAdditionalTermsOfUseAndLicenses());
+        if (additionalLicenses != null) {
+            job.add("additionalLicenses", additionalLicenses);
         }
         jsonLd = job.build().toString();
 
@@ -2200,5 +2248,65 @@ public class DatasetVersion implements Serializable {
     public void setHasFiles(Boolean hasFiles) {
         this.hasFiles =  hasFiles;
     }
-}
 
+    public List<TermsOfUseOrLicense> getAdditionalTermsOfUseAndLicenses() {
+        Map<List<String>, TermsOfUseOrLicense> unique = new LinkedHashMap<>();
+        TermsOfUseOrLicense datasetTerms = getDefaultTermsOfUseOrLicense();
+
+        if (fileMetadatas == null) {
+            return new ArrayList<>();
+        }
+        for (FileMetadata fileMetadata : fileMetadatas) {
+            TermsOfUseOrLicense terms = fileMetadata.getTermsOfUseOrLicense();
+            if (terms == null) {
+                continue;
+            }
+            if (terms.getLicense() != null) {
+                if (datasetTerms != null && sameLicense(terms.getLicense(), datasetTerms.getLicense())) {
+                    continue;
+                }
+            } else if (datasetTerms != null && sameCustomTerms(terms, datasetTerms)) {
+                continue;
+            }
+            if (terms.getLicense() == null && !hasCustomTerms(terms)) {
+                continue;
+            }
+            unique.putIfAbsent(termsKey(terms), terms);
+        }
+        return new ArrayList<>(unique.values());
+    }
+
+    private static boolean hasCustomTerms(TermsOfUseOrLicense terms) {
+        return terms.getTermsOfUse() != null && !terms.getTermsOfUse().isEmpty()
+                || terms.getConfidentialityDeclaration() != null
+                || terms.getSpecialPermissions() != null
+                || terms.getRestrictions() != null
+                || terms.getCitationRequirements() != null
+                || terms.getDepositorRequirements() != null
+                || terms.getConditions() != null
+                || terms.getDisclaimer() != null;
+    }
+
+    private static boolean sameLicense(License first, License second) {
+        return second != null && Objects.equals(first.getUri(), second.getUri());
+    }
+
+    private static boolean sameCustomTerms(TermsOfUseOrLicense first, TermsOfUseOrLicense second) {
+        return Objects.equals(first.getTermsOfUse(), second.getTermsOfUse())
+                && Objects.equals(first.getConfidentialityDeclaration(), second.getConfidentialityDeclaration())
+                && Objects.equals(first.getSpecialPermissions(), second.getSpecialPermissions())
+                && Objects.equals(first.getRestrictions(), second.getRestrictions())
+                && Objects.equals(first.getCitationRequirements(), second.getCitationRequirements())
+                && Objects.equals(first.getDepositorRequirements(), second.getDepositorRequirements())
+                && Objects.equals(first.getConditions(), second.getConditions())
+                && Objects.equals(first.getDisclaimer(), second.getDisclaimer());
+    }
+
+    private static List<String> termsKey(TermsOfUseOrLicense terms) {
+        License license = terms.getLicense();
+        return Arrays.asList(terms.getTermsOfUse(), terms.getConfidentialityDeclaration(),
+                terms.getSpecialPermissions(), terms.getRestrictions(), terms.getCitationRequirements(),
+                terms.getDepositorRequirements(), terms.getConditions(), terms.getDisclaimer(),
+                license == null || license.getUri() == null ? null : license.getUri().toString());
+    }
+}

@@ -10,6 +10,7 @@ import edu.harvard.iq.dataverse.MetadataBlock;
 import edu.harvard.iq.dataverse.MetadataBlockServiceBean;
 import edu.harvard.iq.dataverse.api.datadeposit.SwordServiceBean;
 import edu.harvard.iq.dataverse.api.dto.DataverseMetadataBlockFacetDTO;
+import edu.harvard.iq.dataverse.api.dto.LicenseUpdateRequest;
 import edu.harvard.iq.dataverse.api.imports.ImportServiceBean;
 import edu.harvard.iq.dataverse.authorization.groups.impl.explicit.ExplicitGroupServiceBean;
 import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
@@ -19,7 +20,10 @@ import edu.harvard.iq.dataverse.engine.command.impl.UpdateMetadataBlockFacetRoot
 import edu.harvard.iq.dataverse.engine.command.impl.UpdateMetadataBlockFacetsCommand;
 import edu.harvard.iq.dataverse.mocks.MocksFactory;
 import edu.harvard.iq.dataverse.privateurl.PrivateUrlServiceBean;
+import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
+import edu.harvard.iq.dataverse.util.testing.FeatureFlag;
+import edu.harvard.iq.dataverse.util.testing.LocalFeatureFlags;
 import org.hamcrest.MatcherAssert;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,19 +36,24 @@ import org.mockito.Mockito;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.Path;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.UriBuilder;
+import jakarta.ws.rs.core.UriInfo;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.net.URI;
 
 /**
  *
  * @author adaybujeda
  */
 @ExtendWith(MockitoExtension.class)
+@LocalFeatureFlags
 public class DataversesTest {
     // From AbstractApiBean class
     @Mock
@@ -90,6 +99,50 @@ public class DataversesTest {
         Mockito.lenient().when(httpRequest.getHeader("X-Dataverse-key")).thenReturn(UUID.randomUUID().toString());
         Mockito.lenient().when(privateUrlSvc.getPrivateUrlUserFromToken(Mockito.anyString())).thenReturn(new PrivateUrlUser(0));
         Mockito.lenient().when(containerRequestContext.getProperty(ApiConstants.CONTAINER_REQUEST_CONTEXT_USER)).thenReturn(new AuthenticatedUser());
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE)
+    public void deprecatedTemplateLicenseEndpoint_should_delegate_and_add_deprecation_header() throws Exception {
+        var deprecatedEndpoint = Dataverses.class.getMethod("updateTemplateLicenseTermsDeprecated",
+                ContainerRequestContext.class, LicenseUpdateRequest.class, Long.class, boolean.class, UriInfo.class);
+        MatcherAssert.assertThat(deprecatedEndpoint.getAnnotation(Path.class).value(), Matchers.is("{templateId}/licenseTerms"));
+
+        Dataverses dataverses = Mockito.spy(target);
+        UriInfo uriInfo = Mockito.mock(UriInfo.class);
+        URI requestUri = URI.create("https://example.test/api/dataverses/1/licenseTerms");
+        Mockito.when(uriInfo.getAbsolutePath()).thenReturn(requestUri);
+        Mockito.when(uriInfo.getAbsolutePathBuilder()).thenReturn(UriBuilder.fromUri(requestUri));
+        LicenseUpdateRequest request = new LicenseUpdateRequest();
+        Response expected = Response.ok().build();
+        Mockito.doReturn(expected).when(dataverses)
+                .updateTemplateLicenseTerms(containerRequestContext, request, 1L, false);
+
+        Response response = dataverses.updateTemplateLicenseTermsDeprecated(containerRequestContext, request, 1L, false, uriInfo);
+
+        MatcherAssert.assertThat(response.getHeaderString("Deprecation"), Matchers.is("true"));
+        MatcherAssert.assertThat(response.getStringHeaders().get("Link").toString(),
+                Matchers.containsString("https://example.test/api/dataverses/1/defaultTermsOfUseOrLicense"));
+        Mockito.verify(dataverses).updateTemplateLicenseTerms(containerRequestContext, request, 1L, false);
+    }
+
+    @Test
+    @FeatureFlag(flag = FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE, value = false)
+    public void deprecatedTemplateLicenseEndpoint_should_omit_headers_when_feature_is_disabled() {
+        Dataverses dataverses = Mockito.spy(target);
+        UriInfo uriInfo = Mockito.mock(UriInfo.class);
+        URI requestUri = URI.create("https://example.test/api/dataverses/1/licenseTerms");
+        Mockito.when(uriInfo.getAbsolutePath()).thenReturn(requestUri);
+        Mockito.when(uriInfo.getAbsolutePathBuilder()).thenReturn(UriBuilder.fromUri(requestUri));
+        LicenseUpdateRequest request = new LicenseUpdateRequest();
+        Response expected = Response.ok().build();
+        Mockito.doReturn(expected).when(dataverses)
+                .updateTemplateLicenseTerms(containerRequestContext, request, 1L, false);
+
+        Response response = dataverses.updateTemplateLicenseTermsDeprecated(containerRequestContext, request, 1L, false, uriInfo);
+
+        MatcherAssert.assertThat(response, Matchers.sameInstance(expected));
+        MatcherAssert.assertThat(response.getHeaderString("Deprecation"), Matchers.nullValue());
     }
 
     @Test

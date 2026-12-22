@@ -15,6 +15,7 @@ import edu.harvard.iq.dataverse.DatasetVersion;
 import edu.harvard.iq.dataverse.EjbDataverseEngine;
 import edu.harvard.iq.dataverse.FileMetadata;
 import edu.harvard.iq.dataverse.PermissionServiceBean;
+import edu.harvard.iq.dataverse.TermsOfUseOrLicense;
 import edu.harvard.iq.dataverse.api.ApiConstants;
 import edu.harvard.iq.dataverse.api.Util;
 import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
@@ -26,6 +27,7 @@ import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.impl.RestrictFileCommand;
 import edu.harvard.iq.dataverse.engine.command.impl.UpdateDatasetVersionCommand;
 import edu.harvard.iq.dataverse.ingest.IngestServiceBean;
+import edu.harvard.iq.dataverse.license.LicenseServiceBean;
 import edu.harvard.iq.dataverse.util.BundleUtil;
 import edu.harvard.iq.dataverse.util.SystemConfig;
 import edu.harvard.iq.dataverse.util.file.CreateDataFileResult;
@@ -51,6 +53,7 @@ import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonNumber;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonArray;
+import jakarta.json.JsonException;
 import jakarta.json.JsonObjectBuilder;
 import jakarta.validation.ConstraintViolation;
 import jakarta.ws.rs.core.MediaType;
@@ -73,8 +76,10 @@ import static jakarta.ws.rs.core.Response.Status.BAD_REQUEST;
  *                                               this.ingestService,
  *                                               this.datasetService,
  *                                               this.fileService,
+ *                                               this.licenseService,
  *                                               this.permissionSvc,
- *                                               this.commandEngine);
+ *                                               this.commandEngine,
+ *                                               this.systemConfig);
  * 
  * // (2) Run file "ADD"
  *
@@ -122,6 +127,7 @@ public class AddReplaceFileHelper{
     private IngestServiceBean ingestService;
     private DatasetServiceBean datasetService;
     private DataFileServiceBean fileService;        
+    private LicenseServiceBean licenseService;
     private PermissionServiceBean permissionService;
     private EjbDataverseEngine commandEngine;
     private SystemConfig systemConfig;
@@ -143,6 +149,11 @@ public class AddReplaceFileHelper{
     List<DataFile> initialFileList; 
     List<DataFile> finalFileList;
     private boolean trustSuppliedFileSizes; 
+    private TermsOfUseOrLicense sharedFileTermsOfUse;
+
+    public void setSharedFileTermsOfUse(TermsOfUseOrLicense sharedFileTermsOfUse) {
+        this.sharedFileTermsOfUse = sharedFileTermsOfUse;
+    }
     
     // -----------------------------------
     // Ingested files
@@ -250,6 +261,7 @@ public class AddReplaceFileHelper{
                             IngestServiceBean ingestService,
                             DatasetServiceBean datasetService,
                             DataFileServiceBean fileService,
+                            LicenseServiceBean licenseService,
                             PermissionServiceBean permissionService,
                             EjbDataverseEngine commandEngine,
                             SystemConfig systemConfig){
@@ -276,6 +288,7 @@ public class AddReplaceFileHelper{
         if (fileService == null){
             throw new NullPointerException("fileService cannot be null");
         }
+        // checking LicenseService is left to OptionalFileParams as a false feature flag might not require the service
         if (permissionService == null){
             throw new NullPointerException("ingestService cannot be null");
         }
@@ -291,6 +304,7 @@ public class AddReplaceFileHelper{
         this.ingestService = ingestService;
         this.datasetService = datasetService;
         this.fileService = fileService;
+        this.licenseService = licenseService;
         this.permissionService = permissionService;
         this.commandEngine = commandEngine;
         this.systemConfig = systemConfig;
@@ -554,8 +568,9 @@ public class AddReplaceFileHelper{
             ChecksumType checkSumType = optionalFileParams.getCheckSumType();
             try {
                 optionalFileParams = new OptionalFileParams(fileToReplace);
+                optionalFileParams.resolveLicense(licenseService);
                 optionalFileParams.setCheckSum(checksum, checkSumType);
-            } catch (DataFileTagException e) {
+            } catch (DataFileTagException | TermsOfUseOrLicenseException e) {
                 // Shouldn't happen since fileToReplace should have valid tags
                 e.printStackTrace();
             }
@@ -1521,8 +1536,8 @@ public class AddReplaceFileHelper{
             for 8859 return conflict response status if the validation fails
             due to terms of use/access out of compliance
             */
-            if (workingVersion.getTermsOfUseAndAccess().getValidationMessage() != null) {
-                addError(Response.Status.CONFLICT,workingVersion.getTermsOfUseAndAccess().getValidationMessage());
+            if (workingVersion.getTermsOfAccess().getValidationMessage() != null) {
+                addError(Response.Status.CONFLICT,workingVersion.getTermsOfAccess().getValidationMessage());
             } else {
                 this.addError(violation.getMessage());
             }
@@ -1558,7 +1573,7 @@ public class AddReplaceFileHelper{
         // --------------------------------------------
         for (DataFile df : finalFileList){
             try {
-                optionalFileParams.addOptionalParams(df);
+                optionalFileParams.addOptionalParams(df.getFileMetadata(), sharedFileTermsOfUse);
                 
                 // call restriction command here
                 boolean restrict = optionalFileParams.getRestriction();
@@ -2046,7 +2061,17 @@ public class AddReplaceFileHelper{
 
         JsonArrayBuilder jarr = JsonUtil.createArrayBuilder();
 
-        JsonArray filesJson = null;
+        JsonArray filesJson;
+
+        try {
+            filesJson = JsonUtil.getJsonArray(jsonData);
+            sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUseOrLicense(
+                    filesJson, dataset.getLatestVersion(), fileService, licenseService);
+        } catch (TermsOfUseOrLicenseException | DataFileTagException ex) {
+            return error(BAD_REQUEST, ex.getMessage());
+        } catch (JsonException | com.google.gson.JsonParseException | ClassCastException ex) {
+            return error(BAD_REQUEST, BundleUtil.getStringFromBundle("file.addreplace.error.parsing"));
+        }
 
         int totalNumberofFiles = 0;
         int successNumberofFiles = 0;
@@ -2055,9 +2080,6 @@ public class AddReplaceFileHelper{
         // Read jsonData and Parse files information from jsondata  :
         // -----------------------------------------------------------
         try {
-            filesJson = JsonUtil.getJsonArray(jsonData);
-
-
             if (filesJson != null) {
                 totalNumberofFiles = filesJson.getValuesAs(JsonObject.class).size();
                 workingVersion = dataset.getOrCreateEditVersion();
@@ -2080,6 +2102,7 @@ public class AddReplaceFileHelper{
                     OptionalFileParams optionalFileParams = null;
                     try {
                         optionalFileParams = new OptionalFileParams(fileJson.toString());
+                        optionalFileParams.resolveLicense(licenseService);
 
                         String newFilename = null;
                         String newFileContentType = null;
@@ -2216,7 +2239,17 @@ public class AddReplaceFileHelper{
         this.dataset = ds;
         JsonArrayBuilder jarr = JsonUtil.createArrayBuilder();
 
-        JsonArray filesJson = null;
+        JsonArray filesJson;
+
+        try {
+            filesJson = JsonUtil.getJsonArray(jsonData);
+            sharedFileTermsOfUse = OptionalFileParams.validateMultipleTermsOfUseOrLicense(
+                    filesJson, dataset.getLatestVersion(), fileService, licenseService);
+        } catch (TermsOfUseOrLicenseException | DataFileTagException ex) {
+            return error(BAD_REQUEST, ex.getMessage());
+        } catch (JsonException | com.google.gson.JsonParseException | ClassCastException ex) {
+            return error(BAD_REQUEST, BundleUtil.getStringFromBundle("file.addreplace.error.parsing"));
+        }
 
         int totalNumberofFiles = 0;
         int successNumberofFiles = 0;
@@ -2224,9 +2257,6 @@ public class AddReplaceFileHelper{
         // Read jsonData and Parse files information from jsondata  :
         // -----------------------------------------------------------
         try {
-            filesJson = JsonUtil.getJsonArray(jsonData);
-
-
             if (filesJson != null) {
                 totalNumberofFiles = filesJson.getValuesAs(JsonObject.class).size();
                 workingVersion = dataset.getOrCreateEditVersion();
@@ -2248,6 +2278,7 @@ public class AddReplaceFileHelper{
                         // (2b) Load up optional params via JSON
                         //  - Will skip extra attributes which includes fileToReplaceId and forceReplace
                         optionalFileParams = new OptionalFileParams(fileJson.toString());
+                        optionalFileParams.resolveLicense(licenseService);
 
                         String newFilename = null;
                         String newFileContentType = null;

@@ -372,6 +372,31 @@ public class DataFileServiceBean implements java.io.Serializable {
         }
     }
 
+    public TermsOfUseOrLicense findFirstFileCustomTerms(Long datasetVersionId) {
+        return em.createQuery(
+                "select terms from FileMetadata fm join fm.termsOfUseOrLicense terms "
+                        + "where fm.datasetVersion.id = :datasetVersionId and terms.termsOfUse is not null",
+                TermsOfUseOrLicense.class)
+                .setParameter("datasetVersionId", datasetVersionId)
+                .setMaxResults(1)
+                .getResultList().stream().findFirst().orElse(null);
+    }
+
+    public Long findFileWithCustomTermsOutsideDataFiles(Long datasetVersionId, Set<Long> dataFileIds) {
+        String selection = dataFileIds.isEmpty() ? "" : " and fm.dataFile.id not in :dataFileIds";
+        var query = em.createQuery(
+                "select fm.dataFile.id from FileMetadata fm join fm.termsOfUseOrLicense terms "
+                        + "where fm.datasetVersion.id = :datasetVersionId "
+                        + "and terms.termsOfUse is not null" + selection,
+                Long.class)
+                .setParameter("datasetVersionId", datasetVersionId)
+                .setMaxResults(1);
+        if (!dataFileIds.isEmpty()) {
+            query.setParameter("dataFileIds", dataFileIds);
+        }
+        return query.getResultList().stream().findFirst().orElse(null);
+    }
+
     /**
      * Finds the complete history of a file's presence across all dataset versions.
      * <p>

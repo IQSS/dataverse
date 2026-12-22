@@ -1985,6 +1985,8 @@ Update the License or Terms Of Use of a Template
 
 Updates the license or custom terms of use of a template with a given ``id``.
 
+The legacy ``PUT /api/dataverses/{id}/licenseTerms`` endpoint remains available as a deprecated alias. Its ``Deprecation: true`` and ``Link`` response headers identify the deprecation, documentation, and replacement path. Use ``PUT /api/dataverses/{id}/defaultTermsOfUseOrLicense`` instead.
+
 To update the template, you must send a JSON file containing either the name of an active license or custom terms of use. Your JSON file might look like :download:`template-update-license.json <../_static/api/template-update-license.json>`  or :download:`template-update-terms.json <../_static/api/template-update-terms.json>` which you would send to the Dataverse installation like this:
 
 .. code-block:: bash
@@ -1993,13 +1995,13 @@ To update the template, you must send a JSON file containing either the name of 
   export SERVER_URL=https://demo.dataverse.org
   export ID=1
 
-  curl -H "X-Dataverse-key: $API_TOKEN" -X PUT "$SERVER_URL/api/dataverses/{ID}/licenseTerms" --upload-file template-update-license.json
+  curl -H "X-Dataverse-key: $API_TOKEN" -X PUT "$SERVER_URL/api/dataverses/{ID}/defaultTermsOfUseOrLicense" --upload-file template-update-license.json
 
 The fully expanded example above (without environment variables) looks like this:
 
 .. code-block:: bash
 
-  curl -H "X-Dataverse-key: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" -X PUT "https://demo.dataverse.org/api/dataverses/1/licenseTerms" --upload-file template-update-license.json
+  curl -H "X-Dataverse-key: xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" -X PUT "https://demo.dataverse.org/api/dataverses/1/defaultTermsOfUseOrLicense" --upload-file template-update-license.json
 
 Update the Terms Of Access of a Template
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -4986,10 +4988,12 @@ The CSV response for this call is the same as for the /api/datasets/{id}/assignm
 
 Note: This feature requires the :ref:`dataverse.feature.role-assignment-history` feature flag to be enabled.
 
-Update Dataset License
-~~~~~~~~~~~~~~~~~~~~~~
+Update Default Dataset License
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Updates the license of a dataset by applying it to the draft version, or by creating a draft if none exists.
+
+The legacy ``PUT /api/datasets/{id}/license`` endpoint remains available as a deprecated alias. Its ``Deprecation: true`` and ``Link`` response headers identify the deprecation, documentation, and replacement path. Use ``PUT /api/datasets/{id}/defaultTermsOfUseOrLicense`` instead.
 
 The JSON representation of a license can take two forms, depending on whether you want to specify a predefined license or define custom terms of use and access.
 
@@ -5025,13 +5029,13 @@ To define custom terms of use and access, provide a JSON body with the following
   export ID=3
   export FILE_PATH=license.json
 
-  curl -H "X-Dataverse-key:$API_TOKEN" -X PUT "$SERVER_URL/api/datasets/$ID/license" -H "Content-type:application/json" --upload-file $FILE_PATH
+  curl -H "X-Dataverse-key:$API_TOKEN" -X PUT "$SERVER_URL/api/datasets/$ID/defaultTermsOfUseOrLicense" -H "Content-type:application/json" --upload-file $FILE_PATH
 
 The fully expanded example above (without environment variables) looks like this:
 
 .. code-block:: bash
 
-  curl -H "X-Dataverse-key:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" -X PUT "https://demo.dataverse.org/api/datasets/3/license" -H "Content-type:application/json" --upload-file license.json
+  curl -H "X-Dataverse-key:xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" -X PUT "https://demo.dataverse.org/api/datasets/3/defaultTermsOfUseOrLicesne" -H "Content-type:application/json" --upload-file license.json
 
 .. _api-list-reviews:
 

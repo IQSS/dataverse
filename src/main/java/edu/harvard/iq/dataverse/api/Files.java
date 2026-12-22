@@ -19,6 +19,7 @@ import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.impl.*;
 import edu.harvard.iq.dataverse.export.ExportService;
+import edu.harvard.iq.dataverse.settings.FeatureFlags;
 import edu.harvard.iq.dataverse.util.json.JsonParseException;
 import io.gdcc.spi.export.ExportException;
 import edu.harvard.iq.dataverse.externaltools.ExternalTool;
@@ -199,7 +200,7 @@ public class Files extends AbstractApiBean {
             engineSvc.submit(new UpdateDatasetVersionCommand(dataFile.getOwner(), dataverseRequest));
         } catch (IllegalCommandException ex) {
             //special case where terms of use are out of compliance   
-            if (!TermsOfUseAndAccessValidator.isTOUAValid(dataFile.getOwner().getLatestVersion().getTermsOfUseAndAccess(), null)) {
+            if (!TermsOfAccessValidator.isTOUAValid(dataFile.getOwner().getLatestVersion().getTermsOfAccess(), null)) {
                 return conflict(BundleUtil.getStringFromBundle("dataset.message.toua.invalid"));
             }
             return commandExceptionResponse(ex, BAD_REQUEST,
@@ -275,6 +276,11 @@ public class Files extends AbstractApiBean {
                     // (2b) Load up optional params via JSON
                     //  - Will skip extra attributes which includes fileToReplaceId and forceReplace
                     optionalFileParams = new OptionalFileParams(jsonData);
+                    if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+                        if(optionalFileParams.hasTermsOfUse() || optionalFileParams.hasLicenseName() || optionalFileParams.hasLicenseUri()) {
+                            return error(BAD_REQUEST, "The 'termsOfUse', 'licenseName', and 'licenseUri' attributes are not supported in the Files API. Use Datasets API");
+                        }
+                    }
                 } catch (DataFileTagException ex) {
                     return error(BAD_REQUEST, ex.getMessage());
                 }
@@ -313,6 +319,7 @@ public class Files extends AbstractApiBean {
                                                 this.ingestService,
                                                 this.datasetService,
                                                 this.fileService,
+                                                this.licenseSvc,
                                                 this.permissionSvc,
                                                 this.commandEngine,
                                                 this.systemConfig);
@@ -497,6 +504,11 @@ public class Files extends AbstractApiBean {
                         // (2b) Load up optional params via JSON
                         //  - Will skip extra attributes which includes fileToReplaceId and forceReplace
                         optionalFileParams = new OptionalFileParams(jsonData);
+                        if (FeatureFlags.FILE_SPECIFIC_TERMS_OF_USE_OR_LICENSE.enabled()) {
+                            if(optionalFileParams.hasTermsOfUse() || optionalFileParams.hasLicenseName() || optionalFileParams.hasLicenseUri()) {
+                                return error(BAD_REQUEST, "The 'termsOfUse', 'licenseName', and 'licenseUri' attributes are not supported in the Files API. Use Datasets API");
+                            }
+                        }
                     } catch (DataFileTagException ex) {
                         return error(BAD_REQUEST, ex.getMessage());
                     }

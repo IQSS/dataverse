@@ -2186,7 +2186,7 @@ Example::
   license.cc0_1.0.description=Creative Commons CC0 1.0 Universal Public Domain Dedication.
   license.cc0_1.0.name=CC0 1.0
 
-You have a lot of control over which licenses and terms are available. You can remove licenses and add new ones. You can decide which license is the default. You can remove "Custom Dataset Terms" as a option. You can remove all licenses and make "Custom Dataset Terms" the only option.
+You have a lot of control over which licenses and terms are available. You can remove licenses and add new ones. You can decide which license is the default. You can remove "Custom Dataset Terms" as an option. You can remove all licenses and make "Custom Dataset Terms" the only option.
 
 Before making changes, you are encouraged to read the :ref:`license-terms` section of the User Guide about why CC0 is the default and what the "Custom Dataset Terms" option allows.
 
@@ -4205,6 +4205,18 @@ dataverse.feature.do-not-assume-default-license
 +++++++++++++++++++++++++++++++++++++++++++++++
 
 When creating a dataset via API, if neither a license nor any terms of use are provided, the system normally assigns the default license. If this feature flag is enabled, no license is assigned (and no terms) in this case.
+
+Defaults to ``false``.
+
+.. _dataverse.feature.file-specific-terms-of-use-or-license:
+
+dataverse.feature.file-specific-terms-of-use-or-license
++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+
+Enables termsOfUseOrLicense to be set on individual files.
+The defaultTermsOfUseOrLicense on the dataset will be used for files that do not have their own termsOfUseOrLicense set.
+
+Adds also ``Deprecation`` and successor ``Link`` response headers to the legacy dataset/template license requests. These links will refer to the new name ``defaultTermsOfUseOrLicense`` Both paths continue to work when this flag is disabled; only the deprecation headers are omitted.
 
 Defaults to ``false``.
 
