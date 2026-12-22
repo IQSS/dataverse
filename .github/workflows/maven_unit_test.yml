@@ -149,6 +149,7 @@ jobs:
         name: Dataverse Tests
         needs: unittest
         permissions:
+            packages: read
             contents: read
             checks: write
             pull-requests: write
