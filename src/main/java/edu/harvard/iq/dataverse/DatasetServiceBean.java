@@ -113,6 +113,79 @@ public class DatasetServiceBean implements java.io.Serializable {
         return em.find(Dataset.class, pk);
     }
 
+    /**
+     * Preloads the display graphs of many datasets with two {@code IN} queries
+     * (versions, then fields) so per-row display code such as notification
+     * rendering does not issue one query per dataset. Versions keep the
+     * mapping order (newest first); fields are order-free for title lookup.
+     * Setting these inverse-side collections issues no writes.
+     *
+     * @param datasets managed datasets whose versions and fields to preload
+     */
+    static final int IN_CLAUSE_BATCH_SIZE = 1000;
+
+    public void preloadDisplayGraphs(Collection<Dataset> datasets) {
+        if (datasets == null || datasets.isEmpty()) {
+            return;
+        }
+        List<Long> datasetIds = new ArrayList<>(datasets.size());
+        for (Dataset dataset : datasets) {
+            datasetIds.add(dataset.getId());
+        }
+        List<DatasetVersion> versions = new ArrayList<>();
+        for (int start = 0; start < datasetIds.size(); start += IN_CLAUSE_BATCH_SIZE) {
+            List<Long> chunk = datasetIds.subList(start, Math.min(start + IN_CLAUSE_BATCH_SIZE, datasetIds.size()));
+            versions.addAll(em.createQuery(
+                    "SELECT v FROM DatasetVersion v JOIN FETCH v.dataset LEFT JOIN FETCH v.termsOfUseAndAccess "
+                        + "WHERE v.dataset.id IN :ids "
+                        + "ORDER BY v.dataset.id, v.versionNumber DESC, v.minorVersionNumber DESC",
+                    DatasetVersion.class)
+                .setParameter("ids", chunk)
+                .getResultList());
+        }
+        Map<Long, List<DatasetVersion>> versionsByDataset = new HashMap<>();
+        List<Long> versionIds = new ArrayList<>(versions.size());
+        for (DatasetVersion version : versions) {
+            versionIds.add(version.getId());
+            List<DatasetVersion> datasetVersions = versionsByDataset.get(version.getDataset().getId());
+            if (datasetVersions == null) {
+                datasetVersions = new ArrayList<>();
+                versionsByDataset.put(version.getDataset().getId(), datasetVersions);
+            }
+            datasetVersions.add(version);
+        }
+        Map<Long, List<DatasetField>> fieldsByVersion = new HashMap<>();
+        if (!versionIds.isEmpty()) {
+            List<DatasetField> fields = new ArrayList<>();
+            for (int start = 0; start < versionIds.size(); start += IN_CLAUSE_BATCH_SIZE) {
+                List<Long> chunk = versionIds.subList(start, Math.min(start + IN_CLAUSE_BATCH_SIZE, versionIds.size()));
+                fields.addAll(em.createQuery(
+                        "SELECT f FROM DatasetField f JOIN FETCH f.datasetVersion JOIN FETCH f.datasetFieldType "
+                            + "WHERE f.datasetVersion.id IN :ids",
+                        DatasetField.class)
+                    .setParameter("ids", chunk)
+                    .getResultList());
+            }
+            for (DatasetField field : fields) {
+                Long versionId = field.getDatasetVersion().getId();
+                List<DatasetField> versionFields = fieldsByVersion.get(versionId);
+                if (versionFields == null) {
+                    versionFields = new ArrayList<>();
+                    fieldsByVersion.put(versionId, versionFields);
+                }
+                versionFields.add(field);
+            }
+        }
+        for (Dataset dataset : datasets) {
+            List<DatasetVersion> datasetVersions = versionsByDataset.get(dataset.getId());
+            dataset.setVersions(datasetVersions == null ? new ArrayList<>() : datasetVersions);
+            for (DatasetVersion version : dataset.getVersions()) {
+                List<DatasetField> versionFields = fieldsByVersion.get(version.getId());
+                version.setDatasetFields(versionFields == null ? new ArrayList<>() : versionFields);
+            }
+        }
+    }
+
     public List<Dataset> findByOwnerId(Long ownerId) {
         return findByOwnerId(ownerId, false);
     }
