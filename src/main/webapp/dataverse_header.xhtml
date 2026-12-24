@@ -100,13 +100,13 @@
                         <li class="dropdown" jsf:rendered="#{settingsWrapper.localesConfigured}">
                             <a href="#" class="dropdown-toggle" data-toggle="dropdown" title="#{bundle.language}">#{dataverseSession.localeTitle} <b class="caret"></b></a>
                             <ul class="dropdown-menu navbar-language">
-                                <h:form class="form-inline">
-                                    <ui:repeat value="#{settingsWrapper.configuredLocales.entrySet().toArray()}" var="language">
-                                        <li class="#{dataverseSession.localeTitle == language.value ? 'active' : ''}">
+                                <ui:repeat value="#{settingsWrapper.configuredLocales.entrySet().toArray()}" var="language">
+                                    <li class="#{dataverseSession.localeTitle == language.value ? 'active' : ''}">
+                                        <h:form>
                                             <h:commandLink value="#{language.value}" styleClass="language-menu-link" actionListener="#{dataverseSession.updateLocaleInViewRootAndRedirect(language.key)}" action="submit()"/>
-                                        </li>
-                                    </ui:repeat>
-                                </h:form>
+                                        </h:form>
+                                    </li>
+                                </ui:repeat>
                             </ul>
                         </li>
                         <ui:fragment rendered="#{!dataverseSession.user.authenticated}">
