@@ -813,6 +813,8 @@ public class JsonPrinter {
     private static JsonObjectBuilder versionAsJsonForDTO(DatasetVersion dsv, boolean includeFiles) {
         JsonObjectBuilder dsvWithCitation = JsonPrinter.json(dsv, null, includeFiles, false, true, true, false);
         dsvWithCitation.add("citation", dsv.getCitation());
+        // unlike the one from json(), this honors a citation date field chosen for the dataset
+        dsvWithCitation.add("citationDate", dsv.getCitationDateFormatted());
         return dsvWithCitation;
     }
 

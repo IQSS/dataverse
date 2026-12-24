@@ -1481,6 +1481,25 @@ public class DatasetVersion implements Serializable {
 
         return null;
     }
+
+    /**
+     * The date used to cite this version, following the same rules as the year in
+     * DataCitation: the citation date field chosen for the dataset, if this version
+     * has a value for it, else the default citation date of the dataset, else (for
+     * drafts) the date of the last update.
+     *
+     * @return the date as entered for a citation date field, yyyy-MM-dd otherwise
+     */
+    public String getCitationDateFormatted() {
+        if (getCitationDate() != null) {
+            return getDatasetField(getDataset().getCitationDateDatasetFieldType()).getValue();
+        }
+        Date date = getDataset().getDefaultCitationDate();
+        if (date == null) {
+            date = getLastUpdateTime();
+        }
+        return date == null ? null : new SimpleDateFormat("yyyy-MM-dd").format(date);
+    }
     
     /**
      * @param dsfType The type of DatasetField required

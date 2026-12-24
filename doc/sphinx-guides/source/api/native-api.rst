@@ -3096,6 +3096,7 @@ Set Citation Date Field Type for a Dataset
 
 Sets the dataset citation date field type for a given dataset. ``:publicationDate`` is the default. 
 Note that the dataset citation date field type must be a date field. This change applies to all versions of the dataset that have an entry for the new date field. It also applies to all file citations in the dataset. 
+If the dataset is published, its metadata exports are regenerated in the background to pick up the new citation date.
 
 .. code-block:: bash
 

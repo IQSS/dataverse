@@ -842,8 +842,8 @@ public class DataCitation {
         if (citationDate == null) {
             if (dsv.getCitationDate() != null) {
                 citationDate = dsv.getCitationDate();
-            } else if (dsv.getDataset().getCitationDate() != null) {
-                citationDate = dsv.getDataset().getCitationDate();
+            } else if (dsv.getDataset().getDefaultCitationDate() != null) {
+                citationDate = dsv.getDataset().getDefaultCitationDate();
             } else { // for drafts
                 citationDate = dsv.getLastUpdateTime();
             }

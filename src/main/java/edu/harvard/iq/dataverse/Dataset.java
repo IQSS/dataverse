@@ -710,15 +710,18 @@ public class Dataset extends DvObjectContainer {
     }
     
     public Timestamp getCitationDate() {
-        Timestamp citationDate = null;
         //Only calculate if this dataset doesn't use an alternate date field for publication date
-        if (citationDateDatasetFieldType == null) {
-            citationDate = super.getPublicationDate();
-            if (embargoCitationDate != null) {
-                if (citationDate.compareTo(embargoCitationDate) < 0) {
-                    return embargoCitationDate;
-                }
-            }
+        return citationDateDatasetFieldType == null ? getDefaultCitationDate() : null;
+    }
+
+    /**
+     * @return the publication date or, if it is later, the latest embargo date of
+     * the files in the first version; null if the dataset hasn't been published
+     */
+    public Timestamp getDefaultCitationDate() {
+        Timestamp citationDate = super.getPublicationDate();
+        if (citationDate != null && embargoCitationDate != null && citationDate.compareTo(embargoCitationDate) < 0) {
+            return embargoCitationDate;
         }
         return citationDate;
     }

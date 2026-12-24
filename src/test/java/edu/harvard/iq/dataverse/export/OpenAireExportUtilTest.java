@@ -295,13 +295,14 @@ public class OpenAireExportUtilTest {
         // given
         DatasetDTO datasetDto = mapObjectFromJsonTestFile("export/dataset-simplified.txt", DatasetDTO.class);
         DatasetVersionDTO dto = datasetDto.getDatasetVersion();
+        dto.setCitationYear("2015");
 
         // when
-        OpenAireExportUtil.writePublicationYearElement(xmlWriter, dto, null, null);
+        OpenAireExportUtil.writePublicationYearElement(xmlWriter, dto, null);
         xmlWriter.flush();
 
         // then
-        assertEquals("<publicationYear>2014</publicationYear>", stringWriter.toString());
+        assertEquals("<publicationYear>2015</publicationYear>", stringWriter.toString());
     }
 
     /**
@@ -530,6 +531,7 @@ public class OpenAireExportUtilTest {
         // given
         DatasetDTO datasetDto = mapObjectFromJsonTestFile("export/dataset-all-defaults.txt", DatasetDTO.class);
         DatasetVersionDTO dto = datasetDto.getDatasetVersion();
+        dto.setCitationDate("2015-09-29");
 
         // when
         OpenAireExportUtil.writeDatesElement(xmlWriter, dto, null);
@@ -537,10 +539,9 @@ public class OpenAireExportUtilTest {
 
         //then
         assertEquals("<dates>"
-                + "<date dateType=\"Issued\">1004-01-01</date>"
+                + "<date dateType=\"Issued\">2015-09-29</date>"
                 + "<date dateType=\"Created\">1003-01-01</date>"
                 + "<date dateType=\"Submitted\">1002-01-01</date>"
-                + "<date dateType=\"Issued\">2015-09-29</date>"
                 + "<date dateType=\"Other\" dateInformation=\"Time period covered by the data\">1005-01-01/1005-01-02</date>"
                 + "<date dateType=\"Other\" dateInformation=\"Time period covered by the data\">1005-02-01/1005-02-02</date>"
                 + "<date dateType=\"Collected\">1006-01-01/1006-01-01</date>"

@@ -7,6 +7,11 @@ This API changelog is experimental and we would love feedback on its usefulness.
     :local:
     :depth: 1
 
+v6.14
+-----
+
+- The /api/datasets/export?exporter=Datacite&persistentId={id} and /api/datasets/export?exporter=oai_datacite&persistentId={id} endpoints now use the same date for publicationYear and for a single date with dateType "Issued": the citation date field set for the dataset, if it has a value, and otherwise the publication date or, if it is later, the latest embargo date. See :ref:`set-citation-date-field`.
+
 v6.13
 -----
 
