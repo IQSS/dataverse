@@ -42,6 +42,7 @@ public class DatasetVersionDTO {
     LicenseDTO license;
     boolean inReview;
     String siteUrl;
+    String citationYear;
     String citationDate;
 
     Map<String,MetadataBlockDTO> metadataBlocks;
@@ -331,6 +332,14 @@ public class DatasetVersionDTO {
         this.siteUrl = siteUrl;
     }
     
+    public String getCitationYear() {
+        return citationYear;
+    }
+
+    public void setCitationYear(String citationYear) {
+        this.citationYear = citationYear;
+    }
+
     public String getCitationDate() {
         return citationDate;
     }

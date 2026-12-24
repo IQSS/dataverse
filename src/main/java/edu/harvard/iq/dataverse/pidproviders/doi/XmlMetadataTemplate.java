@@ -654,7 +654,7 @@ public class XmlMetadataTemplate {
      */
     private void writeDates(XMLStreamWriter xmlw, DvObject dvObject) throws XMLStreamException {
         boolean datesWritten = false;
-        String dateOfDistribution = null;
+        String citationDate = null;
         String dateOfProduction = null;
         String dateOfDeposit = null;
         Date releaseDate = null;
@@ -691,9 +691,6 @@ public class XmlMetadataTemplate {
             releaseDate = dv.getReleaseTime();            
             for (DatasetField dsf : dv.getDatasetFields()) {
                 switch (dsf.getDatasetFieldType().getName()) {
-                case DatasetFieldConstant.distributionDate:
-                    dateOfDistribution = dsf.getValue();
-                    break;
                 case DatasetFieldConstant.productionDate:
                     dateOfProduction = dsf.getValue();
                     break;
@@ -708,20 +705,17 @@ public class XmlMetadataTemplate {
                     break;
                 }
             }
-            //per 12361 this should be the citation date if available
+            //per 12361 this should be the citation date
             //modified by embargo date if applicable
-            if (d.getCitationDateFormattedYYYYMMDD() != null){
-                dateOfDistribution = d.getCitationDateFormattedYYYYMMDD();
-            }
-            
+            citationDate = dv.getCitationDateFormatted();
         }
         Map<String, String> attributes = new HashMap<String, String>();
  
         //per 12361 this should be the citation date       
-        if (StringUtils.isNotBlank(dateOfDistribution)) {
+        if (StringUtils.isNotBlank(citationDate)) {
             datesWritten = XmlWriterUtil.writeOpenTagIfNeeded(xmlw, "dates", datesWritten);
             attributes.put("dateType", "Issued");
-            XmlWriterUtil.writeFullElementWithAttributes(xmlw, "date", attributes, dateOfDistribution);
+            XmlWriterUtil.writeFullElementWithAttributes(xmlw, "date", attributes, citationDate);
         }
         // dates -> date with dateType attribute
 

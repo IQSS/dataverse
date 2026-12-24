@@ -5082,7 +5082,13 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
         exportDraftDatacite.prettyPrint();
         exportDraftDatacite.then().assertThat()
                 .statusCode(OK.getStatusCode())
-                .body("resource.dates.date", CoreMatchers.equalTo("1999-12-31"))
+                // Per 13046 the citation date field is also used for the date with type "Issued"
+                .body("resource.dates.date[0].@dateType", CoreMatchers.equalTo("Issued"))
+                .body("resource.dates.date[0]", CoreMatchers.equalTo("1999-12-31"))
+                .body("resource.dates.date[1].@dateType", CoreMatchers.equalTo("Submitted"))
+                .body("resource.dates.date[1]", CoreMatchers.equalTo("1999-12-31"))
+                .body("resource.dates.date.size()", CoreMatchers.equalTo(2))
+                .body("resource.publicationYear", CoreMatchers.equalTo("1999"))
                 .body("resource.version", equalTo("DRAFT"));
 
         Response exportDraftNativeJson = UtilIT.exportDataset(datasetPid, "dataverse_json", false, DS_VERSION_DRAFT, apiToken);
@@ -5122,7 +5128,11 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
         exportDraftOaiDatacite.prettyPrint();
         exportDraftOaiDatacite.then().assertThat()
                 .statusCode(OK.getStatusCode())
-                .body("resource.dates.date", CoreMatchers.equalTo("1999-12-31"))
+                .body("resource.dates.date[0].@dateType", CoreMatchers.equalTo("Issued"))
+                .body("resource.dates.date[0]", CoreMatchers.equalTo("1999-12-31"))
+                .body("resource.dates.date[1].@dateType", CoreMatchers.equalTo("Submitted"))
+                .body("resource.dates.date[1]", CoreMatchers.equalTo("1999-12-31"))
+                .body("resource.dates.date.size()", CoreMatchers.equalTo(2))
                 .body("resource.publicationYear", CoreMatchers.equalTo("1999"));
 
         Response exportDraftOaiDc = UtilIT.exportDataset(datasetPid, "oai_dc", false, DS_VERSION_DRAFT, apiToken);
@@ -5181,11 +5191,14 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
         exportDatacite.prettyPrint();
         exportDatacite.then().assertThat()
                 .statusCode(OK.getStatusCode())
-                .body("resource.dates.date[0].@dateType", CoreMatchers.equalTo("Submitted"))
+                .body("resource.dates.date[0].@dateType", CoreMatchers.equalTo("Issued"))
                 .body("resource.dates.date[0]", CoreMatchers.equalTo("1999-12-31"))
+                .body("resource.dates.date[1].@dateType", CoreMatchers.equalTo("Submitted"))
+                .body("resource.dates.date[1]", CoreMatchers.equalTo("1999-12-31"))
                 // Per #12360 the publication date is no longer included (dateType "Available"). Per #12987
                 // it must not be included without a dateType either (DataCite rejects that).
-                .body("resource.dates.date.size()", CoreMatchers.equalTo(1))
+                .body("resource.dates.date.size()", CoreMatchers.equalTo(2))
+                .body("resource.publicationYear", CoreMatchers.equalTo("1999"))
                 .body("resource.version", equalTo("1.0"));
 
         Response exportNativeJson = UtilIT.exportDataset(datasetPid, "dataverse_json");
@@ -5227,12 +5240,13 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
         exportOaiDatacite.prettyPrint();
         exportOaiDatacite.then().assertThat()
                 .statusCode(OK.getStatusCode())
-                .body("resource.dates.date[0].@dateType", CoreMatchers.equalTo("Submitted"))
+                .body("resource.dates.date[0].@dateType", CoreMatchers.equalTo("Issued"))
                 .body("resource.dates.date[0]", CoreMatchers.equalTo("1999-12-31"))
-                // per 12294 version 1.0 is Available
-                .body("resource.dates.date[1].@dateType", CoreMatchers.equalTo("Issued"))
-                .body("resource.dates.date[1]", CoreMatchers.equalTo(today))
-                .body("resource.publicationYear", CoreMatchers.equalTo(currentYear));
+                .body("resource.dates.date[1].@dateType", CoreMatchers.equalTo("Submitted"))
+                .body("resource.dates.date[1]", CoreMatchers.equalTo("1999-12-31"))
+                // Per 13046 the release date of version 1.0 is not included as another "Issued" date
+                .body("resource.dates.date.size()", CoreMatchers.equalTo(2))
+                .body("resource.publicationYear", CoreMatchers.equalTo("1999"));
 
         Response exportDatasetOaiDc = UtilIT.exportDataset(datasetPid, "oai_dc", apiToken, true);
         exportDatasetOaiDc.prettyPrint();
@@ -5273,13 +5287,12 @@ createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverse1Alias, apiToken
         clearDateField.prettyPrint();
         clearDateField.then().assertThat().statusCode(OK.getStatusCode());
 
-        // Clearing not enough. You have to reexport because the previous date is cached.
-        Response rexport = UtilIT.reexportDatasetAllFormats(datasetPid);
-        rexport.prettyPrint();
-        rexport.then().assertThat().statusCode(OK.getStatusCode());
-
         String todayDate = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd"));
         Response exportPostClear = UtilIT.exportDataset(datasetPid, "oai_dc", apiToken, true);
+        // Clearing starts a reexport in the background. The previous date is cached until it is done.
+        for (int i = 0; i < 20 && !todayDate.equals(exportPostClear.xmlPath().getString("oai_dc.date")); i++) {
+            exportPostClear = UtilIT.exportDataset(datasetPid, "oai_dc", apiToken, true);
+        }
         exportPostClear.prettyPrint();
         exportPostClear.then().assertThat()
                 .body("oai_dc.type", equalTo("Dataset"))

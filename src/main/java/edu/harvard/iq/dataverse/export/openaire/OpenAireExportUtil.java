@@ -134,8 +134,7 @@ public class OpenAireExportUtil {
         }
 
         // 5, PublicationYear (M)
-        String publicationDate = datasetDto.getPublicationDate();
-        writePublicationYearElement(xmlw, version, publicationDate, language);
+        writePublicationYearElement(xmlw, version, language);
 
         // 6, Subject (with scheme sub-property)
         writeSubjectsElement(xmlw, version, language);
@@ -448,31 +447,11 @@ public class OpenAireExportUtil {
      * @param language current language value
      * @throws XMLStreamException
      */
-    public static void writePublicationYearElement(XMLStreamWriter xmlw, DatasetVersionDTO datasetVersionDTO, String publicationDate, String language) throws XMLStreamException {
-
-        // publicationYear
-        String distributionDate = dto2Primitive(datasetVersionDTO, DatasetFieldConstant.distributionDate);
-        //String publicationDate = datasetDto.getPublicationDate();
-        String depositDate = dto2Primitive(datasetVersionDTO, DatasetFieldConstant.dateOfDeposit);
-
-        int distributionYear = -1;
-        int publicationYear = -1;
-        int yearOfDeposit = -1;
-        int pubYear = 0;
-
-        if (distributionDate != null) {
-            distributionYear = Integer.parseInt(distributionDate.substring(0, 4));
-        }
-        if (publicationDate != null) {
-            publicationYear = Integer.parseInt(publicationDate.substring(0, 4));
-        }
-        if (depositDate != null) {
-            yearOfDeposit = Integer.parseInt(depositDate.substring(0, 4));
-        }
-
-        pubYear = Integer.max(Integer.max(distributionYear, publicationYear), yearOfDeposit);
-        if (pubYear > -1) {
-            writeFullElement(xmlw, null, "publicationYear", null, String.valueOf(pubYear), language);
+    public static void writePublicationYearElement(XMLStreamWriter xmlw, DatasetVersionDTO datasetVersionDTO, String language) throws XMLStreamException {
+        //per 13046 this is the citation year, as in the DataCite export
+        String citationYear = datasetVersionDTO.getCitationYear();
+        if (StringUtils.isNotBlank(citationYear)) {
+            writeFullElement(xmlw, null, "publicationYear", null, citationYear, language);
         }
     }
 
@@ -787,8 +766,7 @@ public class OpenAireExportUtil {
      */
     public static void writeDatesElement(XMLStreamWriter xmlw, DatasetVersionDTO datasetVersionDTO, String language) throws XMLStreamException {
         boolean date_check = false;
-        String dateOfDistribution = dto2Primitive(datasetVersionDTO, DatasetFieldConstant.distributionDate);
-        //per 12361 this should be the citation date if available
+        //per 12361 this should be the citation date
         //modified by embargo date if applicable
         String citationDate = datasetVersionDTO.getCitationDate();
         if (StringUtils.isNotBlank(citationDate)) {
@@ -796,12 +774,6 @@ public class OpenAireExportUtil {
             Map<String, String> date_map = new HashMap<String, String>();
             date_map.put("dateType", "Issued");
             writeFullElement(xmlw, null, "date", date_map, citationDate, language);
-        } else if (StringUtils.isNotBlank(dateOfDistribution)) {
-            date_check = writeOpenTag(xmlw, "dates", date_check);
-
-            Map<String, String> date_map = new HashMap<String, String>();
-            date_map.put("dateType", "Issued");
-            writeFullElement(xmlw, null, "date", date_map, dateOfDistribution, language);
         }
         // dates -> date with dateType attribute
 
@@ -824,14 +796,14 @@ public class OpenAireExportUtil {
         }
 
         String dateOfVersion = datasetVersionDTO.getReleaseTime();
-        //12294 set date type depending whether the version is republished
-         String   dateType = (datasetVersionDTO.getMinorVersionNumber() != null && datasetVersionDTO.getMinorVersionNumber() > 0 || (datasetVersionDTO.getVersionNumber() != null && datasetVersionDTO.getVersionNumber() > 1)) ? "Updated" : "Issued";
+        //12294 only write the release date if the version is republished
+        boolean isAnUpdate = datasetVersionDTO.getMinorVersionNumber() != null && datasetVersionDTO.getMinorVersionNumber() > 0 || (datasetVersionDTO.getVersionNumber() != null && datasetVersionDTO.getVersionNumber() > 1);
 
-        if (StringUtils.isNotBlank(dateOfVersion)) {
+        if (isAnUpdate && StringUtils.isNotBlank(dateOfVersion)) {
             date_check = writeOpenTag(xmlw, "dates", date_check);
 
             Map<String, String> date_map = new HashMap<String, String>();
-            date_map.put("dateType", dateType);
+            date_map.put("dateType", "Updated");
             writeFullElement(xmlw, null, "date", date_map, dateOfVersion.substring(0, 10), language);
         }
 

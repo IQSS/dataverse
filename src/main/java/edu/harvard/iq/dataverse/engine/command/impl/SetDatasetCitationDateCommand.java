@@ -49,6 +49,9 @@ public class SetDatasetCitationDateCommand extends AbstractCommand<Dataset>{
         boolean retVal = true;
         Dataset dataset = (Dataset) r;
 
+        // The cached exports still have the previous citation date:
+        ctxt.datasets().reExportDatasetAsync(dataset);
+
         ctxt.index().asyncIndexDataset(dataset, false);
 
         return retVal;
