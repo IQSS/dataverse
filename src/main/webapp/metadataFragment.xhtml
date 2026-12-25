@@ -6,6 +6,7 @@
                 xmlns:fn="http://java.sun.com/jsp/jstl/functions"
                 xmlns:p="http://primefaces.org/ui"
                 xmlns:o="http://omnifaces.org/ui"
+                xmlns:of="http://omnifaces.org/functions"
                 xmlns:jsf="http://xmlns.jcp.org/jsf">
                 <ui:param name="editBean" value="#{facesContext.viewRoot.viewId.contains('dataset') ? DatasetPage : (facesContext.viewRoot.viewId.contains('template') ? TemplatePage : null)}"/>
         <p:fragment>
@@ -300,12 +301,14 @@
                                                         <!-- Add / Remove buttons -->
                                                         <div class="col-xs-3 field-add-delete" jsf:rendered="#{dsf.datasetFieldType.allowMultiples and !dsf.datasetFieldType.controlledVocabulary}">
                                                             <p:commandLink title="#{bundle.add}"
+                                                                           ariaLabel="#{of:format1(bundle['addAnother.field'], dsf.datasetFieldType.localeTitle)}"
                                                                            styleClass="btn btn-default btn-sm bootstrap-button-tooltip #{dsf.datasetFieldType.compound ? 'compound-field-btn' : ''}"
                                                                            actionListener="#{dsf.addDatasetFieldValue(valCount.index + 1)}"
                                                                            update=":#{p:resolveClientIds('@id(editPrimitiveValueFragment)', view)}">
                                                                 <span class="glyphicon glyphicon-plus no-text"/>
                                                             </p:commandLink>
                                                             <p:commandLink title="#{bundle.delete}"
+                                                                           ariaLabel="#{of:format1(bundle['delete.field'], dsf.datasetFieldType.localeTitle)}"
                                                                            styleClass="btn btn-default btn-sm bootstrap-button-tooltip #{dsf.datasetFieldType.compound ? 'compound-field-btn' : ''}"
                                                                            rendered="#{dsf.datasetFieldValues.size() > 1}"
                                                                            actionListener="#{dsf.removeDatasetFieldValue(valCount.index)}"
@@ -490,12 +493,14 @@
                                                 </div>
                                                 <div class="col-sm-3 field-add-delete" jsf:rendered="#{dsf.datasetFieldType.allowMultiples and !dsf.datasetFieldType.controlledVocabulary}">
                                                     <p:commandLink title="#{bundle.add}"
+                                                                   ariaLabel="#{of:format1(bundle['addAnother.field'], dsf.datasetFieldType.localeTitle)}"
                                                                    styleClass="btn btn-default btn-sm bootstrap-button-tooltip #{dsf.datasetFieldType.compound ? 'compound-field-btn' : ''}"
                                                                    actionListener="#{dsf.addDatasetFieldCompoundValue(valCount.index + 1)}"   
                                                                    update=":#{p:resolveClientIds('@id(editCompoundValueFragment)', view)}">
                                                         <span class="glyphicon glyphicon-plus no-text"/>
                                                     </p:commandLink>
                                                     <p:commandLink title="#{bundle.delete}"
+                                                                   ariaLabel="#{of:format1(bundle['delete.field'], dsf.datasetFieldType.localeTitle)}"
                                                                    styleClass="btn btn-default btn-sm bootstrap-button-tooltip #{dsf.datasetFieldType.compound ? 'compound-field-btn' : ''}"
                                                                    rendered="#{dsf.datasetFieldCompoundValues.size() > 1}"
                                                                    actionListener="#{dsf.removeDatasetFieldCompoundValue(valCount.index)}"
