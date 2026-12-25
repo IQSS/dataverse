@@ -19,6 +19,7 @@ import java.util.logging.Logger;
 
 import static org.assertj.core.util.DateUtil.now;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
@@ -484,6 +485,199 @@ public class DatasetVersionDifferenceTest {
 
     }
 
+
+    @Test
+    public void testChangedLetterCase() {
+        DatasetFieldType title = initFieldType(1L, "title", DatasetFieldType.FieldType.TEXT, null);
+
+        DatasetVersionDifference diff = assertChanges(initField(title, "test"), initField(title, "Test"), 0, 0, 1);
+
+        JsonPath json = JsonPath.from(diff.compareVersionsAsJson().build().toString());
+        assertEquals("test", json.getString("metadataChanges[0].changed[0].oldValue"));
+        assertEquals("Test", json.getString("metadataChanges[0].changed[0].newValue"));
+    }
+
+    @Test
+    public void testChangedEmailIsReportedWithoutTheAddress() {
+        DatasetFieldType name = initFieldType(1L, "datasetContactName", DatasetFieldType.FieldType.TEXT, "#VALUE");
+        DatasetFieldType email = initFieldType(2L, "datasetContactEmail", DatasetFieldType.FieldType.EMAIL, "#EMAIL");
+        DatasetFieldType contact = initFieldType(3L, "datasetContact", DatasetFieldType.FieldType.NONE, null, name, email);
+        assertAddressIsHidden(assertChanges(
+                initCompoundField(contact, List.of(initField(name, "Finch, Fiona"), initField(email, "old@example.edu"))),
+                initCompoundField(contact, List.of(initField(name, "Finch, Fiona"), initField(email, "new@example.edu"))),
+                0, 0, 1));
+        // the only child field with a value
+        assertAddressIsHidden(assertChanges(
+                initCompoundField(contact, List.of(initField(email, "old@example.edu"))),
+                initCompoundField(contact, List.of(initField(email, "new@example.edu"))),
+                0, 0, 1));
+
+        DatasetFieldType primitiveEmail = initFieldType(4L, "email", DatasetFieldType.FieldType.EMAIL, "#EMAIL");
+        assertAddressIsHidden(assertChanges(
+                initField(primitiveEmail, "old@example.edu"), initField(primitiveEmail, "new@example.edu"), 0, 0, 1));
+    }
+
+    @Test
+    public void testChangesHiddenBySanitizing() {
+        DatasetFieldType text = initFieldType(1L, "text", DatasetFieldType.FieldType.TEXT, null);
+        assertChanges(initField(text, "a <b>bold</b> title"), initField(text, "a bold title"), 0, 0, 1);
+        assertChanges(initField(text, "x &lt; y"), initField(text, "x < y"), 0, 0, 1);
+
+        DatasetFieldType textbox = initFieldType(2L, "textbox", DatasetFieldType.FieldType.TEXTBOX, "#VALUE");
+        assertChanges(initField(textbox, "text <font color=\"red\">here</font>"), initField(textbox, "text here"), 0, 0, 1);
+
+        // white space is visible here
+        assertChanges(initField(textbox, "<pre>a\n  b</pre>"), initField(textbox, "<pre>a\nb</pre>"), 0, 0, 1);
+
+        DatasetFieldType description = initFieldType(3L, "description", DatasetFieldType.FieldType.NONE, null, textbox);
+        assertChanges(
+                initCompoundField(description, List.of(initField(textbox, "text <font color=\"red\">here</font>"))),
+                initCompoundField(description, List.of(initField(textbox, "text here"))),
+                0, 0, 1);
+    }
+
+    @Test
+    public void testChangedControlledVocabularyValue() {
+        DatasetFieldType subject = initFieldType(1L, "subject", DatasetFieldType.FieldType.TEXT, null);
+        subject.setAllowControlledVocabulary(true);
+
+        assertChanges(initField(subject, "Law"), initField(subject, "Physics"), 0, 0, 1);
+        assertChanges(initField(subject, "Law"), initField(subject, "Law", "Physics"), 1, 0, 0);
+        assertChanges(initField(subject, "Law", "Physics"), initField(subject, "Law", "Physics"), 0, 0, 0);
+    }
+
+    @Test
+    public void testValuesThatAreNotChanged() {
+        DatasetFieldType text = initFieldType(1L, "text", DatasetFieldType.FieldType.TEXT, null);
+        assertChanges(initField(text, "a title"), initField(text, "a title"), 0, 0, 0);
+        assertChanges(initField(text, "a title"), initField(text, " a  title\n"), 0, 0, 0);
+        assertChanges(initField(text, "a <b>bold</b> title"), initField(text, "a <b>bold</b> title"), 0, 0, 0);
+        assertChanges(initField(text), initField(text, ""), 0, 0, 0);
+        assertChanges(initField(text, (String) null), initField(text, " "), 0, 0, 0);
+        assertChanges(initField(text, ""), initField(text, DatasetField.NA_VALUE), 0, 0, 0);
+
+        DatasetFieldType textbox = initFieldType(2L, "textbox", DatasetFieldType.FieldType.TEXTBOX, null);
+        assertChanges(initField(textbox, "line 1\nline 2"), initField(textbox, "line 1\r\nline 2"), 0, 0, 0);
+
+        DatasetFieldType name = initFieldType(3L, "authorName", DatasetFieldType.FieldType.TEXT, "#VALUE");
+        DatasetFieldType affiliation = initFieldType(4L, "authorAffiliation", DatasetFieldType.FieldType.TEXT, "(#VALUE)");
+        DatasetFieldType author = initFieldType(5L, "author", DatasetFieldType.FieldType.NONE, null, name, affiliation);
+        // an empty child field is the same as a missing one
+        assertChanges(
+                initCompoundField(author, List.of(initField(name, "Finch, Fiona"))),
+                initCompoundField(author, List.of(initField(name, "Finch, Fiona "), initField(affiliation, ""))),
+                0, 0, 0);
+        assertChanges(
+                initCompoundField(author, List.of(initField(name, "Finch, Fiona"), initField(affiliation, "Birds Inc."))),
+                initCompoundField(author, List.of(initField(affiliation, "Birds Inc."), initField(name, "Finch, Fiona"))),
+                0, 0, 0);
+        assertChanges(
+                initCompoundField(author, List.of(initField(name, "Finch, Fiona")), List.of(initField(name, "Bird, Ben"))),
+                initCompoundField(author, List.of(initField(name, "Finch, Fiona")), List.of(initField(name, "Bird, Ben"))),
+                0, 0, 0);
+        assertChanges(
+                initCompoundField(author),
+                initCompoundField(author, List.of(initField(name, ""), initField(affiliation, ""))),
+                0, 0, 0);
+    }
+
+    @Test
+    public void testNumberOfChangedValues() {
+        DatasetFieldType text = initFieldType(1L, "text", DatasetFieldType.FieldType.TEXT, null);
+        assertChanges(initField(text, "a", "b", "c"), initField(text, "a", "B", "c"), 0, 0, 1);
+        assertChanges(initField(text, "a", "b"), initField(text, "a", "b", "c"), 1, 0, 0);
+        assertChanges(initField(text, "a", "b"), initField(text, "a"), 0, 1, 0);
+        assertChanges(initField(text, "a", "b"), initField(text, "b", "a"), 0, 0, 2);
+
+        DatasetFieldType name = initFieldType(2L, "authorName", DatasetFieldType.FieldType.TEXT, "#VALUE");
+        DatasetFieldType author = initFieldType(3L, "author", DatasetFieldType.FieldType.NONE, null, name);
+        List<DatasetField> fiona = List.of(initField(name, "Finch, Fiona"));
+        List<DatasetField> ben = List.of(initField(name, "Bird, Ben"));
+        List<DatasetField> amy = List.of(initField(name, "Crow, Amy"));
+        assertChanges(initCompoundField(author, fiona, ben), initCompoundField(author, amy, ben), 0, 0, 1);
+        assertChanges(initCompoundField(author, fiona), initCompoundField(author, fiona, ben), 1, 0, 0);
+        assertChanges(initCompoundField(author, fiona, ben), initCompoundField(author, fiona), 0, 1, 0);
+        assertChanges(initCompoundField(author, fiona), initCompoundField(author), 0, 1, 0);
+    }
+
+    /**
+     * Compares two versions that have only the given field, and checks the number of changes as well as
+     * {@link DatasetVersionDifference#getBlocksWithChanges}, which has to agree.
+     */
+    private DatasetVersionDifference assertChanges(DatasetField originalField, DatasetField newField,
+            int added, int deleted, int changed) {
+        Dataset dataset = new Dataset();
+        dataset.setIdentifier("FK2/BYM3IW");
+        DatasetVersion originalVersion = initDatasetVersion(1L, dataset, DatasetVersion.VersionState.RELEASED);
+        DatasetVersion newVersion = initDatasetVersion(2L, dataset, DatasetVersion.VersionState.DRAFT);
+        originalVersion.setFileMetadatas(new ArrayList<>());
+        newVersion.setFileMetadatas(new ArrayList<>());
+        originalVersion.getDatasetFields().add(originalField);
+        newVersion.getDatasetFields().add(newField);
+
+        DatasetVersionDifference diff = new DatasetVersionDifference(newVersion, originalVersion);
+
+        boolean isChanged = added + deleted + changed > 0;
+        assertEquals(isChanged ? 1 : 0, diff.getDetailDataByBlock().size());
+        assertEquals(isChanged ? 1 : 0, diff.getBlockDataForNote().size());
+        if (isChanged) {
+            DatasetVersionDifference.SummaryNote note = diff.getBlockDataForNote().get(0);
+            assertEquals(List.of(added, deleted, changed), List.of(note.getAdded(), note.getDeleted(), note.getChanged()));
+        }
+        assertEquals(isChanged, !DatasetVersionDifference.getBlocksWithChanges(newVersion, originalVersion).isEmpty());
+        return diff;
+    }
+
+    private void assertAddressIsHidden(DatasetVersionDifference diff) {
+        String output = diff.compareVersionsAsJson().build().toString()
+                + diff.getSummaryDifferenceAsJson().build()
+                + diff.getEditSummaryForLog();
+        for (DatasetField field : diff.getDetailDataByBlock().get(0).get(0)) {
+            // shown in the version differences popup
+            output += field.getDisplayValue() + field.getCompoundDisplayValue();
+        }
+        assertFalse(output.contains("example.edu"), output);
+    }
+
+    private DatasetFieldType initFieldType(Long id, String name, DatasetFieldType.FieldType fieldType,
+            String displayFormat, DatasetFieldType... children) {
+        MetadataBlock block = new MetadataBlock();
+        block.setId(1L);
+        block.setName("testMetadataBlock");
+        block.setDisplayName("testMetadataBlock");
+        DatasetFieldType type = new DatasetFieldType(name, fieldType, true);
+        type.setId(id);
+        type.setDisplayFormat(displayFormat);
+        type.setMetadataBlock(block);
+        type.setChildDatasetFieldTypes(List.of(children));
+        return type;
+    }
+
+    private DatasetField initField(DatasetFieldType type, String... values) {
+        DatasetField field = new DatasetField();
+        field.setDatasetFieldType(type);
+        for (String value : values) {
+            if (type.isControlledVocabulary()) {
+                field.getControlledVocabularyValues().add(new ControlledVocabularyValue(null, value, type));
+            } else {
+                field.getDatasetFieldValues().add(new DatasetFieldValue(field, value));
+            }
+        }
+        return field;
+    }
+
+    @SafeVarargs
+    private DatasetField initCompoundField(DatasetFieldType type, List<DatasetField>... values) {
+        DatasetField field = new DatasetField();
+        field.setDatasetFieldType(type);
+        for (List<DatasetField> children : values) {
+            DatasetFieldCompoundValue value = new DatasetFieldCompoundValue();
+            value.setParentDatasetField(field);
+            value.setChildDatasetFields(new ArrayList<>(children));
+            field.getDatasetFieldCompoundValues().add(value);
+        }
+        return field;
+    }
 
     private DatasetVersion initDatasetVersion(Long id, Dataset ds, DatasetVersion.VersionState vs) {
         DatasetVersion dv = new DatasetVersion();

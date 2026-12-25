@@ -69,13 +69,7 @@ public final class DatasetVersionDifference {
             for (DatasetField dsfn : newVersion.getDatasetFields()) {
                 if (dsfo.getDatasetFieldType().equals(dsfn.getDatasetFieldType())) {
                     deleted = false;
-                    if (dsfo.getDatasetFieldType().isPrimitive()) {
-                        if (!dsfo.getDatasetFieldType().getFieldType().equals("email")) {
-                            compareValues(dsfo, dsfn, false);
-                        }
-                    } else {
-                        compareValues(dsfo, dsfn, true);
-                    }
+                    compareValues(dsfo, dsfn);
                     break; //if found go to next dataset field
                 }
             }
@@ -399,73 +393,60 @@ public final class DatasetVersionDifference {
         return fileMetadataChanged;
     }
     
-    private void compareValues(DatasetField originalField, DatasetField newField, boolean compound) {
-        String originalValue = "";
-        String newValue = "";
-        int countOriginal = 0;
-        int countNew = 0;
-        int totalAdded = 0;
-        int totalDeleted = 0;
+    /**
+     * Returns the values of a field, without empty ones, in a form that can be compared to find changes. A compound
+     * value is a map from the names of its child fields to their values.
+     * The result can contain values that must not be shown, e.g. e-mail addresses, so only use it to compare.
+     */
+    private static List<Object> getComparableValues(DatasetField field) {
+        if (field.getDatasetFieldType().isPrimitive()) {
+            return getComparablePrimitiveValues(field);
+        }
+        List<Object> values = new ArrayList<>();
+        for (DatasetFieldCompoundValue compoundValue : field.getDatasetFieldCompoundValues()) {
+            Map<String, List<Object>> childValues = new HashMap<>();
+            for (DatasetField child : compoundValue.getChildDatasetFields()) {
+                List<Object> valuesOfChild = getComparablePrimitiveValues(child);
+                if (!valuesOfChild.isEmpty()) {
+                    childValues.put(child.getDatasetFieldType().getName(), valuesOfChild);
+                }
+            }
+            if (!childValues.isEmpty()) {
+                values.add(childValues);
+            }
+        }
+        return values;
+    }
+
+    /**
+     * Display values can hide a change, e.g. of an e-mail address or of markup that is removed. So the stored
+     * values are compared, except for differences in white space. The display values are compared as well, because
+     * white space can be visible, e.g. in preformatted text.
+     */
+    private static List<Object> getComparablePrimitiveValues(DatasetField field) {
+        if (field.getDatasetFieldValues().isEmpty()) {
+            // controlled vocabulary: these values do not depend on the language
+            return new ArrayList<>(field.getValues_nondisplay());
+        }
+        List<Object> values = new ArrayList<>();
+        for (DatasetFieldValue value : field.getDatasetFieldValues()) {
+            if (!StringUtils.isBlank(value.getValue()) && !DatasetField.NA_VALUE.equals(value.getValue())) {
+                values.add(List.of(StringUtils.normalizeSpace(value.getValue()), value.getDisplayValue().trim()));
+            }
+        }
+        return values;
+    }
+
+    private void compareValues(DatasetField originalField, DatasetField newField) {
+        List<Object> originalValues = getComparableValues(originalField);
+        List<Object> newValues = getComparableValues(newField);
+        int totalAdded = Math.max(newValues.size() - originalValues.size(), 0);
+        int totalDeleted = Math.max(originalValues.size() - newValues.size(), 0);
         int totalChanged = 0;
-        int loopIndex = 0;
-
-        if (compound) {
-            for (DatasetFieldCompoundValue datasetFieldCompoundValueOriginal : originalField.getDatasetFieldCompoundValues()) {
-                if (newField.getDatasetFieldCompoundValues().size() >= loopIndex + 1) {
-                    for (DatasetField dsfo : datasetFieldCompoundValueOriginal.getChildDatasetFields()) {
-                        if (!dsfo.getDisplayValue().isEmpty()) {
-                            originalValue += dsfo.getDisplayValue() + ", ";
-                        }
-                    }
-                    for (DatasetField dsfn : newField.getDatasetFieldCompoundValues().get(loopIndex).getChildDatasetFields()) {
-                        if (!dsfn.getDisplayValue().isEmpty()) {
-                            newValue += dsfn.getDisplayValue() + ", ";
-                        }
-                    }
-                    if (originalValue.isEmpty() && !newValue.isEmpty()) {
-                        totalAdded++;
-                    } else if (!newValue.isEmpty() && !originalValue.trim().equals(newValue.trim())) {
-                        totalChanged++;
-                    }
-                }
-                loopIndex++;
+        for (int i = 0; i < Math.min(originalValues.size(), newValues.size()); i++) {
+            if (!originalValues.get(i).equals(newValues.get(i))) {
+                totalChanged++;
             }
-            countNew = newField.getDatasetFieldCompoundValues().size();
-            countOriginal = originalField.getDatasetFieldCompoundValues().size();
-        } else {
-            int index = 0;
-            for (String valString : originalField.getValues()) {
-                if (valString != null && !valString.isEmpty()) {
-                    countOriginal++;
-                }
-            }
-            for (String valString : newField.getValues()) {
-                if (valString != null && !valString.isEmpty()) {
-                    countNew++;
-                }
-            }
-            String nString = "";
-            originalValue = originalField.getDisplayValue();
-            newValue = newField.getDisplayValue();
-            for (String oString : originalField.getValues()) {
-                if (newField.getValues().size() >= (index + 1)) {
-                    nString = newField.getValues().get(index);
-                }
-                if (nString != null && oString != null && !oString.trim().equals(nString.trim())) {
-                    totalChanged++;
-                }
-            }
-            if (originalValue.equalsIgnoreCase(newValue)) {
-                totalChanged = 0;
-            }
-        }
-        
-        if (countNew > countOriginal) {
-            totalAdded = countNew - countOriginal;
-        }
-
-        if (countOriginal > countNew) {
-            totalDeleted = countOriginal - countNew;
         }
         if ((totalAdded + totalDeleted + totalChanged) > 0) {
             if (originalField.getDatasetFieldType().isDisplayOnCreate()) {
@@ -1620,16 +1601,9 @@ public final class DatasetVersionDifference {
                         deleted = false;
                         if (!changedBlockSet.contains(dsfo.getDatasetFieldType().getMetadataBlock())) {
                             logger.fine("Checking " + dsfo.getDatasetFieldType().getName());
-                            if (dsfo.getDatasetFieldType().isPrimitive()) {
-                                if (fieldsAreDifferent(dsfo, dsfn, false)) {
-                                    logger.fine("Adding block for " + dsfo.getDatasetFieldType().getName());
-                                    changedBlockSet.add(dsfo.getDatasetFieldType().getMetadataBlock());
-                                }
-                            } else {
-                                if (fieldsAreDifferent(dsfo, dsfn, true)) {
-                                    logger.fine("Adding block for " + dsfo.getDatasetFieldType().getName());
-                                    changedBlockSet.add(dsfo.getDatasetFieldType().getMetadataBlock());
-                                }
+                            if (!getComparableValues(dsfo).equals(getComparableValues(dsfn))) {
+                                logger.fine("Adding block for " + dsfo.getDatasetFieldType().getName());
+                                changedBlockSet.add(dsfo.getDatasetFieldType().getMetadataBlock());
                             }
                         }
                         dsfnIter.remove();
@@ -1652,42 +1626,6 @@ public final class DatasetVersionDifference {
             }
         }
         return changedBlockSet;
-    }
-
-    private static boolean fieldsAreDifferent(DatasetField originalField, DatasetField newField, boolean compound) {
-        String originalValue = "";
-        String newValue = "";
-
-        if (compound) {
-            for (DatasetFieldCompoundValue datasetFieldCompoundValueOriginal : originalField
-                    .getDatasetFieldCompoundValues()) {
-                int loopIndex = 0;
-                if (newField.getDatasetFieldCompoundValues().size() >= loopIndex + 1) {
-                    for (DatasetField dsfo : datasetFieldCompoundValueOriginal.getChildDatasetFields()) {
-                        if (!dsfo.getDisplayValue().isEmpty()) {
-                            originalValue += dsfo.getDisplayValue() + ", ";
-                        }
-                    }
-                    for (DatasetField dsfn : newField.getDatasetFieldCompoundValues().get(loopIndex)
-                            .getChildDatasetFields()) {
-                        if (!dsfn.getDisplayValue().isEmpty()) {
-                            newValue += dsfn.getDisplayValue() + ", ";
-                        }
-                    }
-                    if (!originalValue.trim().equals(newValue.trim())) {
-                        return true;
-                    }
-                }
-                loopIndex++;
-            }
-        } else {
-            originalValue = originalField.getDisplayValue();
-            newValue = newField.getDisplayValue();
-            if (!originalValue.equalsIgnoreCase(newValue)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     List<FileMetadata> getChangedVariableMetadata() {
