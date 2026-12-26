@@ -540,10 +540,7 @@ a.facetLink.facetSelected span.glyphicon-remove {vertical-align:text-top; margin
 #my_data_filter_column div.checkbox.facetSelected label, #my_data_filter_column  div.checkbox label.facetSelected {font-weight: bold;}
 #my_data_filter_column div.checkbox label.facetSelected:hover {color: #23527c;}
 
-table.ui-panelgrid.facetsMoreLess {width:100%;}
-table.ui-panelgrid.facetsMoreLess tr.ui-widget-content {border:0;}
-table.ui-panelgrid.facetsMoreLess td {width:50%; border:0;}
-table.ui-panelgrid.facetsMoreLess td:last-child {text-align:right;}
+div[id$='facetCategoryList'] div li div.facetsMoreLess {display:flex; justify-content:space-between; padding:4px 10px;}
 
 #dv-main div.emptyResults.bg-warning {background:#FCF8F2; padding:.5em 1em;}
 #resultsFacetsTopBlock {margin-bottom:.5em;}
