@@ -36,7 +36,7 @@ iframe {
 a.navbar-brand, a.navbar-brand:hover {
     color:#C55B28 !important;
     height: 50px;
-    background: rgba(0, 0, 0, 0) url("../_static/images/dataverseicon.png") no-repeat scroll 0 8px;
+    background: rgba(0, 0, 0, 0) url("../_static/Dataverse_brand_icon.svg") no-repeat scroll 5px 9px / auto 28px;
     line-height: 20px;
     padding-left: 26px;
 }
