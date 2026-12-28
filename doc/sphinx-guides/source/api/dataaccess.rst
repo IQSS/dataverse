@@ -25,6 +25,8 @@ In the curl example below, the flags ``-O`` and ``-J`` are used. When there are 
 
 Please note that in addition to the files from dataset, an additional file call "MANIFEST.TXT" will be included in the zipped bundle. It has additional information about the files.
 
+Files that have been erased (see :doc:`/admin/file-erasure`) are left out of the zipped bundle. In that case, an additional file called "WARNINGS.TXT" is included, which lists the erased files. If all files have been erased, the API returns ``410 Gone``.
+
 There are two forms of the "download by dataset" API, a basic form and one that supports dataset versions.
 
 .. _basic-download-by-dataset:
@@ -210,6 +212,8 @@ Alternate Form: POST to ``/api/access/datafiles`` with a ``fileIds`` input field
 Returns the files listed, zipped. As of v6.7 the name of the zipped bundle will be based on the persistent identifier of the parent dataset, for example, ``doi-10.70122-fk2-xxyyzz.zip``; in prior versions the file name was ``dataverse_files.zip`` in all cases).
 
 .. note:: If the request can only be completed partially - if only *some* of the requested files can be served (because of the permissions and/or size restrictions), the file MANIFEST.TXT included in the zipped bundle will have entries specifying the reasons the missing files could not be downloaded. IN THE FUTURE the API will return a 207 status code to indicate that the result was a partial success. (As of writing this - v.4.11 - this hasn't been implemented yet)
+
+.. note:: Files that have been erased (see :doc:`/admin/file-erasure`) are not included in the zipped bundle. Instead, they are listed in an additional file called WARNINGS.TXT. If all requested files have been erased, the API returns ``410 Gone``.
 
 .. note:: If any of the datafiles have the ``DirectoryLabel`` attributes in the corresponding ``FileMetadata`` entries, these will be added as folders to the Zip archive, and the files will be placed in them accordingly. 
 

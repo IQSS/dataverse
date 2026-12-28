@@ -5,6 +5,8 @@ import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import edu.harvard.iq.dataverse.*;
 import edu.harvard.iq.dataverse.api.auth.AuthRequired;
+import edu.harvard.iq.dataverse.dataaccess.DataAccess;
+import edu.harvard.iq.dataverse.dataaccess.StorageIO;
 import edu.harvard.iq.dataverse.authorization.Permission;
 import edu.harvard.iq.dataverse.authorization.users.ApiToken;
 import edu.harvard.iq.dataverse.authorization.users.AuthenticatedUser;
@@ -19,6 +21,7 @@ import edu.harvard.iq.dataverse.engine.command.exception.CommandException;
 import edu.harvard.iq.dataverse.engine.command.exception.IllegalCommandException;
 import edu.harvard.iq.dataverse.engine.command.impl.*;
 import edu.harvard.iq.dataverse.export.ExportService;
+import edu.harvard.iq.dataverse.util.*;
 import edu.harvard.iq.dataverse.util.json.JsonParseException;
 import io.gdcc.spi.export.ExportException;
 import edu.harvard.iq.dataverse.externaltools.ExternalTool;
@@ -29,11 +32,6 @@ import edu.harvard.iq.dataverse.ingest.IngestServiceBean;
 import edu.harvard.iq.dataverse.ingest.IngestUtil;
 import edu.harvard.iq.dataverse.makedatacount.MakeDataCountLoggingServiceBean;
 import edu.harvard.iq.dataverse.settings.SettingsServiceBean;
-import edu.harvard.iq.dataverse.util.BundleUtil;
-import edu.harvard.iq.dataverse.util.FileUtil;
-import edu.harvard.iq.dataverse.util.StringUtil;
-import edu.harvard.iq.dataverse.util.SystemConfig;
-import edu.harvard.iq.dataverse.util.URLTokenUtil;
 
 import static edu.harvard.iq.dataverse.api.ApiConstants.*;
 import static edu.harvard.iq.dataverse.api.Datasets.handleVersion;
@@ -43,8 +41,11 @@ import edu.harvard.iq.dataverse.util.json.NullSafeJsonBuilder;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Date;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -61,6 +62,7 @@ import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.Response.Status;
 
 import static edu.harvard.iq.dataverse.util.json.JsonPrinter.*;
 import static jakarta.ws.rs.core.Response.Status.BAD_REQUEST;
@@ -218,7 +220,7 @@ public class Files extends AbstractApiBean {
     /**
      * Replace an Existing File 
      * 
-     * @param datasetId
+     * @param fileIdOrPersistentId
      * @param testFileInputStream
      * @param contentDispositionHeader
      * @param formDataBodyPart
@@ -354,8 +356,8 @@ public class Files extends AbstractApiBean {
 
             try {
                 msgt("as String: " + addFileHelper.getSuccessResult());
-                /**
-                 * @todo We need a consistent, sane way to communicate a human
+                /*
+                  @todo We need a consistent, sane way to communicate a human
                  * readable message to an API client suitable for human
                  * consumption. Imagine if the UI were built in Angular or React
                  * and we want to return a message from the API as-is to the
@@ -378,7 +380,7 @@ public class Files extends AbstractApiBean {
     /**
      * Delete an Existing File 
      * 
-     * @param id file ID or peristent ID
+     * @param fileIdOrPersistentId file ID or peristent ID
      */
     @DELETE
     @AuthRequired
@@ -427,7 +429,188 @@ public class Files extends AbstractApiBean {
 
         return ok(deletePhysicalFile);
     }
-    
+
+    /**
+     * Erase a published file's physical content from storage while retaining
+     * the DataFile database record with audit metadata.
+     *
+     * Uses a two-token confirmation flow to prevent accidental erasure:
+     * 1. First request without token returns 202 with a confirmation token
+     * 2. Second request with the token performs the actual erasure
+     *
+     * For files on stores not accessible by Dataverse (RemoteOverlay, non-S3 Globus),
+     * the initial response indicates that manual deletion is required. The admin must
+     * delete the file manually and then call back with both the confirmationToken and
+     * manuallyErased=true to complete the erasure. The erasure does not proceed until
+     * the admin confirms the main file is deleted.
+     *
+     * @param fileIdOrPersistentId file ID or persistent ID
+     * @param jsonBody JSON body with reason and optional confirmationToken and manuallyErased
+     */
+    @POST
+    @AuthRequired
+    @Path("{id}/erase")
+    @Consumes(MediaType.APPLICATION_JSON)
+    @Operation(summary = "Erase a published file",
+            description = "Erases a published data file's physical content from storage while retaining the DataFile database record with audit metadata. Requires superuser. Uses two-token confirmation flow.")
+    public Response eraseFileInDataset(@Context ContainerRequestContext crc,
+                                        @Parameter(description = "Data file fileIdOrPersistentId or persistent identifier.", required = true)
+                                        @PathParam("id") String fileIdOrPersistentId,
+                                        @RequestBody(description = "JSON object with reason and optional confirmationToken and manuallyErased.")
+                                        String jsonBody) {
+        // (1) Get the user from the API key and create request
+        User authUser = getRequestUser(crc);
+        DataverseRequest dvRequest = createDataverseRequest(authUser);
+
+        // (2) Check superuser early — before any other validation or token generation
+        if (!(authUser instanceof AuthenticatedUser) || !((AuthenticatedUser) authUser).isSuperuser()) {
+            return error(Status.FORBIDDEN, "Erase can only be called by superusers.");
+        }
+
+        // (3) Parse JSON body
+        String reason = null;
+        String confirmationToken = null;
+        boolean manuallyErased = false;
+        if (jsonBody != null && !jsonBody.isEmpty()) {
+            try {
+                jakarta.json.JsonObject jsonObj = JsonUtil.getJsonObject(jsonBody);
+                if (jsonObj.containsKey("reason") && jsonObj.get("reason").getValueType() != jakarta.json.JsonValue.ValueType.NULL) {
+                    reason = jsonObj.getString("reason");
+                }
+                if (jsonObj.containsKey("confirmationToken") && jsonObj.get("confirmationToken").getValueType() != jakarta.json.JsonValue.ValueType.NULL) {
+                    confirmationToken = jsonObj.getString("confirmationToken");
+                }
+                if (jsonObj.containsKey("manuallyErased") && jsonObj.get("manuallyErased").getValueType() != jakarta.json.JsonValue.ValueType.NULL) {
+                    manuallyErased = jsonObj.getBoolean("manuallyErased");
+                }
+            } catch (jakarta.json.JsonException e) {
+                return error(BAD_REQUEST, "Invalid JSON body.");
+            }
+        }
+
+        // (4) Find the data file
+        DataFile dataFile;
+        try {
+            dataFile = findDataFileOrDie(fileIdOrPersistentId);
+        } catch (WrappedResponse wr) {
+            return wr.getResponse();
+        }
+
+        // (5) Check if already erased. If the content could not be deleted, the request may be repeated.
+        if (dataFile.getFileErasure() != null && !dataFile.getFileErasure().isDeletionPending()) {
+            return error(Status.GONE, "File has already been erased.");
+        }
+
+        // (6) Validate reason is provided
+        if (reason == null || reason.trim().isEmpty()) {
+            return error(BAD_REQUEST, "A reason is required for erasure. Provide it in the JSON body as {\"reason\": \"...\"}");
+        }
+
+        // (7) Check that the file can be erased, before a token is issued or used
+        if (!dataFile.isReleased()) {
+            return error(BAD_REQUEST, "Cannot erase file: the DataFile has not been published. Use delete for draft-only files.");
+        }
+        if (dataFile.isHarvested()) {
+            return error(BAD_REQUEST, "Cannot erase harvested files. Erasure is not supported on harvested datasets.");
+        }
+
+        // (8) If token provided, perform the erasure
+        if (confirmationToken != null && !confirmationToken.isEmpty()) {
+            return performFileErasure(dvRequest, dataFile, reason, confirmationToken, manuallyErased);
+        }
+
+        // (9) No token - return 202 with confirmation token
+        String token = erasureConfirmationTokens.issue(dataFile.getId(), ((AuthenticatedUser) authUser).getId());
+
+        // Determine if manual deletion is required for this file
+        boolean manualDeletionRequired = !StorageIO.isDataverseWritable(
+                DataAccess.getStorageDriverFromIdentifier(dataFile.getStorageIdentifier()));
+
+        JsonObjectBuilder responseBuilder = JsonUtil.createObjectBuilder()
+                .add("status", "confirmation_required")
+                .add("confirmationToken", token)
+                .add("tokenExpiresInSeconds", ErasureConfirmationTokens.TIME_TO_LIVE.toSeconds())
+                .add("fileId", dataFile.getId());
+        if (dataFile.getGlobalId() != null) {
+            responseBuilder.add("persistentId", dataFile.getGlobalId().asString());
+        }
+        if (manualDeletionRequired) {
+            responseBuilder.add("message", "This file is stored on a location not directly accessible by Dataverse. Please delete the main file manually, then send another POST request with both the confirmationToken and manuallyErased=true to complete the erasure.");
+        } else {
+            responseBuilder.add("message", "To complete the erasure, send another POST request with the confirmationToken included.");
+        }
+
+        // Not 200, as nothing has been erased yet
+        return Response.accepted(JsonUtil.createObjectBuilder()
+                .add(ApiConstants.STATUS_FIELD, ApiConstants.STATUS_OK)
+                .add(ApiConstants.DATA_FIELD, responseBuilder)
+                .build()).type(MediaType.APPLICATION_JSON).build();
+    }
+
+    private static final ErasureConfirmationTokens erasureConfirmationTokens = new ErasureConfirmationTokens(Clock.systemUTC());
+
+    /**
+     * Perform the actual file erasure after token confirmation.
+     *
+     * For files on stores accessible by Dataverse, the erasure proceeds immediately.
+     * For files on inaccessible stores, the admin must have manually deleted the file
+     * and set manuallyErased=true in the request; otherwise the request is rejected.
+     */
+    private Response performFileErasure(DataverseRequest dvRequest, DataFile dataFile, String reason,
+                                        String confirmationToken, boolean manuallyErased) {
+        // Check if manual deletion is required for this file
+        boolean manualDeletionRequired = !StorageIO.isDataverseWritable(
+                DataAccess.getStorageDriverFromIdentifier(dataFile.getStorageIdentifier()));
+
+        // If manual deletion is required, the admin must confirm they've deleted the file
+        if (manualDeletionRequired && !manuallyErased) {
+            return error(BAD_REQUEST, "This file is stored on a location not directly accessible by Dataverse. Please delete the main file manually, then send another POST request with both the confirmationToken and manuallyErased=true.");
+        }
+
+        // Use up the token, which must have been issued to this user for this file
+        if (!erasureConfirmationTokens.consume(confirmationToken, dataFile.getId(), dvRequest.getAuthenticatedUser().getId())) {
+            return error(BAD_REQUEST, "Invalid or expired confirmation token. Please request a new one.");
+        }
+
+        // Execute the erasure command
+        try {
+            // If the erasure was recorded by an earlier request, only the deletion of the content remains to be done
+            if (dataFile.getFileErasure() == null) {
+                EraseDataFileCommand cmd = new EraseDataFileCommand(dataFile, dvRequest, reason, manualDeletionRequired);
+                commandEngine.submit(cmd);
+            }
+
+            // Delete the content, now that the record of the erasure has been committed
+            try {
+                fileService.finalizeFileErasure(dataFile.getId());
+            } catch (IOException | RuntimeException ex) {
+                logger.log(Level.SEVERE, "Could not delete the content of erased file " + dataFile.getId(), ex);
+                return error(Status.INTERNAL_SERVER_ERROR, "The erasure has been recorded and the file is no longer accessible, but its content could not be deleted from storage. Repeat the erasure request to try again.");
+            }
+
+            // Build response
+            JsonObjectBuilder responseBuilder = JsonUtil.createObjectBuilder()
+                    .add("status", "erased")
+                    .add("fileId", dataFile.getId());
+            if (dataFile.getGlobalId() != null) {
+                responseBuilder.add("persistentId", dataFile.getGlobalId().asString());
+            }
+            if (manualDeletionRequired) {
+                responseBuilder.add("note", "File erased. The main file was deleted manually by the admin. Auxiliary files have been removed.");
+            }
+
+            return ok(responseBuilder.build());
+
+        } catch (CommandException ex) {
+            logger.log(Level.SEVERE, "Erasure command failed for file " + dataFile.getId(), ex);
+            // Messages are explicitly meant for the end user
+            return error(BAD_REQUEST, "Erasure failed: " + ex.getMessage());
+        } catch (Exception ex) {
+            logger.log(Level.SEVERE, "Erasure failed for file " + dataFile.getId(), ex);
+            return error(Status.INTERNAL_SERVER_ERROR, "Erasure failed.");
+        }
+    }
+
     //Much of this code is taken from the replace command, 
     //simplified as we aren't actually switching files
     @POST
@@ -1002,13 +1185,13 @@ public class Files extends AbstractApiBean {
             }
 
             // Get the best available file metadata
-            // We will use the latest published, if it is a published file. 
-            // Otherwise we'll try to look up a draft. If this is an 
-            // unpublished draft file, the permission logic below will check 
+            // We will use the latest published, if it is a published file.
+            // Otherwise we'll try to look up a draft. If this is an
+            // unpublished draft file, the permission logic below will check
             // whether this user is allowed to see it.
-            // @todo if we determine that it is important, for the author or 
+            // @todo if we determine that it is important, for the author or
             // privileged user to be able to run previewers with draft filemetadata
-            // info, this can be addressed by either additional logic here or by 
+            // info, this can be addressed by either additional logic here or by
             // adding an explicit filemetadata_id parameter to this API.
             FileMetadata fileMetadata;
             try {
@@ -1338,5 +1521,63 @@ public class Files extends AbstractApiBean {
         } catch (WrappedResponse ex) {
             return ex.getResponse();
         }
+    }
+
+    @GET
+    @AuthRequired
+    @Path("/erasedFiles")
+    @Produces({ MediaType.APPLICATION_JSON, "text/csv" })
+    @Operation(summary = "List all erased files",
+            description = "Returns all erased files with their FileErasure details, optionally filtered by a date range. Superusers only. Returns JSON by default; use Accept: text/csv for CSV.")
+    public Response listErasedFiles(@Context ContainerRequestContext crc,
+                                    @Parameter(description = "Start date filter (inclusive). Format: yyyy-MM-dd, yyyy-MM, or yyyy.")
+                                    @QueryParam("startDate") String startDate,
+                                    @Parameter(description = "End date filter (inclusive). Format: yyyy-MM-dd, yyyy-MM, or yyyy.")
+                                    @QueryParam("endDate") String endDate,
+                                    @Context HttpHeaders headers) {
+        try {
+            AuthenticatedUser user = getRequestAuthenticatedUserOrDie(crc);
+            if (!user.isSuperuser()) {
+                return error(Response.Status.FORBIDDEN, "Superusers only.");
+            }
+        } catch (WrappedResponse wr) {
+            return wr.getResponse();
+        }
+
+        Date start = null;
+        Date end = null;
+        if (startDate != null && !startDate.isEmpty()) {
+            start = DateUtil.parseDate(startDate);
+            if (start == null) {
+                return error(Response.Status.BAD_REQUEST, "Invalid startDate format. Use yyyy-MM-dd, yyyy-MM, or yyyy.");
+            }
+        }
+        if (endDate != null && !endDate.isEmpty()) {
+            end = DateUtil.parseEndDate(endDate);
+            if (end == null) {
+                return error(Response.Status.BAD_REQUEST, "Invalid endDate format. Use yyyy-MM-dd, yyyy-MM, or yyyy.");
+            }
+        }
+
+        String jpql = buildErasedFilesJpql(null, start, end);
+        jakarta.persistence.Query query = em.createQuery(jpql);
+        setErasedFilesQueryParams(query, start, end);
+
+        List<FileErasure> erasedFiles = query.getResultList();
+
+        List<MediaType> acceptedTypes = headers.getAcceptableMediaTypes();
+        boolean wantJson = acceptedTypes.stream()
+                .anyMatch(mt -> mt.toString().equals(MediaType.APPLICATION_JSON) || mt.toString().equals("*/*"));
+
+        // Default to JSON when no specific type is requested
+        if (wantJson && !acceptedTypes.stream().anyMatch(mt -> mt.toString().equals("text/csv"))) {
+            return ok(toErasedFilesJsonArray(erasedFiles));
+        }
+        String filename = buildErasedFilesCsvFilename(start, end, null);
+        return Response.ok()
+                .entity(toErasedFilesCsvString(erasedFiles, start, end, null))
+                .type("text/csv")
+                .header("Content-Disposition", "attachment; filename=" + filename)
+                .build();
     }
 }

@@ -19,6 +19,8 @@ import java.util.Map.Entry;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+import edu.harvard.iq.dataverse.util.FileUtil;
+import edu.harvard.iq.dataverse.util.StringUtil;
 import edu.harvard.iq.dataverse.util.json.JsonUtil;
 import jakarta.json.Json;
 import jakarta.json.JsonArray;
@@ -50,6 +52,7 @@ public class OREMap {
     //NOTE: Update this value whenever the output of this class is changed
     private static final String DATAVERSE_ORE_FORMAT_VERSION = "Dataverse OREMap Format v1.0.4";
     //v1.0.1 - added versionNote
+    //v1.0.4 - erased files are included in aggregates without content links
     private static final String DATAVERSE_SOFTWARE_NAME = "Dataverse";
     private static final String DATAVERSE_SOFTWARE_URL = "https://github.com/iqss/dataverse";
     
@@ -182,117 +185,9 @@ public class OREMap {
         if (!aggregationOnly) {
 
             for (FileMetadata fmd : version.getFileMetadatas()) {
-                DataFile df = fmd.getDataFile();
-                JsonObjectBuilder aggRes = JsonUtil.createObjectBuilder();
-
-                if (fmd.getDescription() != null) {
-                    aggRes.add(JsonLDTerm.schemaOrg("description").getLabel(), fmd.getDescription());
-                } else {
-                    addIfNotNull(aggRes, JsonLDTerm.schemaOrg("description"), df.getDescription());
-                }
-                String fileName = fmd.getLabel();// "label" is the filename
-                long fileSize = df.getFilesize();
-                String mimeType = df.getContentType();
-                String currentIngestedName = null;
-                boolean ingested = df.getOriginalFileName(fmd) != null
-                        || df.getOriginalFileSize() != null || df.getOriginalFileFormat() != null;
-                if(ingested) {
-                    if(df.getOriginalFileName(fmd) != null) {
-                        currentIngestedName= fileName;
-                        fileName = df.getOriginalFileName(fmd);
-                    } else {
-                        logger.warning("Missing Original file name for id: " + df.getId());
-                    }
-                    if(df.getOriginalFileSize()!=null) {
-                        fileSize = df.getOriginalFileSize();
-                    } else {
-                        logger.warning("Missing Original file size for id: " + df.getId());
-                    }
-                    if(df.getOriginalFileFormat()!=null) {
-                        mimeType = df.getOriginalFileFormat();
-                    } else {
-                        logger.warning("Missing Original file format for id: " + df.getId());
-                    }
-
-                    
-                }
-                addIfNotNull(aggRes, JsonLDTerm.schemaOrg("name"), fileName); 
-                addIfNotNull(aggRes, JsonLDTerm.restricted, fmd.isRestricted());
-                Embargo embargo=df.getEmbargo(); 
-                if(embargo!=null) {
-                    String date = embargo.getFormattedDateAvailable();
-                    String reason= embargo.getReason();
-                    JsonObjectBuilder embargoObject = JsonUtil.createObjectBuilder();
-                    embargoObject.add(JsonLDTerm.DVCore("dateAvailable").getLabel(), date);
-                    if(reason!=null) {
-                        embargoObject.add(JsonLDTerm.DVCore("reason").getLabel(), reason);
-                    }
-                    aggRes.add(JsonLDTerm.DVCore("embargoed").getLabel(), embargoObject);
-                }
-                Retention retention = df.getRetention();
-                if(retention!=null) {
-                    String date = retention.getFormattedDateUnavailable();
-                    String reason= retention.getReason();
-                    JsonObjectBuilder retentionObject = JsonUtil.createObjectBuilder();
-                    retentionObject.add(JsonLDTerm.DVCore("dateUnavailable").getLabel(), date);
-                    if(reason!=null) {
-                        retentionObject.add(JsonLDTerm.DVCore("reason").getLabel(), reason);
-                    }
-                    aggRes.add(JsonLDTerm.DVCore("retained").getLabel(), retentionObject);
-                }
-                addIfNotNull(aggRes, JsonLDTerm.directoryLabel, fmd.getDirectoryLabel());
-                addIfNotNull(aggRes, JsonLDTerm.schemaOrg("version"), fmd.getVersion());
-                addIfNotNull(aggRes, JsonLDTerm.datasetVersionId, fmd.getDatasetVersion().getId());
-                JsonArray catArray = null;
-                if (fmd != null) {
-                    List<String> categories = fmd.getCategoriesByName();
-                    if (categories.size() > 0) {
-                        JsonArrayBuilder jab = JsonUtil.createArrayBuilder();
-                        for (String s : categories) {
-                            jab.add(s);
-                        }
-                        catArray = jab.build();
-                    }
-                }
-                addIfNotNull(aggRes, JsonLDTerm.categories, catArray);
-                // File DOI if it exists
-                String fileId = null;
-                String fileSameAs = null;
-                if (df.getGlobalId()!=null) {
-                    fileId = df.getGlobalId().asString();
-                    fileSameAs = SystemConfig.getDataverseSiteUrlStatic()
-                            + "/api/access/datafile/:persistentId?persistentId=" + fileId + (ingested ? "&format=original":"");
-                } else {
-                    fileId = SystemConfig.getDataverseSiteUrlStatic() + "/file.xhtml?fileId=" + df.getId();
-                    fileSameAs = SystemConfig.getDataverseSiteUrlStatic() + "/api/access/datafile/" + df.getId() + (ingested ? "?format=original":"");
-                }
-                aggRes.add("@id", fileId);
-                aggRes.add(JsonLDTerm.schemaOrg("sameAs").getLabel(), fileSameAs);
-                fileArray.add(fileId);
-
-                aggRes.add("@type", JsonLDTerm.ore("AggregatedResource").getLabel());
-                addIfNotNull(aggRes, JsonLDTerm.schemaOrg("fileFormat"), mimeType);
-                addIfNotNull(aggRes, JsonLDTerm.filesize, fileSize);
-                addIfNotNull(aggRes, JsonLDTerm.storageIdentifier, df.getStorageIdentifier());
-                addIfNotNull(aggRes, JsonLDTerm.currentIngestedName, currentIngestedName);
-                addIfNotNull(aggRes, JsonLDTerm.UNF, df.getUnf());
-                addIfNotNull(aggRes, JsonLDTerm.rootDataFileId, df.getRootDataFileId());
-                addIfNotNull(aggRes, JsonLDTerm.previousDataFileId, df.getPreviousDataFileId());
-                JsonObject checksum = null;
-                // Add checksum. RDA recommends SHA-512
-                if (df.getChecksumType() != null && df.getChecksumValue() != null) {
-                    checksum = JsonUtil.createObjectBuilder().add("@type", df.getChecksumType().toUri())
-                            .add("@value", df.getChecksumValue()).build();
-                    aggRes.add(JsonLDTerm.checksum.getLabel(), checksum);
-                }
-                JsonArray tabTags = null;
-                JsonArrayBuilder jab = JsonPrinter.getTabularFileTags(df);
-                if (jab != null) {
-                    tabTags = jab.build();
-                }
-                addIfNotNull(aggRes, JsonLDTerm.tabularTags, tabTags);
-                // Add latest resource to the array
-                aggResArrayBuilder.add(aggRes.build());
+                JsonObject resource = describeFile(fmd);
+                aggResArrayBuilder.add(resource);
+                fileArray.add(resource.getString("@id"));
             }
         }
         // Build the '@context' object for json-ld based on the localContext entries
@@ -334,6 +229,141 @@ public class OREMap {
                     .add("@context", contextBuilder.build());
             return oremapBuilder;
         }
+    }
+
+    JsonObject describeFile(FileMetadata fmd) {
+        DataFile df = fmd.getDataFile();
+        boolean erased = FileUtil.isErased(df);
+        FileErasure erasure = erased ? df.getFileErasure() : null;
+        String fileName = fmd.getLabel();
+        long fileSize = df.getFilesize();
+        String mimeType = df.getContentType();
+        String currentIngestedName = null;
+        boolean ingested = !erased && (df.getOriginalFileName(fmd) != null
+                || df.getOriginalFileSize() != null || df.getOriginalFileFormat() != null);
+
+        if (erased) {
+            if (df.getOriginalFileName() != null) {
+                fileName = df.getOriginalFileName();
+            }
+            if (df.getOriginalFileSize() != null) {
+                fileSize = df.getOriginalFileSize();
+            }
+            if (df.getOriginalFileFormat() != null) {
+                mimeType = df.getOriginalFileFormat();
+            }
+        } else if (ingested) {
+            if (df.getOriginalFileName(fmd) != null) {
+                currentIngestedName = fileName;
+                fileName = df.getOriginalFileName(fmd);
+            } else {
+                logger.warning("Missing Original file name for id: " + df.getId());
+            }
+            if (df.getOriginalFileSize() != null) {
+                fileSize = df.getOriginalFileSize();
+            } else {
+                logger.warning("Missing Original file size for id: " + df.getId());
+            }
+            if (df.getOriginalFileFormat() != null) {
+                mimeType = df.getOriginalFileFormat();
+            } else {
+                logger.warning("Missing Original file format for id: " + df.getId());
+            }
+        }
+
+        JsonObjectBuilder resource = JsonUtil.createObjectBuilder();
+        if (!erased) {
+            if (fmd.getDescription() != null) {
+                resource.add(JsonLDTerm.schemaOrg("description").getLabel(), fmd.getDescription());
+            } else {
+                addIfNotNull(resource, JsonLDTerm.schemaOrg("description"), df.getDescription());
+            }
+        }
+        addIfNotNull(resource, JsonLDTerm.schemaOrg("name"), fileName);
+        if (!erased) {
+            addIfNotNull(resource, JsonLDTerm.restricted, fmd.isRestricted());
+            Embargo embargo = df.getEmbargo();
+            if (embargo != null) {
+                JsonObjectBuilder embargoObject = JsonUtil.createObjectBuilder()
+                        .add(JsonLDTerm.DVCore("dateAvailable").getLabel(), embargo.getFormattedDateAvailable());
+                if (embargo.getReason() != null) {
+                    embargoObject.add(JsonLDTerm.DVCore("reason").getLabel(), embargo.getReason());
+                }
+                resource.add(JsonLDTerm.DVCore("embargoed").getLabel(), embargoObject);
+            }
+            Retention retention = df.getRetention();
+            if (retention != null) {
+                JsonObjectBuilder retentionObject = JsonUtil.createObjectBuilder()
+                        .add(JsonLDTerm.DVCore("dateUnavailable").getLabel(), retention.getFormattedDateUnavailable());
+                if (retention.getReason() != null) {
+                    retentionObject.add(JsonLDTerm.DVCore("reason").getLabel(), retention.getReason());
+                }
+                resource.add(JsonLDTerm.DVCore("retained").getLabel(), retentionObject);
+            }
+        }
+        if (erased) {
+            if (StringUtil.nonEmpty(fmd.getDirectoryLabel())) {
+                resource.add(JsonLDTerm.directoryLabel.getLabel(), fmd.getDirectoryLabel());
+            }
+        } else {
+            addIfNotNull(resource, JsonLDTerm.directoryLabel, fmd.getDirectoryLabel());
+            addIfNotNull(resource, JsonLDTerm.schemaOrg("version"), fmd.getVersion());
+            addIfNotNull(resource, JsonLDTerm.datasetVersionId, fmd.getDatasetVersion().getId());
+            JsonArray catArray = null;
+            List<String> categories = fmd.getCategoriesByName();
+            if (!categories.isEmpty()) {
+                JsonArrayBuilder categoriesBuilder = JsonUtil.createArrayBuilder();
+                for (String category : categories) {
+                    categoriesBuilder.add(category);
+                }
+                catArray = categoriesBuilder.build();
+            }
+            addIfNotNull(resource, JsonLDTerm.categories, catArray);
+        }
+
+        String fileId = df.getGlobalId() != null ? df.getGlobalId().asString()
+                : SystemConfig.getDataverseSiteUrlStatic() + "/file.xhtml?fileId=" + df.getId();
+        resource.add("@id", fileId);
+        if (!erased) {
+            String fileSameAs = df.getGlobalId() != null
+                    ? SystemConfig.getDataverseSiteUrlStatic() + "/api/access/datafile/:persistentId?persistentId="
+                            + fileId + (ingested ? "&format=original" : "")
+                    : SystemConfig.getDataverseSiteUrlStatic() + "/api/access/datafile/" + df.getId()
+                            + (ingested ? "?format=original" : "");
+            resource.add(JsonLDTerm.schemaOrg("sameAs").getLabel(), fileSameAs);
+        }
+        resource.add("@type", JsonLDTerm.ore("AggregatedResource").getLabel());
+        addIfNotNull(resource, JsonLDTerm.schemaOrg("fileFormat"), mimeType);
+        addIfNotNull(resource, JsonLDTerm.filesize, fileSize);
+        if (!erased) {
+            addIfNotNull(resource, JsonLDTerm.storageIdentifier, df.getStorageIdentifier());
+            addIfNotNull(resource, JsonLDTerm.currentIngestedName, currentIngestedName);
+            addIfNotNull(resource, JsonLDTerm.UNF, df.getUnf());
+            addIfNotNull(resource, JsonLDTerm.rootDataFileId, df.getRootDataFileId());
+            addIfNotNull(resource, JsonLDTerm.previousDataFileId, df.getPreviousDataFileId());
+        }
+        if (df.getChecksumType() != null && df.getChecksumValue() != null) {
+            resource.add(JsonLDTerm.checksum.getLabel(), JsonUtil.createObjectBuilder()
+                    .add("@type", df.getChecksumType().toUri())
+                    .add("@value", df.getChecksumValue()));
+        }
+        if (erased) {
+            resource.add(JsonLDTerm.dateErased.getLabel(), erasure.getErasedOn().toInstant().toString());
+            if (erasure.getReason() != null) {
+                resource.add(JsonLDTerm.DVCore("reason").getLabel(), erasure.getReason());
+            }
+            if (erasure.getErasedBy() != null) {
+                resource.add(JsonLDTerm.erasedBy.getLabel(), JsonUtil.createObjectBuilder()
+                        .add(JsonLDTerm.schemaOrg("identifier").getLabel(), erasure.getErasedBy().getIdentifier())
+                        .add(JsonLDTerm.schemaOrg("name").getLabel(), erasure.getErasedBy().getName()));
+            }
+        } else {
+            JsonArrayBuilder tabTagsBuilder = JsonPrinter.getTabularFileTags(df);
+            if (tabTagsBuilder != null) {
+                addIfNotNull(resource, JsonLDTerm.tabularTags, tabTagsBuilder.build());
+            }
+        }
+        return resource.build();
     }
 
     private JsonObjectBuilder getDataverseDescription(Dataverse dv) {

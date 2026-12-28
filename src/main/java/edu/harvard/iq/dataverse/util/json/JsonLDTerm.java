@@ -46,6 +46,9 @@ public class JsonLDTerm {
     public static JsonLDTerm rootDataFileId = JsonLDTerm.DVCore("rootDataFileId");
     public static JsonLDTerm previousDataFileId = JsonLDTerm.DVCore("previousDataFileId");
     public static JsonLDTerm checksum = JsonLDTerm.DVCore("checksum");
+    public static JsonLDTerm erasedFiles = JsonLDTerm.DVCore("erasedFiles");
+    public static JsonLDTerm dateErased = JsonLDTerm.DVCore("dateErased");
+    public static JsonLDTerm erasedBy = JsonLDTerm.DVCore("erasedBy");
     public static JsonLDTerm tabularTags = JsonLDTerm.DVCore("tabularTags");
 
     public static JsonLDTerm totalSize = JsonLDTerm.DVCore("totalSize");

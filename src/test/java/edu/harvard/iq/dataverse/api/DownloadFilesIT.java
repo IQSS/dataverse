@@ -12,7 +12,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -21,11 +23,13 @@ import static edu.harvard.iq.dataverse.api.ApiConstants.DS_VERSION_DRAFT;
 import static edu.harvard.iq.dataverse.api.ApiConstants.DS_VERSION_LATEST_PUBLISHED;
 import static jakarta.ws.rs.core.Response.Status.CREATED;
 import static jakarta.ws.rs.core.Response.Status.FORBIDDEN;
+import static jakarta.ws.rs.core.Response.Status.GONE;
 import static jakarta.ws.rs.core.Response.Status.OK;
 import static jakarta.ws.rs.core.Response.Status.UNAUTHORIZED;
 import static jakarta.ws.rs.core.Response.Status.BAD_REQUEST;
 import static org.hamcrest.CoreMatchers.equalTo;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -452,6 +456,105 @@ public class DownloadFilesIT {
         // "MY READ–ME.md" (with an en-dash) is correctly extracted from the downloaded zip
         HashSet<String> expectedFiles = new HashSet<>(Arrays.asList("MANIFEST.TXT", "MY READ–ME.md"));
         assertEquals(expectedFiles, filenamesFound);
+    }
+
+    /**
+     * Erased files are skipped when downloading multiple files as a zip and listed in WARNINGS.TXT.
+     */
+    @Test
+    public void downloadAllFilesSkipsErasedFiles() throws IOException {
+        Response createUser = UtilIT.createRandomUser();
+        createUser.then().assertThat()
+                .statusCode(OK.getStatusCode());
+        String username = UtilIT.getUsernameFromResponse(createUser);
+        String apiToken = UtilIT.getApiTokenFromResponse(createUser);
+        // Erasing files requires a superuser
+        UtilIT.setSuperuserStatus(username, true)
+                .then().assertThat().statusCode(OK.getStatusCode());
+
+        Response createDataverseResponse = UtilIT.createRandomDataverse(apiToken);
+        createDataverseResponse.then().assertThat()
+                .statusCode(CREATED.getStatusCode());
+        String dataverseAlias = UtilIT.getAliasFromResponse(createDataverseResponse);
+
+        Response createDataset = UtilIT.createRandomDatasetViaNativeApi(dataverseAlias, apiToken);
+        createDataset.then().assertThat()
+                .statusCode(CREATED.getStatusCode());
+        Integer datasetId = UtilIT.getDatasetIdFromResponse(createDataset);
+        String datasetPid = UtilIT.getDatasetPersistentIdFromResponse(createDataset);
+
+        Path pathToReadme = Paths.get(Files.createTempDirectory(null) + File.separator + "README.md");
+        Files.write(pathToReadme, "In the beginning...".getBytes());
+        Response uploadReadme = UtilIT.uploadFileViaNative(datasetId.toString(), pathToReadme.toString(), apiToken);
+        uploadReadme.then().assertThat()
+                .statusCode(OK.getStatusCode());
+        Integer readmeId = JsonPath.from(uploadReadme.body().asString()).getInt("data.files[0].dataFile.id");
+
+        Path pathToContribFile = Paths.get(Files.createTempDirectory(null) + File.separator + "CONTRIBUTING.md");
+        Files.write(pathToContribFile, "Patches welcome!".getBytes());
+        Response uploadContribFile = UtilIT.uploadFileViaNative(datasetId.toString(), pathToContribFile.toString(), apiToken);
+        uploadContribFile.then().assertThat()
+                .statusCode(OK.getStatusCode());
+        Integer contribId = JsonPath.from(uploadContribFile.body().asString()).getInt("data.files[0].dataFile.id");
+
+        UtilIT.publishDataverseViaNativeApi(dataverseAlias, apiToken)
+                .then().assertThat().statusCode(OK.getStatusCode());
+        UtilIT.publishDatasetViaNativeApi(datasetPid, "major", apiToken)
+                .then().assertThat().statusCode(OK.getStatusCode());
+
+        eraseFile(readmeId, apiToken);
+
+        // Latest version, as guest
+        Map<String, String> zipContents1 = gatherZipContents(UtilIT.downloadFiles(datasetPid, null));
+        assertEquals(new HashSet<>(Arrays.asList("MANIFEST.TXT", "WARNINGS.TXT", "CONTRIBUTING.md")), zipContents1.keySet());
+        assertEquals("README.md IS ERASED AND CANNOT BE DOWNLOADED\r\n", zipContents1.get("WARNINGS.TXT"));
+        assertFalse(zipContents1.get("MANIFEST.TXT").contains("README.md"));
+
+        // Specific version, as the owner
+        Map<String, String> zipContents2 = gatherZipContents(UtilIT.downloadFiles(datasetPid, "1.0", apiToken));
+        assertEquals(new HashSet<>(Arrays.asList("MANIFEST.TXT", "WARNINGS.TXT", "CONTRIBUTING.md")), zipContents2.keySet());
+
+        // Selected files
+        Map<String, String> zipContents3 = gatherZipContents(UtilIT.downloadFiles(new Integer[] { readmeId, contribId }, apiToken));
+        assertEquals(new HashSet<>(Arrays.asList("MANIFEST.TXT", "WARNINGS.TXT", "CONTRIBUTING.md")), zipContents3.keySet());
+
+        // Requesting a signed URL for a selection that includes an erased file succeeds
+        UtilIT.downloadFilesUrlWithGuestbookResponse(new Integer[] { readmeId, contribId }, apiToken, null)
+                .then().assertThat().statusCode(OK.getStatusCode());
+
+        // Only erased files selected
+        UtilIT.downloadFiles(new Integer[] { readmeId }, apiToken)
+                .then().assertThat().statusCode(GONE.getStatusCode());
+        UtilIT.downloadFilesUrlWithGuestbookResponse(new Integer[] { readmeId }, apiToken, null)
+                .then().assertThat().statusCode(GONE.getStatusCode());
+
+        // All files of the dataset erased
+        eraseFile(contribId, apiToken);
+        UtilIT.downloadFiles(datasetPid, null)
+                .then().assertThat().statusCode(GONE.getStatusCode());
+    }
+
+    private void eraseFile(Integer fileId, String apiToken) {
+        Response requestToken = UtilIT.eraseFile(fileId, "test", null, apiToken);
+        requestToken.then().assertThat()
+                .statusCode(OK.getStatusCode());
+        String confirmationToken = JsonPath.from(requestToken.body().asString()).getString("data.confirmationToken");
+        UtilIT.eraseFile(fileId, "test", confirmationToken, apiToken)
+                .then().assertThat().statusCode(OK.getStatusCode());
+    }
+
+    private Map<String, String> gatherZipContents(Response response) throws IOException {
+        response.then().assertThat()
+                .statusCode(OK.getStatusCode());
+        Map<String, String> contents = new HashMap<>();
+        try (ZipInputStream zipStream = new ZipInputStream(response.getBody().asInputStream())) {
+            ZipEntry entry;
+            while ((entry = zipStream.getNextEntry()) != null) {
+                contents.put(entry.getName(), new String(zipStream.readAllBytes()));
+                zipStream.closeEntry();
+            }
+        }
+        return contents;
     }
 
     private HashSet<String> gatherFilenames(InputStream inputStream) throws IOException {

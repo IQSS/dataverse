@@ -232,7 +232,7 @@ public class Access extends AbstractApiBean {
 
         FileMetadata fileMetadata = getFileMetadataToExport(df, fileMetadataId, req);
         dInfo.setFileMetadata(fileMetadata);
-        
+
         downloadInstance.setFileCitationEndNote(new DataCitation(fileMetadata).toEndNoteString());
         downloadInstance.setFileCitationRIS(new DataCitation(fileMetadata).toRISString());
         downloadInstance.setFileCitationBibtex(new DataCitation(fileMetadata).toBibtexString());
@@ -339,7 +339,11 @@ public class Access extends AbstractApiBean {
             throw new NotFoundException(errorMessage);
             // (nobody should ever be using this API on a harvested DataFile)!
         }
-               
+
+        if (FileUtil.isErased(df)) {
+            throw new WebApplicationException(Response.status(Response.Status.GONE).entity("Datafile " + fileId + " has been erased.").build());
+        }
+
         // This will throw a ForbiddenException if access isn't authorized:
         checkAuthorization(req.getUser(), df);
         if (checkGuestbookRequiredResponse(uriInfo, df, gbrids, externalToolId)) {
@@ -348,26 +352,26 @@ public class Access extends AbstractApiBean {
         if(!gbrecs && StringUtil.nonEmpty(gbrids)) {
             // This code below is a bit of a hacky way to record a download
             // of a file with an explicit guestbook that is made from within
-            // a previewer/external tool opened in a new window. A download call 
-            // like that (via the "fileDownload" URL from the output of /toolparams 
-            // API) will come in with BOTH a gbrid, AND gbrecs=false. Normally we 
-            // would handle that as incompatible parameters and would reject the call. 
+            // a previewer/external tool opened in a new window. A download call
+            // like that (via the "fileDownload" URL from the output of /toolparams
+            // API) will come in with BOTH a gbrid, AND gbrecs=false. Normally we
+            // would handle that as incompatible parameters and would reject the call.
             // However, we are making an exception here when there is a non-null
-            // externalToolId also present; and then we duplicate the GBR supplied 
+            // externalToolId also present; and then we duplicate the GBR supplied
             // (this is the GBR created inside the /toolUrl API, or the JSF equivalent),
             // change its type to "Download", and save it. It is a bit "convoluted"
-            // by the author's own admission, but it does the job. 
+            // by the author's own admission, but it does the job.
             boolean allow = false;
             if (externalToolId != null) {
                 ExternalTool externalTool = externalToolService.findById(externalToolId);
                 GuestbookResponse initialGbr = guestbookResponseService.findById(Long.valueOf(gbrids.split(",")[0]));
-                if (externalTool != null && initialGbr != null 
+                if (externalTool != null && initialGbr != null
                         && (externalTool.getDisplayName().equalsIgnoreCase(initialGbr.getEventType())
                         // legacy JSF behavior:
                         || GuestbookResponse.EXPLORE.equalsIgnoreCase(initialGbr.getEventType()))) {
                     // TODO prevent multiple download records
-                    // - but do we want to? when there is no required guestbook, 
-                    // repeated downloads from within a previewer will all be 
+                    // - but do we want to? when there is no required guestbook,
+                    // repeated downloads from within a previewer will all be
                     // recorded with separate GBRs (L.A.)
                     logger.fine("attempting to duplicate the initial gbr");
                     gbr = new GuestbookResponse(initialGbr);
@@ -568,6 +572,14 @@ public class Access extends AbstractApiBean {
             return error(BAD_REQUEST, BundleUtil.getStringFromBundle("access.api.download.failure.noFiles"));
         }
 
+        // Erased files are skipped by the download (and reported in its WARNINGS.TXT), so no guestbook responses
+        // are needed or written for them. Only if nothing but erased files was requested, there is nothing to download.
+        List<DataFile> allDatafiles = datafiles;
+        datafiles = allDatafiles.stream().filter(df -> !FileUtil.isErased(df)).collect(Collectors.toList());
+        if (datafiles.isEmpty()) {
+            return error(Response.Status.GONE, BundleUtil.getStringFromBundle("access.api.download.failure.allFilesErased"));
+        }
+
         // Handle Guestbook Responses
         String gbrids = null;
         DataFile firstDatafile = datafiles.getFirst();
@@ -606,7 +618,8 @@ public class Access extends AbstractApiBean {
         if (!uriInfo.getPath().toLowerCase().contains(":persistentId")) {
             if (!uriInfo.getPath().toLowerCase().contains("/dataset/")) {
                 // Should only be one file if :persistentId is being used
-                idString = datafiles.stream().map(df -> String.valueOf(df.getId())).collect(Collectors.joining(","));
+                // Erased files are included, so that the download can report them as skipped
+                idString = allDatafiles.stream().map(df -> String.valueOf(df.getId())).collect(Collectors.joining(","));
             } else {
                 idString = ds.getId().toString();
             }
@@ -638,8 +651,11 @@ public class Access extends AbstractApiBean {
                     }
                 }
 
-                // This will throw a ForbiddenException if access isn't authorized:
-                checkAuthorization(req.getUser(), df);
+                // Erased files will not be served, so there is no access to authorize
+                if (!FileUtil.isErased(df)) {
+                    // This will throw a ForbiddenException if access isn't authorized:
+                    checkAuthorization(req.getUser(), df);
+                }
 
                 datafilesList.add(df);
             }
@@ -947,7 +963,7 @@ public class Access extends AbstractApiBean {
             checkAuthorization(req.getUser(), df);
         }
         dInfo.setFileMetadata(getFileMetadataToExport(df, null, req));
-        
+
         return downloadInstance;
     }
     
@@ -1335,10 +1351,18 @@ public class Access extends AbstractApiBean {
         }
         if(!selectedDataFiles.isEmpty()) {
 
+            // Erased files are skipped: they are not served, no guestbook responses are written for them,
+            // and they are listed in the WARNINGS.TXT file of the bundle instead.
+            final List<DataFile> erasedDataFiles = new ArrayList<>();
             for (DataFile df : selectedDataFiles) {
-                if (isAccessAuthorized(user, df)) {
+                if (FileUtil.isErased(df)) {
+                    erasedDataFiles.add(df);
+                } else if (isAccessAuthorized(user, df)) {
                     authorizedDatafiles.add(df);
                 }
+            }
+            if (erasedDataFiles.size() == selectedDataFiles.size()) {
+                return error(Response.Status.GONE, BundleUtil.getStringFromBundle("access.api.download.failure.allFilesErased"));
             }
             if (authorizedDatafiles.isEmpty()) {
                 throw new ForbiddenException();
@@ -1385,9 +1409,16 @@ public class Access extends AbstractApiBean {
                         WebApplicationException {
                     DataFileZipper zipper = null;
                     String fileManifest = "";
+                    String fileWarnings = erasedDataFiles.stream()
+                            .map(file -> getZipEntryLabel(file) + " IS ERASED AND CANNOT BE DOWNLOADED\r\n")
+                            .collect(Collectors.joining());
                     long sizeTotal = 0L;
 
                     for (DataFile file : allSelectedDataFiles) {
+                        if (erasedDataFiles.contains(file)) {
+                            // Already reported in WARNINGS.TXT
+                            continue;
+                        }
                         if (authorizedDatafiles.contains(file)) {
                             logger.fine("adding datafile (id=" + file.getId() + ") to the download list of the ZippedDownloadInstance.");
                             //downloadInstance.addDataFile(file);
@@ -1398,6 +1429,7 @@ public class Access extends AbstractApiBean {
                                 // to produce some output.
                                 zipper = new DataFileZipper(os);
                                 zipper.setFileManifest(fileManifest);
+                                zipper.setFileWarnings(fileWarnings);
                                 String bundleName = generateMultiFileBundleName(file.getOwner(), versionTag);
                                 response.setHeader("Content-disposition", "attachment; filename=\"" + bundleName + "\"");
                                 response.setHeader("Content-Type", "application/zip; name=\"" + bundleName + "\"");
@@ -1487,6 +1519,16 @@ public class Access extends AbstractApiBean {
             return Response.ok(stream).build();
         }
         return error(BAD_REQUEST, BundleUtil.getStringFromBundle("access.api.download.failure.noFiles"));
+    }
+
+    // The label of the file as it would appear in a zipped bundle, i.e. including its folder, if any
+    private String getZipEntryLabel(DataFile file) {
+        FileMetadata fileMetadata = file.getFileMetadata();
+        String directoryLabel = fileMetadata.getDirectoryLabel();
+        if (StringUtil.isEmpty(directoryLabel)) {
+            return fileMetadata.getLabel();
+        }
+        return directoryLabel.replaceAll("^/+", "") + "/" + fileMetadata.getLabel();
     }
 
     @Path("dvCardImage/{dataverseId}")
@@ -1859,6 +1901,10 @@ public class Access extends AbstractApiBean {
 
         if (FileUtil.isRetentionExpired(dataFile)) {
             return error(BAD_REQUEST, BundleUtil.getStringFromBundle("access.api.requestAccess.failure.retentionExpired"));
+        }
+
+        if (FileUtil.isErased(dataFile)) {
+            return error(jakarta.ws.rs.core.Response.Status.GONE, "Datafile " + fileToRequestAccessId + " has been erased.");
         }
 
         if (!dataFile.getOwner().isFileAccessRequest()) {
