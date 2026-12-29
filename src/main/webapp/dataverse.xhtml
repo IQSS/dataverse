@@ -224,11 +224,13 @@
                                                         <!-- Add / Remove buttons -->
                                                         <div class="col-xs-3 form-col-container field-add-delete">
                                                             <p:commandLink styleClass="btn btn-default btn-sm bootstrap-button-tooltip" title="#{bundle.add}"
+                                                                             ariaLabel="#{of:format1(bundle['addAnother.field'], bundle['dataverse.email'])}"
                                                                              actionListener="#{dataverse.addDataverseContact(valCount.index + 1)}">
                                                                 <f:param name="SKIP_VALIDATION" value="true"/>
                                                                 <h:outputText styleClass="glyphicon glyphicon-plus no-text"/>
                                                             </p:commandLink>
                                                             <p:commandLink styleClass="btn btn-default btn-sm bootstrap-button-tooltip" title="#{bundle.delete}"
+                                                                             ariaLabel="#{of:format1(bundle['delete.field'], bundle['dataverse.email'])}"
                                                                              rendered="#{dataverse.dataverseContacts.size() > 1}"
                                                                              actionListener="#{dataverse.removeDataverseContact(valCount.index)}">
                                                                 <f:param name="SKIP_VALIDATION" value="true"/>
