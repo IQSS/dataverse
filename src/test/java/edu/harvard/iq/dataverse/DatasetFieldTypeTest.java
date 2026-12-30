@@ -49,6 +49,20 @@ public class DatasetFieldTypeTest {
 
 
 
+    @Test
+    public void testIsIndexedInSolr() {
+        DatasetFieldType author = new DatasetFieldType("author", DatasetFieldType.FieldType.NONE, true);
+        DatasetFieldType authorName = new DatasetFieldType("authorName", DatasetFieldType.FieldType.TEXT, false);
+        authorName.setParentDatasetFieldType(author);
+        author.getChildDatasetFieldTypes().add(authorName);
+        DatasetFieldType title = new DatasetFieldType("title", DatasetFieldType.FieldType.TEXT, false);
+
+        // A compound field never holds a value in Solr, only its children do.
+        assertFalse(author.isIndexedInSolr());
+        assertTrue(authorName.isIndexedInSolr());
+        assertTrue(title.isIndexedInSolr());
+    }
+
     /**
      * Test of isSanitizeHtml method, of class DatasetFieldType.
      */

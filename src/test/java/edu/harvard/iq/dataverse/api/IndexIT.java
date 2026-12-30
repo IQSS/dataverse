@@ -16,6 +16,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import static jakarta.ws.rs.core.Response.Status.OK;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import org.hamcrest.CoreMatchers;
 import static org.hamcrest.CoreMatchers.equalTo;
 import org.junit.jupiter.api.AfterEach;
@@ -129,6 +131,39 @@ public class IndexIT {
         }
         
         UtilIT.deleteUser(username);
+    }
+
+    @Test
+    public void testSolrSchemaLeavesOutCompoundFields() {
+        Response schema = UtilIT.getSolrSchemaFields();
+        assertEquals(OK.getStatusCode(), schema.getStatusCode());
+        String body = schema.getBody().asString();
+
+        // Compound fields never hold a value in Solr, so they get no field
+        // and no copyField; their child fields do.
+        for (String compound : new String[]{"author", "keyword", "coverage.RedshiftValue"}) {
+            assertFalse(body.contains("<field name=\"" + compound + "\" "), compound + " should have no field");
+            assertFalse(body.contains("<copyField source=\"" + compound + "\" "), compound + " should have no copyField");
+        }
+        for (String child : new String[]{"authorName", "keywordValue", "coverage.Redshift.MinimumValue"}) {
+            assertTrue(body.contains("<field name=\"" + child + "\" "), child + " should have a field");
+            assertTrue(body.contains("<copyField source=\"" + child + "\" "), child + " should have a copyField");
+        }
+
+        // includeUnusedParents=true restores the old behavior: every field, compound ones included.
+        Response all = UtilIT.getSolrSchemaFields(true);
+        assertEquals(OK.getStatusCode(), all.getStatusCode());
+        String allBody = all.getBody().asString();
+        for (String field : new String[]{"author", "keyword", "coverage.RedshiftValue",
+                "authorName", "keywordValue", "coverage.Redshift.MinimumValue"}) {
+            assertTrue(allBody.contains("<field name=\"" + field + "\" "), field + " should have a field");
+            assertTrue(allBody.contains("<copyField source=\"" + field + "\" "), field + " should have a copyField");
+        }
+
+        // Explicitly false is the same as leaving it out.
+        Response none = UtilIT.getSolrSchemaFields(false);
+        assertEquals(OK.getStatusCode(), none.getStatusCode());
+        assertEquals(body, none.getBody().asString());
     }
 
     @AfterEach
