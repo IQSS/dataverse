@@ -33,10 +33,12 @@ function bind_checkbox_labels(){
 
 function bind_checkbox_labels_by_names(link_class_name, div_id_name){
     // result type
-    $('a.' + link_class_name).on('click',function(){ 
+    $('a.' + link_class_name).parent('label').on('click',function(event){
+        // Label clicks select just this facet; suppress the native checkbox toggle
+        // to avoid reversing the selection and submitting a second search.
+        event.preventDefault();
         $("#selected_page").val('1');
-        // Locate the closest checkbox
-        var selected_checkbox = $(this).parent().closest('div').find('input[type=checkbox]');       
+        var selected_checkbox = $(this).prev('input[type=checkbox]');
         $("#" + div_id_name + " input[type=checkbox]").each(function(){
             if ($(this).prop('id')== selected_checkbox.prop('id')){
                 $(this).prop('checked', true);
