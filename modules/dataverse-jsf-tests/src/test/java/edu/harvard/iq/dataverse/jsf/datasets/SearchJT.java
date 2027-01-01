@@ -33,6 +33,7 @@ public class SearchJT {
                 page.getByRole(AriaRole.LINK, new Page.GetByRoleOptions().setName("Find")).click();
                 assertThat(result).isVisible(new LocatorAssertions.IsVisibleOptions().setTimeout(5_000));
             }, 60_000);
+            assertThat(page.locator("#resultsTable")).hasRole(AriaRole.PRESENTATION);
         });
 
         fixtures.step("advanced search reflects the query in the URL", () -> {
