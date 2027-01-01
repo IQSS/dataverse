@@ -6,6 +6,7 @@
                 xmlns:p="http://primefaces.org/ui"
                 xmlns:o="http://omnifaces.org/ui"
                 xmlns:of="http://omnifaces.org/functions"
+                xmlns:pt="http://java.sun.com/jsf/passthrough"
                 xmlns:jsf="http://xmlns.jcp.org/jsf"
                 xmlns:Strings="http://omnifaces.org/functions">
 
@@ -498,7 +499,8 @@
             <o:importFunctions type="org.omnifaces.el.functions.Strings" />
             <ui:param name="descriptionAbbreviationThreshold" value="350"/>
             <!--CARDS-->
-            <h:dataTable id="resultsTable" styleClass="#{SearchIncludeFragment.searchResultsCount > 0 ? '' : 'resultsNone'}" value="#{SearchIncludeFragment.searchResultsList}" var="result"
+            <h:dataTable id="resultsTable" pt:role="presentation"
+                         styleClass="#{SearchIncludeFragment.searchResultsCount > 0 ? '' : 'resultsNone'}" value="#{SearchIncludeFragment.searchResultsList}" var="result"
                          rendered="#{SearchIncludeFragment.searchResultsList.size() > 0}">
                 <h:column>
                     <ui:fragment rendered="#{dataverseSession.debug}">
