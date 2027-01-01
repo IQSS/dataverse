@@ -117,8 +117,9 @@
                         <f:param name="sort" value="#{SearchIncludeFragment.sortField}"/>
                         <f:param name="order" value="#{SearchIncludeFragment.sortOrder}"/>
                         <f:param name="page" value="1"/>
-                        <f:passThroughAttribute name="aria-label" value="#{bundle['facet.collection.label']}"/>
-                        <p:selectBooleanCheckbox value="#{SearchIncludeFragment.selectedTypesList.contains('dataverses') ? true : false}" disabled="#{SearchIncludeFragment.getNewSelectedTypes('dataverses') == null ? true : false}" ariaLabel="#{bundle['facet.collection.label']}"/>
+                        <f:passThroughAttribute name="aria-label" value="#{SearchIncludeFragment.selectedTypesList.contains('dataverses') ? bundle['facet.type.included.label'].replace('{0}', bundle['dataverse.results.types.dataverses']) : bundle['facet.type.excluded.label'].replace('{0}', bundle['dataverse.results.types.dataverses'])}"/>
+                        <!-- Decorative only: the surrounding link is the single control for this toggle. -->
+                        <span class="ui-selectbooleancheckbox ui-chkbox ui-widget" aria-hidden="true"><span class="ui-chkbox-box ui-widget ui-corner-all ui-state-default #{SearchIncludeFragment.selectedTypesList.contains('dataverses') ? 'ui-state-active' : ''} #{SearchIncludeFragment.getNewSelectedTypes('dataverses') == null ? 'ui-state-disabled' : ''}"><span class="ui-chkbox-icon ui-icon #{SearchIncludeFragment.selectedTypesList.contains('dataverses') ? 'ui-icon-check' : 'ui-icon-blank'}"></span></span></span>
                     </h:outputLink>
                     <!--DATAVERSES ONLY-->
                     <h:outputLink rel="nofollow" value="#{widgetWrapper.wrapURL(page)}" disabled="#{false}" styleClass="facetTypeLink chkbox-label-margin #{SearchIncludeFragment.selectedTypesList.contains('dataverses') ? 'facetSelected': ''}">
@@ -150,8 +151,9 @@
                         <f:param name="sort" value="#{SearchIncludeFragment.sortField}"/>
                         <f:param name="order" value="#{SearchIncludeFragment.sortOrder}"/>
                         <f:param name="page" value="1"/>
-                        <f:passThroughAttribute name="aria-label" value="#{bundle['facet.dataset.label']}"/>
-                        <p:selectBooleanCheckbox value="#{SearchIncludeFragment.selectedTypesList.contains('datasets') ? true : false}" disabled="#{SearchIncludeFragment.getNewSelectedTypes('datasets') == null ? true : false}" ariaLabel="#{bundle['facet.dataset.label']}"/>
+                        <f:passThroughAttribute name="aria-label" value="#{SearchIncludeFragment.selectedTypesList.contains('datasets') ? bundle['facet.type.included.label'].replace('{0}', bundle['dataverse.results.types.datasets']) : bundle['facet.type.excluded.label'].replace('{0}', bundle['dataverse.results.types.datasets'])}"/>
+                        <!-- Decorative only: the surrounding link is the single control for this toggle. -->
+                        <span class="ui-selectbooleancheckbox ui-chkbox ui-widget" aria-hidden="true"><span class="ui-chkbox-box ui-widget ui-corner-all ui-state-default #{SearchIncludeFragment.selectedTypesList.contains('datasets') ? 'ui-state-active' : ''} #{SearchIncludeFragment.getNewSelectedTypes('datasets') == null ? 'ui-state-disabled' : ''}"><span class="ui-chkbox-icon ui-icon #{SearchIncludeFragment.selectedTypesList.contains('datasets') ? 'ui-icon-check' : 'ui-icon-blank'}"></span></span></span>
                     </h:outputLink>
                     <!--DATASETS ONLY-->
                     <h:outputLink rel="nofollow" value="#{widgetWrapper.wrapURL(page)}" disabled="#{false}" styleClass="facetTypeLink chkbox-label-margin #{SearchIncludeFragment.selectedTypesList.contains('datasets') ? 'facetSelected': ''}">
@@ -183,8 +185,9 @@
                         <f:param name="sort" value="#{SearchIncludeFragment.sortField}"/>
                         <f:param name="order" value="#{SearchIncludeFragment.sortOrder}"/>
                         <f:param name="page" value="1"/>
-                        <f:passThroughAttribute name="aria-label" value="#{bundle['facet.datafile.label']}"/>
-                        <p:selectBooleanCheckbox value="#{SearchIncludeFragment.selectedTypesList.contains('files') ? true : false}" disabled="#{SearchIncludeFragment.getNewSelectedTypes('files') == null ? true : false}" ariaLabel="#{bundle['facet.datafile.label']}"/>
+                        <f:passThroughAttribute name="aria-label" value="#{SearchIncludeFragment.selectedTypesList.contains('files') ? bundle['facet.type.included.label'].replace('{0}', bundle['dataverse.results.types.files']) : bundle['facet.type.excluded.label'].replace('{0}', bundle['dataverse.results.types.files'])}"/>
+                        <!-- Decorative only: the surrounding link is the single control for this toggle. -->
+                        <span class="ui-selectbooleancheckbox ui-chkbox ui-widget" aria-hidden="true"><span class="ui-chkbox-box ui-widget ui-corner-all ui-state-default #{SearchIncludeFragment.selectedTypesList.contains('files') ? 'ui-state-active' : ''} #{SearchIncludeFragment.getNewSelectedTypes('files') == null ? 'ui-state-disabled' : ''}"><span class="ui-chkbox-icon ui-icon #{SearchIncludeFragment.selectedTypesList.contains('files') ? 'ui-icon-check' : 'ui-icon-blank'}"></span></span></span>
                     </h:outputLink>
                     <!--FILES ONLY-->
                     <h:outputLink rel="nofollow" value="#{widgetWrapper.wrapURL(page)}" disabled="#{false}" styleClass="facetTypeLink chkbox-label-margin #{SearchIncludeFragment.selectedTypesList.contains('files') ? 'facetSelected': ''}">
