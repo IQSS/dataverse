@@ -509,7 +509,7 @@ span.search-term-match {font-weight: bold;}
 form[id$='facetType'] > div.clearfix {margin-bottom:4px;}
 form[id$='facetType'] > div.clearfix:last-child {margin-bottom:0;}
 form[id$='facetType'] > div.clearfix .facetTypeChBox {display:block; float:left;}
-form[id$='facetType'] > div.clearfix .facetTypeChBox > div.ui-chkbox {padding-top:2px;padding-right:4px;}
+form[id$='facetType'] > div.clearfix .facetTypeChBox > .ui-chkbox {display:block; padding-top:2px;padding-right:4px;}
 form[id$='facetType'] > div.clearfix a.facetTypeLink {display:block; float:left; text-decoration:none;}
 form[id$='facetType'] > div.clearfix a.facetTypeLink span {padding:4px 0px;}
 form[id$='facetCategoryForm'] {margin-top:1em;}
