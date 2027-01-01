@@ -1,0 +1,1 @@
+On the My Data page, filters, the search field and result preview links now have accessible names. The Find control is a keyboard-operable button. Clicking a filter label continues to select that facet exclusively. See #13058.
