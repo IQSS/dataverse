@@ -1,0 +1,1 @@
+The Dataverses/Datasets/Files type facets on the search page no longer nest a checkbox inside the toggle link. Each toggle is now a single link with a decorative check mark, and its accessible name includes the visible type name and whether that type is currently included (for example, "Toggle Dataverses, currently included").
